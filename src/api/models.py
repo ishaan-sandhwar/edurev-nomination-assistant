@@ -1,0 +1,196 @@
+"""Request shapes for the HTTP layer.
+
+These mirror ``src.schemas`` rather than replacing it. The domain dataclasses stay
+framework-free - the rule engine must be runnable, testable and reviewable without
+a web server anywhere near it - so validation happens here and converts inward.
+
+Every optional field really is optional. A blank input is reported as
+INDETERMINATE by the engine, never as ineligible (design rules §2, rule 7), so
+rejecting a partial request at the API boundary would defeat the four-state model
+before it ran.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from src.schemas import Achievement, Category, StudentProfile
+from src.workflow.identity import StudentIdentity
+from src.workflow.models import Action, Role
+
+
+class ProfileIn(BaseModel):
+    """The student's academic standing.
+
+    ``student_id`` is pseudonymous by contract. The API neither checks nor stores
+    it; it exists so a prepared packet can be talked about without naming anyone.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    student_id: str = Field(default="anon-0000", max_length=64)
+    cgpa: float | None = Field(default=None, ge=0, le=10)
+    attendance_excluding_bonus: float | None = Field(default=None, ge=0, le=100)
+    attendance_excluding_bonus_and_duty_leave: float | None = Field(default=None, ge=0, le=100)
+    year_of_study: int | None = Field(default=None, ge=1, le=6)
+    programme_duration_years: int = Field(default=4, ge=1, le=6)
+    current_term_number: int | None = Field(default=None, ge=1, le=12)
+    active_backlogs: int | None = Field(default=None, ge=0, le=40)
+    has_indiscipline_record: bool | None = None
+    rpl_applications_this_term: int = Field(default=0, ge=0, le=10)
+    passport_valid_months_beyond_stay: int | None = Field(default=None, ge=0, le=120)
+
+    def to_domain(self) -> StudentProfile:
+        """Convert to the frozen dataclass the rule engine reads."""
+        return StudentProfile(**self.model_dump())
+
+
+class AchievementIn(BaseModel):
+    """One claimed achievement and whatever evidence has been supplied for it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    category: Category
+    title: str = Field(default="", max_length=300)
+    description: str = Field(default="", max_length=5000)
+
+    revenue_amount_inr: float | None = Field(default=None, ge=0)
+    is_family_business_income: bool | None = None
+    end_term_exam_appeared: bool | None = None
+
+    stipend_amount_inr: float | None = Field(default=None, ge=0)
+    duration_months: float | None = Field(default=None, ge=0)
+    organization_tier: str | None = Field(default=None, max_length=64)
+    seeks_duty_leave: bool = False
+
+    seeks_full_course_equivalence: bool = False
+
+    community_service_hours: float | None = Field(default=None, ge=0)
+    organization_has_80g_registration: bool | None = None
+    has_geotagged_evidence: bool | None = None
+
+    duty_leave_days_requested: float | None = Field(default=None, ge=0)
+    is_competitive_exam: bool | None = None
+
+    # Recognition of Prior Learning. A claim resting wholly on the academic record
+    # has no document behind it, and the checklist must not ask for one.
+    rests_on_academic_record: bool = False
+    claimed_course_code: str = Field(default="", max_length=32)
+
+    stay_duration_months: float | None = Field(default=None, ge=0)
+
+    claim_date: date | None = None
+    term_start_date: date | None = None
+    last_teaching_day: date | None = None
+    final_marksheet_issued: bool | None = None
+
+    def to_domain(self) -> Achievement:
+        """Convert to the frozen dataclass the rule engine reads."""
+        return Achievement(**self.model_dump())
+
+
+class PrepareRequest(BaseModel):
+    """Everything the browser needs evaluated, in one round trip.
+
+    One request rather than four keeps the interface free of a loading waterfall:
+    eligibility, packet, review worklist and course suggestions all come back
+    together, so the screen resolves in a single paint.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    profile: ProfileIn = Field(default_factory=ProfileIn)
+    achievement: AchievementIn
+    supplied_document_codes: list[str] = Field(default_factory=list, max_length=100)
+    include_mapping: bool = True
+    mapping_top_k: int = Field(default=3, ge=1, le=10)
+
+
+class SessionRequest(BaseModel):
+    """Opening a session. No password field exists, deliberately.
+
+    design rules §2, rule 5: the system never collects UMS credentials. Adding a
+    password box here would be the first step towards a student typing their real
+    one into it, so there is nowhere to type it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: Role
+    subject_id: str = Field(default="anon-0000", min_length=1, max_length=64)
+
+
+class IdentityIn(BaseModel):
+    """What the student states about themselves.
+
+    Every field is optional and every one is bounded. This is not a profile and
+    not a record: it is the smallest set that lets a reviewer tell whose
+    nomination this is and reach them about it (design rules §11). Widening it
+    needs a reason written down in ``workflow/identity.py``.
+
+    Nothing here is verified by this system, which never reads UMS. ``photo`` is
+    a data URI produced by /api/photo, which re-encodes whatever was uploaded.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str = Field(default="", max_length=120)
+    registration_number: str = Field(default="", max_length=32)
+    programme: str = Field(default="", max_length=120)
+    school: str = Field(default="", max_length=120)
+    email: str = Field(default="", max_length=160)
+    phone: str = Field(default="", max_length=32)
+    # A 320px JPEG lands around 20-30 KB, which is ~40 KB of base64. The cap is
+    # generous enough for that and far below anything a full photograph needs.
+    photo: str = Field(default="", max_length=400_000)
+
+    def to_domain(self) -> StudentIdentity:
+        """Convert to the frozen dataclass the store holds."""
+        return StudentIdentity(**self.model_dump())
+
+
+class NominationRequest(BaseModel):
+    """A prepared draft on its way into the store.
+
+    ``payload`` is the whole prepared result - eligibility, packet, mapping,
+    extractions - kept opaque here on purpose. The store records what the system
+    prepared; it does not re-derive it, and re-validating every nested field at
+    this boundary would only mean two places to change when a panel gains one.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    category: Category
+    title: str = Field(default="", max_length=300)
+    payload: dict = Field(default_factory=dict)
+    identity: IdentityIn = Field(default_factory=lambda: IdentityIn())
+
+
+class CheckRequest(BaseModel):
+    """A reviewer marking one check point as looked at, or clearing it.
+
+    One boolean and nothing else. There is deliberately no note field: a check
+    records that somebody looked, and anything a reviewer wants to say about a
+    nomination belongs in the reason on an action, where the student sees it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    checked: bool
+
+
+class ActionRequest(BaseModel):
+    """Moving a nomination through the chain.
+
+    ``confirm`` is required to be true by the route rather than defaulted, because
+    design rules §2, rule 6 asks for explicit human confirmation on every terminal
+    action, and a default of true would make the field decorative.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Action
+    reason: str = Field(default="", max_length=2000)
+    confirm: bool = False

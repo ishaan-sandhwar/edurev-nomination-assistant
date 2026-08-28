@@ -1,0 +1,946 @@
+/* Portal layout.
+ *
+ * Mobile first, and not as a slogan: every rule here is the phone rule, and the
+ * media queries only add columns once there is room for them. The University runs
+ * an Android and an iOS app alongside the UMS website, so a student meeting this
+ * on a phone is the common case, not the degraded one. Written the other way
+ * round — desktop first with phone overrides — the narrow layout ends up being
+ * whatever falls out, which is how horizontal scrollbars appear.
+ *
+ * Three rules hold everywhere:
+ *
+ *   * Nothing is narrower than the viewport. Wide content scrolls inside its own
+ *     box; the page body never scrolls sideways.
+ *   * Anything tappable is at least 44px in its smaller dimension.
+ *   * Colour never carries meaning alone. Every chip and every state has a word.
+ *
+ * No colour literal appears here. They all come from tokens.css, which is what
+ * makes the whole portal follow the viewer's light or dark setting for free.
+ */
+
+.shell {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: calc(var(--step) * 4);
+  box-sizing: border-box;
+}
+
+.portal {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 4);
+  min-width: 0;
+}
+
+/* One column on a phone. The second appears only when it fits without squeezing
+   the first below a readable measure. */
+.grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: calc(var(--step) * 4);
+  align-items: start;
+  min-width: 0;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 4);
+  min-width: 0;
+}
+
+@media (min-width: 60rem) {
+  .grid {
+    grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+  }
+}
+
+/* The reviewer's screen is three columns rather than two: the queue, what to
+   verify, and what to verify it against. The queue is the narrowest because it
+   holds names and stages and nothing else, and the evidence column is the widest
+   because a certificate has to be legible in it.
+
+   Two breakpoints rather than one. Below 78rem the third column would squeeze
+   the evidence to a thumbnail, so the checks fold under the queue and the
+   evidence keeps its width - which is the right thing to lose first. */
+@media (min-width: 60rem) {
+  .grid--review {
+    grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 78rem) {
+  .grid--review {
+    grid-template-columns: minmax(0, 14rem) minmax(0, 21rem) minmax(0, 1fr);
+  }
+}
+
+/* ------------------------------------------------------------------ checks */
+
+.checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.checks__item {
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.checks__item:last-child {
+  border-bottom: 0;
+}
+
+.checks__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: calc(var(--step) * 2.5);
+  align-items: start;
+  /* Generous rather than tight: this is the one control on the screen that gets
+     used sixty times in a sitting, and the whole row is the target. */
+  padding: calc(var(--step) * 2.5) 0;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.checks__row input {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--met);
+}
+
+.checks__row input:disabled {
+  cursor: default;
+}
+
+.checks__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.checks__label {
+  font-size: 0.86rem;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+/* A ticked point recedes rather than disappearing. What is left undone should be
+   what stands out, but a reviewer still has to be able to re-read what they
+   confirmed. */
+.checks__item[data-done="true"] .checks__label {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+  text-decoration-color: var(--rule);
+}
+
+.checks__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: calc(var(--step) * 2);
+  font-size: 0.74rem;
+}
+
+.checks__value {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.checks__against {
+  color: var(--ink-faint);
+}
+
+.checks__who {
+  font-size: 0.72rem;
+  color: var(--met);
+}
+
+/* ---------------------------------------------------------------- surfaces */
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 2);
+  padding: calc(var(--step) * 4);
+  box-shadow: var(--shadow);
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: calc(var(--step) * 2);
+  margin-bottom: calc(var(--step) * 3);
+}
+
+.panel__title {
+  font-family: var(--display);
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin: 0;
+  color: var(--ink);
+}
+
+.footer {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: calc(var(--step) * 6) calc(var(--step) * 4);
+  font-size: 0.8rem;
+  line-height: 1.6;
+  color: var(--ink-faint);
+}
+
+/* -------------------------------------------------------------- masthead */
+
+.masthead__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--step) * 2);
+}
+
+.masthead__id {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+/* ----------------------------------------------------------------- sign in */
+
+.signin {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: calc(var(--step) * 4);
+  box-sizing: border-box;
+}
+
+.signin__card {
+  width: 100%;
+  max-width: 30rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 3);
+  padding: calc(var(--step) * 6);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 3);
+  box-sizing: border-box;
+}
+
+/* Larger here than in the masthead: the sign-in card is the one screen with
+   nothing else on it, and the crest is what says whose portal this is before
+   any of the text has been read. */
+.signin__crest {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  margin-bottom: calc(var(--step) * -1);
+}
+
+.signin__title {
+  font-family: var(--display);
+  font-size: 1.5rem;
+  line-height: 1.2;
+  margin: 0;
+  color: var(--ink);
+}
+
+.signin__lede,
+.signin__disclaim {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+.signin__disclaim {
+  color: var(--ink-faint);
+  border-top: 1px solid var(--rule-soft);
+  padding-top: calc(var(--step) * 3);
+}
+
+.signin__roles {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2);
+}
+
+/* ----------------------------------------------------- selectable cards */
+
+.rolecard,
+.choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 calc(var(--step) * 2);
+  align-items: start;
+  padding: calc(var(--step) * 3);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 2);
+  cursor: pointer;
+  background: var(--surface);
+  min-height: 44px;
+}
+
+.rolecard--on,
+.choice--on {
+  border-color: var(--unknown);
+  background: var(--unknown-wash);
+}
+
+.rolecard input,
+.choice input {
+  grid-row: span 2;
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--unknown);
+}
+
+.rolecard__name,
+.choice__name {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.rolecard__blurb,
+.choice__blurb {
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.branch {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2);
+  padding: calc(var(--step) * 3);
+  border: 1px dashed var(--rule);
+  border-radius: calc(var(--step) * 2);
+  margin-bottom: calc(var(--step) * 3);
+}
+
+/* ------------------------------------------------------------------ fields */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 1);
+  margin-bottom: calc(var(--step) * 3);
+}
+
+.field__label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.field__input {
+  /* 16px keeps iOS Safari from zooming the page when the field takes focus. */
+  font-size: 1rem;
+  font-family: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 1.5);
+  padding: calc(var(--step) * 2.5);
+  min-height: 44px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.field__input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.field__input--area {
+  min-height: 5rem;
+  resize: vertical;
+}
+
+.field__note,
+.fineprint {
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--ink-faint);
+  margin: 0;
+}
+
+/* ----------------------------------------------------------------- buttons */
+
+.button {
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 1.5);
+  padding: calc(var(--step) * 2.5) calc(var(--step) * 4);
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+  border-color: var(--ink-faint);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.button--primary {
+  background: var(--brand);
+  color: var(--brand-ink);
+  border-color: var(--brand);
+}
+
+.button--primary:hover:not(:disabled) {
+  border-color: var(--brand);
+  filter: brightness(1.08);
+}
+
+.button--warn {
+  background: var(--gap-wash);
+  color: var(--gap);
+  border-color: var(--gap);
+}
+
+.button--quiet {
+  background: transparent;
+  color: var(--ink-soft);
+  padding: calc(var(--step) * 2) calc(var(--step) * 3);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+  margin: calc(var(--step) * 3) 0;
+}
+
+/* Full-width buttons on a phone: a row of them wraps into a stack of tap
+   targets that are hard to hit accurately at the edges. */
+@media (max-width: 30rem) {
+  .actions .button {
+    flex: 1 1 100%;
+  }
+}
+
+/* -------------------------------------------------------------------- tabs */
+
+.tabs {
+  display: flex;
+  gap: calc(var(--step) * 1);
+  border-bottom: 1px solid var(--rule);
+  overflow-x: auto;
+}
+
+.tab {
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink-soft);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: calc(var(--step) * 3) calc(var(--step) * 4);
+  min-height: 44px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tab--on {
+  color: var(--ink);
+  border-bottom-color: var(--unknown);
+}
+
+.tab__count {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--ink-faint);
+}
+
+/* ------------------------------------------------------------------- queue */
+
+.queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 1);
+}
+
+/* One column, not two. The queue sits in a 22rem panel and the longest stage
+   label - "With the Standing Committee" - is most of that on its own, which left
+   the title wrapping three lines deep beside it. The title is what someone scans
+   the queue for, so it gets the width and the badge sits below it. */
+.queue__row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(var(--step) * 1.5);
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: calc(var(--step) * 1.5);
+  padding: calc(var(--step) * 3);
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.queue__row:hover,
+.queue__row--on {
+  border-color: var(--rule);
+  background: var(--surface-2);
+}
+
+.queue__title {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.queue__meta {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--ink-faint);
+}
+
+/* ------------------------------------------------------------------- chips */
+
+.chip {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: calc(var(--step) * 1) calc(var(--step) * 2);
+  border-radius: calc(var(--step) * 4);
+  white-space: nowrap;
+}
+
+.chip--met {
+  color: var(--met);
+  background: var(--met-wash);
+}
+.chip--gap {
+  color: var(--gap);
+  background: var(--gap-wash);
+}
+.chip--unknown {
+  color: var(--unknown);
+  background: var(--unknown-wash);
+}
+.chip--pending {
+  color: var(--pending);
+  background: var(--pending-wash);
+}
+
+/* ----------------------------------------------------------------- notices */
+
+.notice {
+  font-size: 0.85rem;
+  line-height: 1.6;
+  padding: calc(var(--step) * 3);
+  border-radius: calc(var(--step) * 1.5);
+  border-left: 3px solid var(--rule);
+  margin: 0 0 calc(var(--step) * 3);
+  overflow-wrap: break-word;
+}
+
+.notice--met {
+  color: var(--met);
+  background: var(--met-wash);
+  border-left-color: var(--met);
+}
+.notice--gap {
+  color: var(--gap);
+  background: var(--gap-wash);
+  border-left-color: var(--gap);
+}
+.notice--unknown {
+  color: var(--unknown);
+  background: var(--unknown-wash);
+  border-left-color: var(--unknown);
+}
+
+/* ---------------------------------------------------------------- dropzone */
+
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 1);
+  align-items: center;
+  text-align: center;
+  padding: calc(var(--step) * 6) calc(var(--step) * 3);
+  border: 1px dashed var(--rule);
+  border-radius: calc(var(--step) * 2);
+  cursor: pointer;
+  background: var(--paper);
+}
+
+.dropzone:hover {
+  border-color: var(--unknown);
+}
+
+/* Held while a file is over the zone. Two changes rather than one: the border
+   alone is a hairline and easy to miss when a cursor is dragging something over
+   it, so the ground shifts as well. */
+.dropzone[data-dragging="true"] {
+  border-color: var(--brand);
+  border-style: solid;
+  background: var(--brand-wash);
+}
+
+.dropzone input {
+  /* Kept in the layout and focusable rather than display:none, so the label is
+     still reachable by keyboard and announced by a screen reader. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.dropzone__main {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.dropzone__sub {
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+}
+
+/* ----------------------------------------------------------------- readout */
+
+.readout {
+  border: 1px solid var(--rule-soft);
+  border-radius: calc(var(--step) * 1.5);
+  padding: calc(var(--step) * 3);
+  margin-top: calc(var(--step) * 3);
+}
+
+.readout__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--step) * 2);
+  margin-bottom: calc(var(--step) * 2);
+}
+
+.readout__name {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.readout__fields {
+  margin: 0;
+  display: grid;
+  gap: calc(var(--step) * 1);
+}
+
+.readout__row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+  padding: calc(var(--step) * 1.5) 0;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.readout__row dt {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--ink-faint);
+}
+
+.readout__row dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.readout__row--check dd {
+  color: var(--unknown);
+}
+
+.readout__conf {
+  display: block;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--ink-faint);
+}
+
+.readout__empty {
+  font-size: 0.85rem;
+  color: var(--ink-faint);
+  margin: 0;
+}
+
+@media (min-width: 40rem) {
+  .readout__row {
+    grid-template-columns: 12rem 1fr;
+    gap: calc(var(--step) * 2);
+    align-items: baseline;
+  }
+}
+
+/* ---------------------------------------------------------------- req list */
+
+.reqlist {
+  list-style: none;
+  margin: 0 0 calc(var(--step) * 3);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2);
+}
+
+.reqlist li {
+  border-left: 2px solid var(--rule);
+  padding-left: calc(var(--step) * 3);
+}
+
+.reqlist--pending li {
+  border-left-color: var(--pending);
+}
+
+.reqlist__label {
+  display: block;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Still used by the identity prompts and the RPL notes, which are instructions
+   to the person reading rather than restatements of a published rule. */
+.reqlist__note {
+  display: block;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--ink-faint);
+}
+
+/* A tag, not a paragraph. It says which kind of requirement this is and stops;
+   a student who wants the reasoning has the University's criteria sheet. */
+.reqlist__tag {
+  display: inline-block;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--unknown);
+}
+
+/* ----------------------------------------------------------------- history */
+
+.history {
+  margin-top: calc(var(--step) * 4);
+  border-top: 1px solid var(--rule-soft);
+  padding-top: calc(var(--step) * 3);
+}
+
+.history__title {
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--ink-soft);
+  margin: 0 0 calc(var(--step) * 2);
+}
+
+.history__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2);
+}
+
+.history__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-left: 2px solid var(--rule);
+  padding-left: calc(var(--step) * 3);
+}
+
+.history__who {
+  font-weight: 600;
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+
+.history__what {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.history__why {
+  font-size: 0.8rem;
+  color: var(--unknown);
+  overflow-wrap: break-word;
+}
+
+.history__when {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--ink-faint);
+}
+
+.decision {
+  border-top: 1px solid var(--rule-soft);
+  padding-top: calc(var(--step) * 3);
+  margin-top: calc(var(--step) * 3);
+}
+
+/* ---------------------------------------------------------------- identity
+
+   The photograph is small on purpose. It is there so a reviewer can match a
+   face to a name at a glance, which is what they would otherwise open UMS for -
+   not so the portal becomes a directory. Everything in this block follows the
+   same rule as the rest of the interface: the label says what the value is, and
+   "stated, not verified" is written next to it rather than implied.
+*/
+
+.idform {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 4);
+}
+
+.idform__photo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--step) * 2);
+}
+
+.idform__fields {
+  min-width: 0;
+}
+
+.avatar {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--rule);
+  background: var(--surface-2);
+  flex: 0 0 auto;
+}
+
+.avatar--lg {
+  width: 84px;
+  height: 84px;
+}
+
+.avatar--empty {
+  display: grid;
+  place-items: center;
+  font-family: var(--display);
+  font-size: 1.6rem;
+  color: var(--ink-faint);
+}
+
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: calc(var(--step) * 4);
+  margin-bottom: calc(var(--step) * 3);
+}
+
+.who__facts {
+  margin: 0;
+  flex: 1 1 16rem;
+  min-width: 0;
+  display: grid;
+  gap: calc(var(--step) * 1);
+}
+
+.who__row {
+  display: grid;
+  grid-template-columns: 1fr;
+  padding: calc(var(--step) * 1.5) 0;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.who__row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.who__row dt {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--ink-faint);
+}
+
+.who__row dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.who__row dd a {
+  color: var(--ink);
+  text-decoration-color: var(--rule);
+}
+
+/* A second line under a queue title, for the claim when the name leads. */
+.queue__sub {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 34rem) {
+  .idform {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .idform__photo {
+    flex-direction: column;
+    width: 7rem;
+    flex: 0 0 auto;
+  }
+
+  .idform__fields {
+    flex: 1 1 auto;
+  }
+
+  .who__row {
+    grid-template-columns: 10rem minmax(0, 1fr);
+    gap: calc(var(--step) * 2);
+    align-items: baseline;
+  }
+}

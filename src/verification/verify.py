@@ -1,0 +1,325 @@
+"""Turn one extraction into a statement about what can be checked, and where.
+
+This module does the whole job offline. It resolves an issuer, builds the address
+that answers about the identifier, reads the link printed on the page and reports
+which domain it is on. No network is required for any of that, and none is used:
+a reviewer with a prepared packet and no automatic lookup still gets one click to
+the issuing authority, which is most of the value.
+
+``live.py`` is the optional layer on top. Keeping the two apart is deliberate -
+the property worth defending is that the committee's trust rests on the issuer's
+page, and that holds whether or not this system ever made a request.
+
+**A student-supplied address is never fetched.** It is displayed, and its domain
+is reported. Only an address this system built from ``issuers.py`` may be
+resolved, which removes server-side request forgery as a category rather than
+defending against it case by case (design rules §5, upload security).
+"""
+
+from __future__ import annotations
+
+import re
+
+from src.extraction.schema import REVIEW_CONFIDENCE_THRESHOLD, DocumentType, Extraction
+from src.verification.issuers import (
+    FALLBACK_TIER,
+    Issuer,
+    any_registered_issuer,
+    for_document,
+    is_registered_domain,
+)
+from src.verification.schema import (
+    CheckOutcome,
+    DocumentVerification,
+    IssuerLink,
+    LinkOrigin,
+    VerificationTier,
+)
+
+# Web addresses as they survive a text layer or an OCR pass. Trailing sentence
+# punctuation is excluded so that "see https://x.org/a." does not capture the dot.
+URL_PATTERN = re.compile(r"\bhttps?://[^\s<>\"')\]]+[^\s<>\"')\].,;:]", re.IGNORECASE)
+
+
+def find_printed_links(text: str) -> tuple[str, ...]:
+    """Every web address printed on the document, in the order they appear.
+
+    Kept here rather than in the extraction schema on purpose. That schema is
+    closed as an injection defence (design rules §5) and widening it to carry a
+    URL would hand a document a field it could aim at something downstream.
+    """
+    if not text:
+        return ()
+    seen: list[str] = []
+    for match in URL_PATTERN.finditer(text):
+        url = match.group(0)
+        if url not in seen:
+            seen.append(url)
+    return tuple(seen)
+
+
+def choose_printed_link(links: tuple[str, ...], issuer: Issuer | None) -> str:
+    """The one printed address worth showing a reviewer.
+
+    A link on the issuer's own domain wins. Failing that, a link on any
+    registered issuer's domain, then the first link on the page - because a link
+    pointing somewhere unregistered is precisely the one a reviewer should be
+    told about, not the one to quietly drop.
+    """
+    if not links:
+        return ""
+    if issuer is not None:
+        on_issuer = [url for url in links if is_registered_domain(url, issuer)]
+        if on_issuer:
+            return on_issuer[0]
+    on_any = [url for url in links if any_registered_issuer(url) is not None]
+    if on_any:
+        return on_any[0]
+    return links[0]
+
+
+def classify_printed_link(url: str, issuer: Issuer | None) -> LinkOrigin:
+    """Report which domain a printed address sits on. Never judges the site.
+
+    An unrecognised domain is a fact about a string. It is not evidence of
+    anything about the document or the student, and the message a reviewer reads
+    says so (design rules §2, rules 2 and 8).
+    """
+    if not url.strip():
+        return LinkOrigin.ABSENT
+    if not URL_PATTERN.fullmatch(url.strip()):
+        return LinkOrigin.MALFORMED
+    if issuer is not None and is_registered_domain(url, issuer):
+        return LinkOrigin.ISSUER_DOMAIN
+    if issuer is None and any_registered_issuer(url) is not None:
+        return LinkOrigin.ISSUER_DOMAIN
+    return LinkOrigin.UNRECOGNISED_DOMAIN
+
+
+def _identifier_confidence(extraction: Extraction) -> float:
+    """How well the verification identifier itself was read."""
+    field = extraction.get("verification_id")
+    return field.confidence if field is not None else 0.0
+
+
+def verify_extraction(
+    extraction: Extraction,
+    document_text: str = "",
+    qr_urls: tuple[str, ...] = (),
+) -> DocumentVerification:
+    """Everything that can be said about one document without asking anyone.
+
+    ``document_text`` is the page as read. It is used only to find printed links;
+    nothing in it reaches an issuer, and nothing in it becomes a field.
+
+    ``qr_urls`` are addresses decoded from QR codes on the page. They matter most
+    for the issuers that publish a search form rather than a per-record address -
+    Oracle, NPTEL, AWS - where nothing could be built from an identifier and the
+    reviewer was the only route. A code the issuer printed on their own
+    certificate *is* that per-record address, and using it is not this system
+    guessing a URL: it is reading one the issuer put there.
+
+    It is treated as untrusted string data throughout. A decoded address is
+    checked against the same registered-domain allowlist as a printed link before
+    anything opens or resolves it, and one pointing off the issuer's domains is
+    reported as a mismatch rather than followed.
+    """
+    organization = extraction.value("organization")
+    identifier = (extraction.value("verification_id") or "").strip()
+    document_type = extraction.document_type
+    issuer = for_document(organization, document_type)
+
+    printed = choose_printed_link(find_printed_links(document_text), issuer)
+    origin = classify_printed_link(printed, issuer)
+
+    notes: list[str] = []
+    fallback = FALLBACK_TIER.get(document_type, VerificationTier.CROSS_DOCUMENT)
+
+    # An address the issuer printed on their own certificate, if there is one and
+    # it is on a domain they own. Everything else the code carried is dropped.
+    scanned = ""
+    if issuer is not None:
+        on_issuer = [url for url in qr_urls if is_registered_domain(url, issuer)]
+        scanned = on_issuer[0] if on_issuer else ""
+        if qr_urls and not on_issuer:
+            notes.append(
+                "A QR code on this document points to a domain that is not "
+                f"registered to {issuer.name}. It has not been opened. Use the "
+                "issuer's own address below and have someone look at the code."
+            )
+
+    if issuer is None:
+        if organization:
+            notes.append(
+                f"No verification register is recorded for {organization}. Adding one "
+                "is a single entry in src/verification/issuers.py."
+            )
+        return DocumentVerification(
+            document_id=extraction.document_id,
+            tier=fallback,
+            printed_link_origin=origin,
+            printed_link=printed,
+            notes=tuple(notes),
+        )
+
+    if issuer.note:
+        notes.append(issuer.note)
+
+    # A scanned address wins over one built from the identifier: the issuer wrote
+    # it, it points at this record, and for a search-form issuer it is the only
+    # per-record address that exists. The identifier is still shown beside it.
+    if scanned:
+        notes.append(
+            f"This address was read from a QR code printed on the document and is "
+            f"on {issuer.name}'s own domain."
+        )
+        return DocumentVerification(
+            document_id=extraction.document_id,
+            tier=VerificationTier.ISSUER_CHECKABLE,
+            issuer_name=issuer.name,
+            identifier=identifier,
+            link=IssuerLink(
+                url=scanned,
+                issuer_name=issuer.name,
+                is_search_form=False,
+                identifier=identifier,
+            ),
+            outcome=CheckOutcome.NOT_ATTEMPTED,
+            printed_link_origin=origin,
+            printed_link=printed,
+            notes=tuple(notes),
+            # Fetchable: the address is the issuer's, on a domain the allowlist
+            # covers, and it is re-checked before and after any redirect.
+            may_fetch=True,
+            identifier_confirmed=bool(identifier),
+        )
+
+    if not identifier:
+        # No identifier was read. Whether that costs the reviewer the link depends
+        # on how the issuer publishes verification, and the two cases are not the
+        # same.
+        #
+        # A **search form** works without one. The reviewer opens the issuer's own
+        # page and types what is printed on the certificate in front of them.
+        # Withholding that address because a pattern failed to read a number would
+        # leave a reviewer with an issuer they can see named and no way to reach
+        # it - which is the opposite of what this stage is for.
+        #
+        # A **direct URL** cannot be built without the identifier, and guessing
+        # one is the invention design rules §13 forbids. There the honest answer
+        # is the note, and the reviewer reads the code off the page above.
+        if not issuer.is_fetchable:
+            notes.append(
+                f"No identifier could be read from this document, so it is not "
+                f"filled in for you. Open {issuer.name} and enter the one printed "
+                "on the certificate."
+            )
+            return DocumentVerification(
+                document_id=extraction.document_id,
+                tier=VerificationTier.ISSUER_CHECKABLE,
+                issuer_name=issuer.name,
+                link=IssuerLink(
+                    url=issuer.verify_url,
+                    issuer_name=issuer.name,
+                    is_search_form=True,
+                    identifier="",
+                ),
+                outcome=CheckOutcome.NOT_ATTEMPTED,
+                printed_link_origin=origin,
+                printed_link=printed,
+                notes=tuple(notes),
+            )
+
+        notes.append(
+            f"{issuer.name} verifies by an address built from the identifier, and "
+            "none was read from this document. Read it off the page and look it up "
+            f"at {issuer.name} directly."
+        )
+        return DocumentVerification(
+            document_id=extraction.document_id,
+            tier=fallback,
+            issuer_name=issuer.name,
+            printed_link_origin=origin,
+            printed_link=printed,
+            notes=tuple(notes),
+        )
+
+    confidence = _identifier_confidence(extraction)
+    identifier_is_confirmed = confidence >= REVIEW_CONFIDENCE_THRESHOLD
+    if not identifier_is_confirmed:
+        # An identifier read off a poor scan is the one input that must not be
+        # looked up automatically. OCR splits identifiers - a roll number can come
+        # back with an invented space, every character otherwise correct - and a
+        # lookup on a damaged identifier returns nothing, which reads to a human
+        # exactly like a record that does not exist. Confirming the characters
+        # first is the difference between a lookup and an insinuation.
+        notes.append(
+            f"The identifier was read at {confidence:.0%} confidence. Confirm the "
+            "characters against the page before relying on any lookup - a single "
+            "wrong character returns nothing whatever the record says."
+        )
+
+    link = IssuerLink(
+        url=issuer.url_for(identifier),
+        issuer_name=issuer.name,
+        is_search_form=not issuer.is_fetchable,
+        identifier=identifier,
+    )
+    return DocumentVerification(
+        document_id=extraction.document_id,
+        tier=VerificationTier.ISSUER_CHECKABLE,
+        issuer_name=issuer.name,
+        identifier=identifier,
+        link=link,
+        outcome=CheckOutcome.NOT_ATTEMPTED,
+        printed_link_origin=origin,
+        printed_link=printed,
+        notes=tuple(notes),
+        may_fetch=issuer.is_fetchable and identifier_is_confirmed,
+        identifier_confirmed=identifier_is_confirmed,
+    )
+
+
+def verify_packet(
+    extractions: list[Extraction], text_by_document: dict[str, str] | None = None
+) -> list[DocumentVerification]:
+    """Verify every document in one packet."""
+    texts = text_by_document or {}
+    return [
+        verify_extraction(extraction, texts.get(extraction.document_id, ""))
+        for extraction in extractions
+    ]
+
+
+def summarise(results: list[DocumentVerification]) -> str:
+    """One line for the reviewer's header: how much of this packet has a source.
+
+    Counts documents by what can be checked, not by what was found. A packet
+    where every document is attested-only is not a worse packet; it is a packet in
+    a category the guide gives no register for, and the reviewer should know that
+    before opening the first page rather than after the last.
+    """
+    if not results:
+        return "No documents to verify."
+    by_tier: dict[VerificationTier, int] = {}
+    for item in results:
+        by_tier[item.tier] = by_tier.get(item.tier, 0) + 1
+    source_backed = sum(count for tier, count in by_tier.items() if tier.is_source_backed)
+    parts = [
+        f"{source_backed} of {len(results)} documents can be checked against the "
+        f"issuing authority"
+    ]
+    attention = sum(1 for item in results if item.needs_reviewer_attention)
+    if attention:
+        verb = "needs" if attention == 1 else "need"
+        parts.append(f"{attention} {verb} a look before being relied on")
+    return "; ".join(parts) + "."
+
+
+def unregistered_document_types() -> tuple[DocumentType, str]:
+    """Document types with no register, so the gap is reportable rather than implicit."""
+    return (
+        DocumentType.NGO_CERTIFICATE,
+        "criteria.md §9 admits university-approved organisations, which no public "
+        "register covers.",
+    )

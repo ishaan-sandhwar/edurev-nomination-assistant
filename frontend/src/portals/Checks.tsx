@@ -1,0 +1,132 @@
+/* The reviewer's worklist: what to confirm, and what has been confirmed already.
+ *
+ * This is the screen the Standing Committee spends its time on, so the shape is
+ * driven by that rather than by completeness. Short labels, the stated figure
+ * beside each one, and the source to check it against — a reviewer with sixty
+ * nominations behind them should be able to work down a column without reading a
+ * paragraph per row.
+ *
+ * Three things it is careful about:
+ *
+ * **A tick is not a decision.** It records that a person looked. The nomination
+ * still moves only through the buttons below, with an explicit confirmation
+ * (design rules §2, rules 1 and 6), and a fully ticked list approves nothing.
+ *
+ * **A tick is not an accusation either.** Every point names a value and the
+ * source it is compared against. None of them says a document is false, and the
+ * absence of a tick means nobody has looked yet — never that something is wrong.
+ *
+ * **The Head of School reads the Committee's ticks rather than repeating them.**
+ * That is the whole reason these are stored on the server instead of in the
+ * browser: the process is sequential, and asking the second reviewer to verify
+ * the same certificate again is the duplicated effort this project exists to
+ * remove (design rules §1).
+ */
+
+import { useState } from "react";
+import { ApiError, setCheck } from "../api/client";
+import type { CheckPoint, CheckRecord, Role } from "../api/types";
+
+interface ChecksProps {
+  nominationId: string;
+  points: CheckPoint[];
+  checks: Record<string, CheckRecord>;
+  /* False once the nomination is settled, so a decided record reads as a record
+     rather than as something still being worked on. */
+  editable: boolean;
+  role: Role;
+  onChanged: (checks: Record<string, CheckRecord>) => void;
+}
+
+export function Checks({
+  nominationId,
+  points,
+  checks,
+  editable,
+  role,
+  onChanged,
+}: ChecksProps) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const done = points.filter((point) => checks[point.code]).length;
+
+  async function toggle(code: string, next: boolean): Promise<void> {
+    setBusy(code);
+    setError(null);
+    try {
+      onChanged((await setCheck(nominationId, code, next)).checks);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "That could not be recorded.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (points.length === 0) {
+    return (
+      <section className="panel">
+        <header className="panel__head">
+          <h2 className="panel__title">To verify</h2>
+        </header>
+        <p className="readout__empty">
+          Nothing on this nomination turns on a figure or a credential. Read the
+          evidence beside this and decide.
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="panel">
+      <header className="panel__head">
+        <h2 className="panel__title">To verify</h2>
+        <span className={`chip ${done === points.length ? "chip--met" : "chip--unknown"}`}>
+          {done} of {points.length}
+        </span>
+      </header>
+
+      <ul className="checks">
+        {points.map((point) => {
+          const record = checks[point.code];
+          /* A point the Committee ticked is shown to the Head of School as
+             already confirmed, with who confirmed it. They can still tick it
+             themselves; the label just stops them starting from nothing. */
+          const byOther = record && record.role !== role;
+          return (
+            <li className="checks__item" key={point.code} data-done={Boolean(record)}>
+              <label className="checks__row">
+                <input
+                  type="checkbox"
+                  checked={Boolean(record)}
+                  disabled={!editable || busy === point.code}
+                  onChange={(event) => toggle(point.code, event.target.checked)}
+                />
+                <span className="checks__body">
+                  <span className="checks__label">{point.label}</span>
+                  <span className="checks__meta">
+                    {point.value && <b className="checks__value">{point.value}</b>}
+                    <span className="checks__against">against {point.against}</span>
+                  </span>
+                  {byOther && (
+                    <span className="checks__who">
+                      Confirmed by the {record.role_label} · {record.at.replace("T", " ")}
+                    </span>
+                  )}
+                </span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+
+      {error && <p className="notice notice--gap">{error}</p>}
+
+      <p className="fineprint">
+        A tick records that you looked, against your role and the time. It decides
+        nothing and grants nothing — the buttons below are the only thing that moves
+        this nomination.
+      </p>
+    </section>
+  );
+}

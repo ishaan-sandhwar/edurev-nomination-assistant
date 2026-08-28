@@ -1,0 +1,131 @@
+/* The shell: which portal you are in, and getting out of it.
+ *
+ * Routing is by role rather than by URL. A committee member cannot reach the
+ * student portal by editing the hash, because the role comes from the session the
+ * server issued and every route re-checks it there. The hash is used only for
+ * where inside a portal you are.
+ *
+ * The session is confirmed with the server on load rather than trusted from
+ * storage. A token left over from a restarted backend is not a session, and
+ * discovering that at the first click — halfway through a demo — is worse than
+ * discovering it on the first paint.
+ */
+
+import { useCallback, useEffect, useState } from "react";
+import crest from "./assets/lpu-crest.png";
+import { readToken, signOut, whoAmI } from "./api/client";
+import type { Identity as StudentDetails, Role, SessionResponse } from "./api/types";
+import { AdminPortal } from "./portals/AdminPortal";
+import { ReviewPortal } from "./portals/ReviewPortal";
+import { SignIn } from "./portals/SignIn";
+import { StudentPortal } from "./portals/StudentPortal";
+import "./App.css";
+import "./portals/Portal.css";
+
+interface Identity {
+  role: Role;
+  roleLabel: string;
+  subjectId: string;
+  /* The worked example the server holds for this handle, passed straight through
+     to the student form so nobody starts a demonstration by typing their own name.
+     Absent for a handle with no fixture, which is the production path. */
+  example?: StudentDetails;
+}
+
+export default function App() {
+  const [identity, setIdentity] = useState<Identity | null>(null);
+  /* There is only something to check when a token exists, and that is knowable
+     during the first render. Deriving it here rather than correcting it inside
+     the effect saves a render and, more usefully, means the sign-in screen never
+     flashes a "checking your session" line at someone who has no session. */
+  const [checking, setChecking] = useState(() => Boolean(readToken()));
+
+  useEffect(() => {
+    if (!readToken()) return;
+    const controller = new AbortController();
+    whoAmI(controller.signal)
+      .then((who) =>
+        setIdentity({
+          role: who.role,
+          roleLabel: who.role_label,
+          subjectId: who.subject_id,
+          example: who.example_identity,
+        }),
+      )
+      .catch(() => setIdentity(null))
+      .finally(() => setChecking(false));
+    return () => controller.abort();
+  }, []);
+
+  const enter = useCallback((session: SessionResponse) => {
+    setIdentity({
+      role: session.role,
+      roleLabel: session.role_label,
+      subjectId: session.subject_id,
+      example: session.example_identity,
+    });
+  }, []);
+
+  const leave = useCallback(async () => {
+    await signOut();
+    setIdentity(null);
+    window.location.hash = "";
+  }, []);
+
+  if (checking) {
+    return (
+      <main className="shell">
+        <p className="fineprint">Checking your session…</p>
+      </main>
+    );
+  }
+
+  if (!identity) return <SignIn onSignedIn={enter} />;
+
+  return (
+    <>
+      {/* Two bands, the way the University's own portal is built: the institution
+          identifies itself in the first, and the service and the person signed
+          into it sit in the second. A student arriving here from UMS should not
+          have to work out whether they are still inside the University. */}
+      <header className="masthead">
+        <div className="masthead__brand">
+          <img className="masthead__crest" src={crest} alt="" width={38} height={38} />
+          <span className="masthead__university">
+            <b>Lovely Professional University</b>
+            <i>Transforming Education, Transforming India</i>
+          </span>
+        </div>
+        <div className="masthead__bar">
+          <div className="masthead__service">
+            <span className="masthead__title">EDU Revolution</span>
+            <span className="masthead__division">Division of Academic Affairs</span>
+          </div>
+          <div className="masthead__who">
+            <span className="masthead__role">{identity.roleLabel}</span>
+            <span className="masthead__id">{identity.subjectId}</span>
+            <button className="button button--quiet" type="button" onClick={leave}>
+              Sign out
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="shell">
+        {identity.role === "student" && (
+          <StudentPortal subjectId={identity.subjectId} example={identity.example} />
+        )}
+        {identity.role === "admin" && <AdminPortal subjectId={identity.subjectId} />}
+        {(identity.role === "committee" || identity.role === "hod") && (
+          <ReviewPortal role={identity.role} />
+        )}
+      </main>
+
+      <footer className="footer">
+        This service prepares a draft and records what people decide about it. It never
+        approves, rejects or submits anything on its own, and it never writes to any
+        University system.
+      </footer>
+    </>
+  );
+}

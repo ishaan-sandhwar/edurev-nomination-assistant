@@ -1,0 +1,600 @@
+# EDU Revolution Nomination Assistant
+
+Agentic AI for academic benefit nomination — EDU Revolution, Division of Academic Affairs,
+Lovely Professional University.
+
+Students convert achievements (certifications, internships, projects, revenue, community
+service) into academic benefits. Preparing a nomination means reading a 36-page guide,
+assembling a document packet, and guessing which course the benefit will map to. This
+system prepares the nomination end to end. **The student confirms and submits; every
+approval decision stays with the Standing Committee, the Head of School and the Category
+Incharge.**
+
+## What it does not do
+
+These are architectural constraints, not settings:
+
+- It never approves, rejects, or grants a benefit.
+- It never issues a verdict on whether a document is genuine. It flags inconsistencies
+  for human review.
+- It never submits a nomination, and never writes to UMS or any institutional system.
+- It never collects UMS credentials.
+- Output for an unmet criterion states the gap and the value that closes it. It never
+  tells a student not to apply.
+
+`tests/test_eligibility.py::TestHardRules` asserts these against every string the
+engine can emit.
+
+## Stages
+
+| Stage | Function | Method | Status |
+|---|---|---|---|
+| A | Document understanding | cascade: patterns → OCR → model | **built** |
+| A1 | Document typing | trained classifier + phrase-table fallback | **built, trained** |
+| A2 | Evidence integrity | — | descoped to future work |
+| B | Eligibility determination | rule engine, no ML | **built** |
+| — | Document checklists | published lists + provenance labelling | **built** |
+| C | Course mapping | bi-encoder retrieval, fine-tuned with hard negatives | **built, fine-tuned**; awaiting the catalogue for real numbers |
+| D | Approval prediction | supervised classification + calibration | contingent on data |
+| E | Agentic orchestration | tool-using agent with explicit state | **built** |
+
+Stage B uses no machine learning by design. The thresholds it checks are published and
+exact, so a model would introduce error where none exists.
+
+## It runs on one laptop
+
+Nothing in the prototype requires an API key, a network call, or a paid service.
+
+| What | Where it runs |
+|---|---|
+| Digital PDFs (NPTEL, Coursera, AWS) | text layer, locally |
+| Scans and photographs | OCR, locally on CPU |
+| Eligibility, checklists, review worklist | pure Python |
+| Course mapping | sentence-transformers, local GPU |
+| Agent planning | a deterministic planner, or a local instruct model in 4-bit |
+
+That is a deployment property as much as a cost one. An institution adopting this
+inherits no per-nomination bill and no vendor dependency, and a student's certificate
+does not have to leave the machine it was uploaded to. A vision model remains in the
+cascade for documents local OCR genuinely cannot read; the pipeline reports how often
+that happens rather than assuming it.
+
+## Setup
+
+```bash
+py -m venv .venv
+.venv\Scripts\activate          # Windows
+pip install -r requirements.txt
+```
+
+Stage B itself needs only the standard library; `requirements.txt` covers later stages.
+`docker compose up --build` skips this section entirely.
+
+```bash
+cp .env.example .env            # fill in before running Stage A
+```
+
+The install above gets the Anthropic SDK. Add whichever others you hold a key
+for - a provider whose SDK is missing is skipped, not an error:
+
+```bash
+pip install openai            # to use OPENAI_API_KEY
+pip install google-genai      # to use GEMINI_API_KEY
+```
+
+`torch` must come from the CUDA index, or pip installs the CPU wheel and the
+local agent planner runs without the GPU:
+
+```bash
+pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu130
+```
+
+### Environment
+
+Nothing here is needed for Stage B, and nothing here is needed to read a
+document that has a text layer. Only a scan that local OCR could not read
+reaches a paid model at all.
+
+| Variable | Used by | Required |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Stage A vision route | one key, any provider |
+| `OPENAI_API_KEY` | Stage A vision route | one key, any provider |
+| `GEMINI_API_KEY` | Stage A vision route (`GOOGLE_API_KEY` also accepted) | one key, any provider |
+| `VISION_PROVIDER` | forces one of `anthropic`, `openai`, `gemini` | no |
+| `VISION_PROVIDER_ORDER` | order to try when several keys are set | no |
+| `<PROVIDER>_MODEL_FAST` / `_CAREFUL` | override a provider's model names | no |
+| `EXTRACTION_CACHE_DIR` | Stage A response cache | no |
+| `AGENT_MODEL` | Stage E local planner (default `Qwen/Qwen2.5-3B-Instruct`) | no |
+
+**Set any one key and it is used.** Set several and they are tried in order;
+a key that answers that it is wrong is set aside for the rest of the run and the
+next one takes over. A provider that is merely rate-limited or slow is *not*
+swapped out - another company's model would cost a second call without being
+more likely to answer, and would change which model read the document.
+
+The choice is settled from these variables alone. No provider is contacted to
+find out whether its key works, so holding several keys costs nothing until a
+document actually needs a model.
+
+A variable already set in the shell beats the file, so a one-off run needs no
+edit:
+
+```bash
+VISION_PROVIDER=gemini python demo_extraction.py
+```
+
+## Run
+
+### The portals
+
+Two terminals. The API serves both portals; the role you sign in as decides which
+one you get.
+
+```bash
+uvicorn src.api.main:app --reload --host 0.0.0.0   # terminal 1
+cd frontend && npm install && npm run dev -- --host 0.0.0.0   # terminal 2
+```
+
+`--host 0.0.0.0` on both is what lets a phone on the same wifi join. Vite prints a
+Network address; open that on the handset. The browser derives the API address
+from the page it was served, so no configuration is needed on the phone.
+
+**Several people at once is the intended way to demonstrate this.** The session
+token lives in `sessionStorage`, which is per tab, so every tab is an independent
+sign-in — two students in one browser, the Committee in another, the Head of
+School on a phone, all at the same time. Queues poll every four seconds and only
+re-render when something actually changed, so a submission appears on the
+reviewer's screen without anyone reloading.
+
+Measured with 20 students and 6 reviewers acting simultaneously: 88 requests per
+second, queue reads at 6ms median and 15ms at the 95th percentile.
+
+Sign in three times, in three browser profiles or windows, to walk the chain:
+
+| Sign in as | You get | You can |
+|---|---|---|
+| Student | Prepare, upload evidence, drafts | Save a draft, confirm and submit, reopen a returned one |
+| Standing Committee | The submitted queue | Pass to the Head of School, or return with a reason |
+| Head of School | Only what the Committee passed on | Accept, or return with a reason |
+| Internal Team | The benefit catalogue | Add, update and remove benefits under any category |
+
+A nomination the Committee returns stops there. It is absent from the Head of
+School's queue, unreachable by id, and refused if requested anyway — enforced by
+the query and the transition table, not by a screen declining to draw it.
+
+Everything is stored in `outputs/nominations.sqlite`, which is gitignored. Delete
+the file to start a demo clean.
+
+### The command-line demos
+
+```bash
+python demo_eligibility.py      # Stage B: three worked scenarios, full text report
+python demo_extraction.py       # Stage A: routing and cost on synthetic documents
+python demo_extraction.py data/raw       # ...or on real documents you supply
+python demo_mapping.py          # Stage C: the three mandatory baselines
+python demo_agent.py            # Stage E: one run, every step traced
+python demo_agent.py --benchmark         # planners compared on the same scenarios
+pytest                          # 752 tests
+```
+
+### Training
+
+```bash
+python scripts/train_doctype.py                 # Stage A1: every candidate, full report
+python scripts/train_doctype.py --quick         # smoke test, seconds, no GPU
+python scripts/train_doctype.py --no-embedding  # skip the GPU model
+
+python scripts/train_retriever.py               # Stage C: all four retrievers + fine-tune
+python scripts/benchmark_planners.py            # Stage E: every cached planner model
+python scripts/benchmark_planners.py --deterministic-only
+```
+
+One run writes four things: the winning model to `outputs/checkpoints/`, its card
+to `docs/model-card-doctype.md`, the metric tables to `outputs/reports/`, and a
+run record - git SHA, seed, device, library versions, config, metrics, baselines -
+to `outputs/runs/`. Nothing is printed and then lost.
+
+Stage A picks the checkpoint up on its own. `DOCTYPE_MODEL=off` pins it back to
+the phrase table, which is how the difference is demonstrated rather than
+described.
+
+### In one container
+
+```bash
+docker compose up --build       # then open http://localhost:8000
+```
+
+The container serves the API and both portals on one port, so there is no second
+terminal and no Vite. A phone on the same wifi reaches it at the host's address.
+
+### On phones
+
+The portals are built mobile first: one column by default, a second only once it
+fits, 44px minimum tap targets, and 16px inputs so iOS Safari does not zoom the
+page on focus. Nothing scrolls sideways. The University runs Android and iOS apps
+beside the UMS website, so a student meeting this on a phone is the ordinary case
+rather than the degraded one.
+
+### The web application
+
+Two processes. The API wraps the domain modules; the front end is a Vite + React +
+TypeScript app that talks to it.
+
+```bash
+uvicorn src.api.main:app --reload    # http://127.0.0.1:8000  (OpenAPI at /docs)
+
+cd frontend && npm install && npm run dev    # http://localhost:5173
+```
+
+The API is read-only by construction: no PUT, no DELETE, no PATCH, and no route
+named submit, approve, reject or decide. `tests/test_api.py::TestHardRules` asserts
+that against the generated OpenAPI schema, so a write endpoint cannot be added
+without a test failing.
+
+Programmatic use:
+
+```python
+from src.eligibility.engine import evaluate_all
+from src.eligibility.report import render_summary
+from src.schemas import Achievement, Category, StudentProfile
+
+profile = StudentProfile(
+    student_id="anon-0001",          # pseudonymous - never a registration number
+    cgpa=8.42,
+    attendance_excluding_bonus=88.0,
+    attendance_excluding_bonus_and_duty_leave=84.0,
+    year_of_study=3,
+)
+achievement = Achievement(
+    category=Category.NPTEL_MOOC,
+    seeks_full_course_equivalence=True,
+)
+print(render_summary(evaluate_all(profile, achievement)))
+```
+
+`evaluate_all` runs every documented category, not only the one claimed, so a student
+sees benefits they did not think to ask about.
+
+## Layout
+
+```
+config.py                 every path, seed and hyperparameter, in one place
+src/
+  schemas.py              shared dataclasses for every stage
+  eligibility/
+    constants.py          published thresholds, transcribed from the guide
+    rules.py              one function per category
+    engine.py             status resolution, sanity bounds
+    report.py             plain-text rendering
+  documents/
+    checklist.py          per-category packet contents, each entry with provenance
+    report.py             plain-text rendering
+  agent/
+    tools.py              the seven tools; none of them submits or approves
+    state.py              explicit state, carried across steps
+    planner.py            deterministic planner, and a local model planner
+    loop.py               the loop, and the three refusals that constrain a planner
+    evaluate.py           task-level scoring: completion, correctness, step count
+  extraction/
+    schema.py             the fixed field set, closed by construction
+    security.py           magic bytes, injection defence, PII redaction, bounds
+    cache.py              content-addressed; stores results, never documents
+    registry.py           known provider layouts, read by pattern for nothing
+    ocr.py                scans read locally; never leaves the machine
+    pipeline.py           the cascade, cheapest route first
+    vision.py             the paid fallback, reached only when OCR cannot read
+  admin/
+    models.py             a benefit record, its provenance, and what a change must satisfy
+    store.py              CRUD over the catalogue, audited in the same transaction
+    seeds.py              what the panel opens with, derived from the encoded criteria
+  api/
+    admin.py              the panel's routes; every one requires the admin role
+    main.py               FastAPI routes; one /api/prepare call fills every panel
+    models.py             request validation, converting inward to the dataclasses
+    serialize.py          dataclasses to JSON, adding no field the engine did not set
+  committee/
+    review.py             the generated review worklist - no decision field, ever
+  models/
+    doctype/
+      dataset.py          generated pages, the template groups, the OCR noise model
+      baseline.py         the phrase table, as an estimator, so the baseline is fair
+      train.py            TF-IDF and embedding classifiers; both abstain
+      hybrid.py           the two orders of consulting model and phrase table
+      evaluate.py         macro P/R/F1, confusion, the noise sweep, grouped CV
+      infer.py            the only place Stage A touches the model, and its fallbacks
+  mlops/
+    tracking.py           a run record per experiment; the data-provenance gate
+    registry.py           checkpoints with model cards, verified on load
+  mapping/
+    corpus.py             course records, validation, coverage gate
+    achievements.py       the query side, with verifiability recorded
+    labels.py             append-only graded relevance judgements
+    retrieval.py          random, TF-IDF and zero-shot encoder baselines
+    stand_in.py           the generated corpus, and the paraphrase barrier
+    finetune.py           hard-negative mining and the contrastive fine-tune
+    evaluate.py           P@1, Recall@k, MRR, nDCG@k + the reportability gate
+tests/                    752 tests; fixtures/ holds the synthetic corpus and labels
+docs/design-rules.md      the constraints this system is built to; code cites these
+docs/data_gaps.md         what the guide does not publish, and what has been requested
+demo_eligibility.py       Stage B worked scenarios
+demo_extraction.py        Stage A routing and cost
+demo_mapping.py           Stage C baseline comparison
+demo_agent.py             Stage E trace and planner benchmark
+scripts/train_doctype.py  trains Stage A1, writes the checkpoint, card and report
+scripts/train_retriever.py  Stage C baselines and the bi-encoder fine-tune
+scripts/benchmark_planners.py  Stage E planners, scored and recorded
+outputs/runs/             one JSON record per experiment, plus a CSV index
+outputs/reports/          the rendered metric tables
+docs/model-card-doctype.md  what the classifier is for, and what it is not for
+Dockerfile, compose.yaml  one container, one port, API and both portals
+frontend/                 Vite + React + TypeScript client
+  src/styles/tokens.css   the palette; the accent is reserved for what is unknown
+  src/components/Glyph.tsx   the four-state glyph grammar
+  src/components/Ledger.tsx  the criteria ledger and its evaluation sweep
+```
+
+## The admin panel: the internal team's benefit catalogue
+
+Sign in as **Internal Team** for a tab per category plus an "All" tab, and add,
+update and delete against whichever is open. Requested by the Division so the
+catalogue stops being a developer's job: a revised slab used to mean editing
+`src/eligibility/constants.py` and redeploying.
+
+Three things it does that a plain CRUD screen would not.
+
+**Every row says where it came from.** `Published` means transcribed from the
+Manual or the Cheat Sheet and names the section; `Team entry` means somebody added
+it here. A row marked published while naming no document is flagged on screen —
+that is the shape a mistake takes in a panel like this, where typing a rule can
+quietly give it the authority of the printed page. The project notes §4 says the guide is
+the source of truth and a rule that is not in it must be flagged rather than
+invented; this is that rule at the point of entry.
+
+**Delete retires, and says so.** A nomination submitted last term was submitted
+against the catalogue as it stood then. Dropping the row would leave it pointing
+at nothing and erase the record of what the University offered. The row leaves
+every listing, "Show retired" brings it back, and the confirm step states that
+rather than implying a destruction that does not happen.
+
+**Empty categories explain themselves.** Seeding fills nine categories with 22
+benefits from the published criteria. Social Media Presence, Co-curricular and
+Earn Extra Credits stay empty because nothing has ever been published about them,
+and their tabs carry that reason instead of reading as work nobody got to.
+
+Every change is audited per field — who, when, from what to what, and why — against
+a role and a pseudonymous handle, never a person.
+
+**What it is not.** It maintains this system's own description of the scheme. It
+writes nothing to UMS and reads nothing from it, and it grants nothing to any
+student: whether someone qualifies stays with the rule engine and the committee.
+
+Authorisation is on the routes. A student, a Committee member or the Head of
+School gets a 403 from the server, not a blank screen from React —
+`tests/test_admin.py` asserts it for all three.
+
+## Document checklists
+
+The guide publishes document lists unevenly: Duty Leave's is written out in full, most
+categories are covered only by a general description of the evidence packet, and the
+prescribed forms have been requested but not received. Every checklist entry therefore
+carries its provenance.
+
+| Provenance | Meaning |
+|---|---|
+| `PUBLISHED` | named in the guide |
+| `DERIVED` | follows necessarily from a published criterion — the 80G certificate is derived, because Stage B already checks 80G registration |
+| `PROVISIONAL` | a reasonable expectation the guide does not state; flagged, and never shown to a student as firm |
+
+A `DERIVED` entry must name the criterion it evidences or explain itself; a `PROVISIONAL`
+entry must carry a caveat. Both are enforced by tests, which is how three entries that
+had quietly claimed to be derived were caught.
+
+`ChecklistResult.completeness_count` is the document-completeness feature Stage D
+consumes as a tabular input.
+
+## Stage C: nothing is a result until every input says so
+
+The course catalogue and the UMS mapping table have been requested and have not arrived
+(docs/data_gaps.md items 2 and 3). The retrieval pipeline is therefore built and tested
+against synthetic fixtures, which creates an obvious hazard: a number measured on a
+fixture looks exactly like a number measured on data.
+
+Three gates close it. `CourseCorpus.coverage().is_metric_grade`,
+`DescriptorSet.coverage().is_metric_grade` and `LabelSet.coverage().is_metric_grade` are
+each false while their input is synthetic, thin or unverified, and
+`RetrievalReport.is_reportable` is their conjunction. `render_report` prints
+**"Reportable: NO"** with the reasons, so a figure cannot be lifted out of a console log
+by accident. Two tests fail if any of this is loosened.
+
+The same rule applies to labels: an LLM-proposed label that no human has verified never
+enters an evaluation split. Scoring a retriever against labels a model wrote measures
+agreement with a model, not agreement with the committee. A cheap model may *generate*
+candidate labels - that is a stated cost-optimisation - but a human verifies before they
+count.
+
+Three baselines are reported for every retrieval claim: random ranking, TF-IDF, and
+zero-shot embeddings. Random is not a formality - it fixes the chance floor, and on a
+small corpus it is what reveals that a respectable-looking Recall@10 is not respectable
+at all.
+
+### The task had to exist before it could be measured
+
+The eight-course fixture scored TF-IDF and the zero-shot encoder at P@1 = 1.000 each.
+That is not a strong result, it is an absent one: eight courses cannot separate two
+methods. `src/mapping/stand_in.py` generates 60 stand-in courses across 10 subject
+areas so the comparison has somewhere to happen. Every record is `synthetic` and every
+code is `SYN-*`, so all three gates stay shut and the table still prints
+**"Reportable: NO"** - a bigger synthetic corpus is not a smaller real one.
+
+The design that makes it a task rather than a lookup is that **query and document
+vocabulary are disjoint**. A syllabus says `dimensionality reduction`; an achievement
+describing the same learning says `feature compression`. Two tests enforce it.
+
+```bash
+python scripts/train_retriever.py             # all four, on 30 held-out queries
+python scripts/train_retriever.py --no-finetune
+```
+
+| retriever | P@1 | MRR | R@3 | R@10 |
+|---|---|---|---|---|
+| random | 0.000 | 0.051 | 0.050 | 0.183 |
+| TF-IDF cosine | 0.133 | 0.301 | 0.311 | 0.733 |
+| zero-shot MiniLM | 0.467 | 0.635 | 0.650 | 1.000 |
+| **fine-tuned MiniLM** | **0.600** | **0.755** | **0.839** | **1.000** |
+
+TF-IDF at 0.133 is the paraphrase barrier working - lexical overlap genuinely does not
+solve this. The fine-tune uses hard negatives mined from the zero-shot retriever's own
+top-20 errors, which is the semantically-adjacent-but-wrong failure the design calls
+for, and it holds out whole *queries* rather than pairs so it cannot be scored on
+something it was trained toward. The script asserts that and exits rather than reporting
+if the split ever leaks.
+
+What the number says: the pipeline can learn to bridge a vocabulary gap over a known
+topic structure. What it does not say: that the mapping is academically right. That is
+the Head of School's judgement and its ground truth is the UMS mapping table. Running
+this against a real catalogue with these invented labels is refused outright.
+
+## Stage A: the cheapest route that works
+
+A document is tried against five routes in order, and the first that fills the schema
+wins:
+
+    cache → known layout → PDF text layer → local OCR → vision model
+
+The first four are free. The route taken is recorded on every extraction, so the claim
+"most documents never reach a model" is measured rather than asserted — `demo_extraction.py`
+prints the split for whatever documents it is pointed at.
+
+The known-layout registry gives the system a property worth reporting: **cost per
+document falls as usage grows.** Once a provider's template is described, every
+certificate of that kind is read for nothing, forever.
+
+Three defences are worth naming because they are structural rather than filters. Uploads
+are identified by **magic bytes, never the extension**. Extraction output is
+**schema-constrained**, so a document cannot cause a field to exist. And a document
+containing text addressed to its reader has **every value held for confirmation** — not
+just flagged, because a pattern looking for "stipend" will read the number straight out
+of the sentence telling the system what to set the stipend to. That case is in
+`tests/test_extraction.py::TestPromptInjection`.
+
+## Stage A1: what each page of the packet is
+
+A nomination arrives as one merged PDF. Everything downstream - which fields to
+read, which checklist entry a page satisfies, which issuer to build a verification
+address for - depends on knowing which page is which. That decision used to be a
+table of about a dozen marker phrases. It is now a trained 13-way classifier, with
+the phrase table kept as its fallback and as the baseline it is measured against.
+
+**The split is the experiment.** Pages are generated from templates, so a random
+train/test split lets the model see the same wording twice and scores it at macro
+F1 **1.000**. Holding out whole templates - phrasings the model has never read -
+scores the same model at **0.639**. Both rows stay in the report so the gap is
+visible rather than assumed away, and the grouped split is enforced by a test.
+
+On 1,148 held-out pages from templates no model saw:
+
+| model | macro F1 | abstains |
+|---|---|---|
+| keyword phrase table (previous behaviour) | 0.394 | 0.609 |
+| TF-IDF + logistic regression | 0.639 | 0.341 |
+| MiniLM embeddings + logistic regression | 0.888 | 0.107 |
+| **MiniLM + phrase-table hybrid** | **0.916** | 0.071 |
+
+The phrase table's ceiling is structural: it can emit 8 of the 13 classes, so five
+are automatic misses however a page is worded.
+
+**It abstains rather than guesses.** Below its confidence floor the answer is
+`unrecognised`. A wrong type silently removes a checklist requirement a student
+never sees; an abstention leaves the requirement standing and costs a reviewer one
+glance. The two errors are not interchangeable, which is the same argument that
+descoped the integrity classifier.
+
+**It degrades the way OCR does.** The noise model reproduces the damage actually
+observed - glyph confusions, and the inserted space that once made a correct roll
+number unlookupable - rather than random character replacement. At 20% damage the
+classifier holds macro F1 0.591 where the phrase table falls to 0.099: one
+confused glyph inside "has successfully completed" and a marker is simply gone.
+
+**Every figure here is on generated pages** and is gated as not reportable, for
+the same reason Stage C's are. The sample packets have been requested and have not
+arrived.
+
+## Stage E: the agent plans, the loop constrains
+
+The agent receives a goal and plans across the other stages. It has seven tools, none of
+which submits, approves, or writes anywhere, and the only exit from the loop hands the
+draft to a person.
+
+The loop never trusts the planner's choice. An invented tool, a tool called before its
+inputs exist, and a repeated tool are each refused and reported back, so the worst a bad
+choice can do is spend one of eight steps. That is what makes a small local model safe to
+put in the planner's seat.
+
+Two planners implement the same interface. The **deterministic planner** walks the
+dependency order, needs no model, and completes every scenario — it is the baseline any
+model planner has to beat before its complexity is justified (design rules, section 6).
+The **local planner** puts a small instruct model in the same seat, running in 4-bit on
+the machine the documents were uploaded to.
+
+Nothing in the planner is tuned to one model family: each model is prompted through its
+own chat template and read through the same parser, and a model that ships no template
+falls back to a plain prompt. `demo_agent.py --benchmark` scores every model on the same
+scenarios, so "it works on any local model" is a table rather than a claim.
+
+## The committee worklist
+
+The committee's problem is not that decisions are hard. It is that finding the
+information takes longer than making the decision - every nomination arrives as a
+merged PDF that has to be read end to end first.
+
+So `src/committee/review.py` does not hand a reviewer a standard checklist. It
+generates one from what the system found: every flag raised, every criterion left
+open, every document missing or resting on an unpublished expectation. A clean
+packet produces a short list; a messy one produces a long list with each item
+naming what caused it and where to look.
+
+There is no approve, reject, or decision field in that module, in its JSON, or in
+the interface that renders it - and `tests/test_review.py::TestHardRules` reads
+every string the module can emit to keep it that way. Ticking an item is the
+reviewer's own working note. It stays in their browser, records no decision, and
+the worklist ends by pointing at UMS, where decisions were always recorded.
+
+## Four states, not two
+
+| Status | Meaning |
+|---|---|
+| `ELIGIBLE` | every gating criterion is satisfied |
+| `NOT_YET_ELIGIBLE` | at least one criterion is unmet, with the gap quantified |
+| `INDETERMINATE` | nothing is unmet, but an input is missing |
+| `CRITERIA_PENDING` | the category publishes no criteria to check against |
+
+`INDETERMINATE` exists so that a missing input can never become a rejection. `UNMET`
+outranks `UNKNOWN` so a real gap is never hidden behind a missing one.
+
+## Known contradictions in the source guide
+
+The engine surfaces these rather than resolving them by assumption:
+
+- **Revenue Generation attendance relaxation** — two tables in the guide give different
+  thresholds (the prose benefit table vs Student-Centric Revenue Generation
+  Policy-26271). Flagged on every evaluation that supplies an amount.
+- **Overlapping revenue slabs** — ₹10,000 falls in two published slabs, and any amount
+  from ₹50,000 falls in two more. Whether the benefits are cumulative or alternative is
+  not stated. All matching slabs are reported and the overlap is flagged.
+- **Category count** — the portal lists 13 categories, the guide's text says 11 and
+  details 10. The three undocumented categories return `CRITERIA_PENDING`. No criteria
+  are invented for them.
+
+See `docs/data_gaps.md`.
+
+## Data handling
+
+`data/`, `outputs/`, and all document formats are gitignored before any file is added.
+No institutional data, sample document, or extracted PII belongs in this repository.
+CGPA and attendance are carried as exact values only inside Stage B, which needs them to
+compare against thresholds; anything persisted or sent to a third-party API is banded
+first.
+
+## Author
+
+Ishaan, Reg. 12416912, B.Tech CSE (AI & ML).

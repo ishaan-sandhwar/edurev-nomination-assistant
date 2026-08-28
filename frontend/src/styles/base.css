@@ -1,0 +1,441 @@
+/* Element defaults and the shared layout primitives.
+ * Component-specific rules live beside their component.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+:where(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+}
+
+:where(button, [role="tab"], a, input, select, textarea):focus-visible {
+  /* Chrome, not state: a focus ring says where you are, and leaving it on the
+     uncertainty accent made every focused control read faintly as a warning. */
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------
+   Masthead
+   --------------------------------------------------------------- */
+/* The masthead is the one place the brand appears at full strength, and it is
+   confined to the identity band. The service bar below it stays neutral so that
+   nothing in the chrome competes with a state chip further down the page - an
+   orange banner and an amber "needs a human" chip on the same screen would read
+   as the same signal. */
+.masthead {
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+}
+
+.masthead__brand {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--step) * 3);
+  padding: calc(var(--step) * 2.5) calc(var(--step) * 8);
+  background: var(--brand-bright);
+  color: #1a1713;
+}
+
+.masthead__crest {
+  flex: none;
+  object-fit: contain;
+}
+
+.masthead__university {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  min-width: 0;
+}
+
+.masthead__university b {
+  font-family: var(--body);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.masthead__university i {
+  font-family: var(--display);
+  font-size: 12px;
+  font-style: italic;
+  opacity: 0.78;
+}
+
+.masthead__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 4);
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(var(--step) * 3) calc(var(--step) * 8);
+}
+
+.masthead__service {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.masthead__division {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.masthead__role {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  padding: 3px calc(var(--step) * 2);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+}
+
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin: 0 0 var(--step);
+}
+
+.masthead__title {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: clamp(20px, 2.4vw, 26px);
+  letter-spacing: -0.018em;
+  line-height: 1.15;
+  color: var(--ink);
+}
+
+.constraint {
+  margin: 0;
+  max-width: 44ch;
+  font-size: 13.5px;
+  color: var(--ink-soft);
+  border-left: 2px solid var(--rule);
+  padding-left: calc(var(--step) * 3);
+}
+
+.constraint strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------
+   Tab strips — roles across the top, steps under them
+   --------------------------------------------------------------- */
+.roles {
+  display: flex;
+  gap: calc(var(--step) * 6);
+}
+
+.role {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--ink-faint);
+  padding: 0 0 calc(var(--step) * 2.5);
+  cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--step) * 2);
+  transition: color 140ms ease;
+}
+
+.role:hover {
+  color: var(--ink-soft);
+}
+
+.role[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+.role__name {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.role__who {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.steps {
+  display: flex;
+  border-bottom: 1px solid var(--rule);
+  margin: 0 calc(var(--step) * -8) calc(var(--step) * 6);
+  padding: 0 calc(var(--step) * 8);
+  overflow-x: auto;
+}
+
+.step {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--ink-faint);
+  padding: calc(var(--step) * 4) calc(var(--step) * 4) calc(var(--step) * 3);
+  cursor: pointer;
+  white-space: nowrap;
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--step) * 2);
+  transition: color 140ms ease;
+}
+
+.step:first-child {
+  padding-left: 0;
+}
+
+.step:hover {
+  color: var(--ink-soft);
+}
+
+.step[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--unknown);
+}
+
+.step__ord {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.step__name {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+/* The two-column shell that used to live here, with a fixed rail beside the
+   content, went with the single-page layout. `.shell` is now defined once, in
+   portals/Portal.css, as the centred page container both portals sit in.
+   `.rail__title` and `.rail__note` below are kept: ProfileForm still uses them,
+   inside whichever panel it is placed in. */
+
+.rail__title {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin: 0 0 calc(var(--step) * 3);
+}
+
+.rail__note {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-faint);
+  margin: 0;
+}
+
+main {
+  padding: 0 calc(var(--step) * 8) calc(var(--step) * 14);
+  min-width: 0;
+}
+
+.lede {
+  margin: 0 0 calc(var(--step) * 6);
+  max-width: 66ch;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: calc(var(--step) * 4);
+  margin: calc(var(--step) * 9) 0 calc(var(--step) * 3);
+  padding-bottom: calc(var(--step) * 2);
+  border-bottom: 1px solid var(--rule);
+}
+
+.section-head:first-child {
+  margin-top: 0;
+}
+
+.section-head h2 {
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  margin: 0;
+}
+
+.section-head p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-faint);
+  max-width: 44ch;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.footnote {
+  margin: calc(var(--step) * 10) 0 0;
+  padding-top: calc(var(--step) * 4);
+  border-top: 1px solid var(--rule);
+  font-size: 12.5px;
+  color: var(--ink-faint);
+  max-width: 64ch;
+}
+
+/* ---------------------------------------------------------------
+   Form controls in the rail
+   --------------------------------------------------------------- */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: calc(var(--step) * 3);
+}
+
+.field__label {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.field input,
+.field select {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  padding: calc(var(--step) * 1.5) calc(var(--step) * 2);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 140ms ease;
+}
+
+.field input:hover,
+.field select:hover {
+  border-color: var(--ink-faint);
+}
+
+.field input::placeholder {
+  color: var(--ink-faint);
+  font-family: var(--body);
+}
+
+/* Touch sizing, and the reason it lives in a query rather than in the rule above.
+   13px tabular mono is right on a desktop: these fields sit in a numeric column
+   under a pointer, and the mono is what keeps a CGPA aligned with the one below
+   it. On a phone the same 13px is two separate defects. Anything under 16px makes
+   iOS Safari zoom the whole page when the field takes focus, and a 34px control
+   is beneath every published minimum for a fingertip.
+
+   Width, not `pointer: coarse`: a touchscreen laptop reports a coarse pointer
+   while its owner is using a mouse, and would get phone-sized fields on a 1536px
+   screen for nothing.
+
+   The selector outranks `.field__input`, which is deliberate - that class sets
+   16px for this exact reason and has always been overridden here, so this is
+   where the intent it states actually takes effect. */
+@media (max-width: 40rem) {
+  .field input,
+  .field select,
+  .field textarea {
+    font-size: 16px;
+    min-height: 44px;
+  }
+}
+
+/* An empty numeric field is a real answer — "not supplied" — so it is marked,
+   not treated as a validation failure. */
+.field input[data-empty="true"] {
+  border-color: var(--unknown);
+}
+
+.field__hint {
+  font-size: 11.5px;
+  color: var(--ink-faint);
+}
+
+.btn {
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: calc(var(--step) * 2.5) calc(var(--step) * 4);
+  border-radius: 2px;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+  cursor: pointer;
+  transition: opacity 140ms ease;
+}
+
+.btn:hover {
+  opacity: 0.86;
+}
+
+.btn[data-kind="quiet"] {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--rule);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+@media (max-width: 960px) {
+
+  main {
+    padding: 0 calc(var(--step) * 4) calc(var(--step) * 10);
+  }
+
+  .steps {
+    margin: 0 calc(var(--step) * -4) calc(var(--step) * 5);
+    padding: 0 calc(var(--step) * 4);
+  }
+
+  .masthead {
+    padding: calc(var(--step) * 5) calc(var(--step) * 4) 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

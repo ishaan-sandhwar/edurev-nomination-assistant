@@ -1,0 +1,105 @@
+/* The student's academic standing, collected in the rail.
+ *
+ * Every numeric field can be left blank, and blank is a real answer — the engine
+ * reports it as "more information needed", never as ineligible. An empty field is
+ * therefore marked in the accent colour rather than treated as a validation
+ * error, which is the four-state model showing up in the form itself.
+ */
+
+import type { ProfileIn } from "../api/types";
+
+const TRISTATE = [
+  { value: "", label: "Not supplied" },
+  { value: "true", label: "Yes" },
+  { value: "false", label: "No" },
+];
+
+interface ProfileFormProps {
+  profile: ProfileIn;
+  onChange: (next: ProfileIn) => void;
+}
+
+export function ProfileForm({ profile, onChange }: ProfileFormProps) {
+  const set = <K extends keyof ProfileIn>(key: K, value: ProfileIn[K]) =>
+    onChange({ ...profile, [key]: value });
+
+  const numberField = (
+    key: keyof ProfileIn,
+    label: string,
+    attributes: { min?: number; max?: number; step?: number } = {},
+  ) => {
+    const raw = profile[key];
+    const empty = raw === null || raw === undefined || raw === "";
+    return (
+      <label className="field">
+        <span className="field__label">{label}</span>
+        <input
+          type="number"
+          value={empty ? "" : String(raw)}
+          data-empty={empty}
+          placeholder="not supplied"
+          {...attributes}
+          onChange={(event) =>
+            set(key, event.target.value === "" ? null : (Number(event.target.value) as never))
+          }
+        />
+      </label>
+    );
+  };
+
+  const tristateField = (key: keyof ProfileIn, label: string) => (
+    <label className="field">
+      <span className="field__label">{label}</span>
+      <select
+        value={profile[key] === null || profile[key] === undefined ? "" : String(profile[key])}
+        onChange={(event) =>
+          set(key, (event.target.value === "" ? null : event.target.value === "true") as never)
+        }
+      >
+        {TRISTATE.map((option) => (
+          <option key={option.label} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  return (
+    <div>
+      <p className="rail__title">Your standing</p>
+
+      {/* The pseudonymous handle used to be typed here. It is not: the student
+          signed in with it, the session already carries it, and StudentPortal
+          stamps it onto every prepare call. A field asking someone to re-enter
+          the identifier they signed in as is a field that can only disagree with
+          the session. */}
+      {numberField("cgpa", "CGPA", { min: 0, max: 10, step: 0.01 })}
+      {numberField("attendance_excluding_bonus", "Attendance %, excl. bonus", {
+        min: 0,
+        max: 100,
+        step: 0.1,
+      })}
+      {numberField(
+        "attendance_excluding_bonus_and_duty_leave",
+        "Attendance %, excl. bonus + duty leave",
+        { min: 0, max: 100, step: 0.1 },
+      )}
+      {numberField("year_of_study", "Year of study", { min: 1, max: 6, step: 1 })}
+      {numberField("current_term_number", "Current term", { min: 1, max: 12, step: 1 })}
+      {numberField("active_backlogs", "Active backlogs", { min: 0, max: 40, step: 1 })}
+      {numberField("passport_valid_months_beyond_stay", "Passport validity beyond stay (months)", {
+        min: 0,
+        max: 120,
+        step: 1,
+      })}
+      {tristateField("has_indiscipline_record", "Indiscipline record on file")}
+
+      <p className="rail__note">
+        The guide states two attendance exclusion bases and they are not
+        interchangeable, so both are collected. A blank field is reported as
+        &ldquo;more information needed&rdquo;, never as ineligible.
+      </p>
+    </div>
+  );
+}

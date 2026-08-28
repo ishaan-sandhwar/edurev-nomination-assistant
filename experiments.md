@@ -1,0 +1,1289 @@
+# Experiments log
+
+What was tried, what the numbers were, what it changed. Newest first.
+
+---
+
+## 2026-08-28 (later, 3) - the admin panel, and the bug that adding a role exposed
+
+**Requested by the Division:** a panel where the internal team can add, update and
+delete EDU Revolution benefits, with a tab for all categories. Until now a revised
+slab meant editing `src/eligibility/constants.py` and redeploying, which puts the
+Division's own catalogue behind a developer.
+
+**Built:** `src/admin/` (records, audited CRUD, seeds), `src/api/admin.py` (six
+routes, all requiring the new `Role.ADMIN`), and `frontend/src/portals/AdminPortal.tsx`.
+Seeding fills nine categories with 22 benefits derived from the criteria this
+project already transcribes - the revenue rows are read from `REVENUE_SLABS`
+rather than retyped, so the catalogue cannot drift from the rule engine.
+
+### Adding one enum member silently granted a queue
+
+`Store.visible_to` matched STUDENT, then COMMITTEE, then **fell through to the
+Head of School's query as its else branch**. Adding `Role.ADMIN` therefore gave
+the internal team the Head of School's queue - including nominations under review
+- without a line of code changing anywhere near the workflow.
+
+`tests/test_admin.py::test_the_admin_takes_no_part_in_the_workflow` caught it on
+the first run: 200 where it asserted 403.
+
+Fixed at both layers, because either alone would have left the pattern intact:
+
+* `visible_to` now matches every role explicitly and returns an empty list for
+  anything else, with a warning. A visibility rule that widens by default is
+  wrong however carefully the enum is maintained.
+* The six nomination routes moved from `CurrentSession` - any signed-in role - to
+  a new `WorkflowSession`, which admits only the three roles that take part in the
+  workflow. So the route refuses before the query is ever reached.
+
+**Worth keeping in the report.** The hard rules are enforced by tests rather than
+by discipline, and this is the first time that machinery caught a live
+authorisation defect rather than confirming a known one. It also argues for the
+deny-by-default shape generally: the bug was not a wrong line, it was a right line
+whose meaning changed when something was added elsewhere.
+
+`test_api.py::test_every_write_route_is_on_this_system_s_own_resources` also
+fired, as designed - five new write routes had to be added to the allowlist with a
+justification each rather than appearing quietly.
+
+### Two decisions that were not the obvious ones
+
+**Delete retires.** There is no code path that drops a benefit row. A nomination
+submitted last term was submitted against the catalogue as it stood then, and
+hard-deleting would leave it pointing at nothing. The panel's Delete clears the
+row from every listing, "Show retired" brings it back, and the confirm dialog says
+that rather than implying a destruction that does not happen.
+
+**Three categories seed nothing.** Social Media Presence, Co-curricular and Earn
+Extra Credits have no published criteria at all, so their tabs come up empty
+carrying that reason. A placeholder benefit would have been the invented rule
+the project notes §4 forbids, and it would have hidden a gap this project exists to
+surface.
+
+**Result:** 752 tests pass (29 new), ruff clean, frontend builds and lints clean.
+Verified against a running server, not only the test client: seed writes 22 rows,
+the category tab list returns all thirteen with their reasons, and a student
+session gets 403 on every admin route.
+
+---
+
+## 2026-08-28 (later) - the 3B planner completed every run without reading the evidence
+
+**Goal:** `planner.py` carries a `KNOWN_MODELS` list and a docstring saying
+`scripts/benchmark_planners.py` scores every entry on the same scenarios. That
+script did not exist, and the only planner result on record was a single 1.5B
+model from 26 August. The list was an assertion.
+
+### The table the list was claiming
+
+Three cached models, three scenarios, same loop:
+
+| planner | complete | correct | allowed | steps |
+|---|---|---|---|---|
+| deterministic | 100% | 100% | 100% | 7.3 |
+| Qwen2.5-1.5B-Instruct | 0% | 0% | 60% | 5.0 |
+| **Qwen2.5-3B-Instruct** | **100%** | **33%** | **100%** | **5.0** |
+| SmolLM2-1.7B-Instruct | 0% | 0% | 50% | 10.0 |
+
+The 26 August conclusion - "a local model planner does not complete" - was a 1.5B
+artefact. At 3B the model completes every scenario and never makes an illegal
+call: 100% of its tool calls were allowed, so it invented no tool, repeated no
+step and called nothing out of order.
+
+### And it is still wrong, in the way that matters
+
+It takes **5.0 steps against the deterministic planner's 7.3**, which is not a
+shortcut anybody should want. The per-scenario detail says what it skipped:
+
+| planner | scenario | done | steps | skipped |
+|---|---|---|---|---|
+| Qwen2.5-3B | mooc | yes | 5 | `read_evidence` |
+| Qwen2.5-3B | internship | yes | 5 | `read_evidence` |
+| Qwen2.5-3B | revenue-with-a-gap | yes | 5 | - |
+
+It skips `read_evidence` on exactly the two scenarios that have uploaded
+documents, and is correct on the one that has none. **It assembles a draft and
+hands it to the student without having read the student's evidence.**
+
+Completion rate alone scores that run 100%. This is why `correct` is a separate
+metric (design rules §3) and it is the strongest argument yet for the loop
+constraining the planner rather than a prompt asking it to behave: the refusals
+caught every illegal call, but nothing in the loop requires a *sufficient* one.
+
+**Consequence.** The deterministic planner still ships. The gap is no longer
+"small models cannot drive the loop" - a 3B model on a 4 GB laptop card can - it
+is that a completed run is not a correct one, and only the task-level metric
+distinguishes them.
+
+**Worth doing next:** `stop_and_confirm` could require that every tool whose
+inputs existed has run, which would convert this failure from a silent skip into
+a refusal the planner can recover from. That is a loop change, not a model change.
+
+`scripts/benchmark_planners.py` now exists, writes a run record and a report, and
+skips a model that is not cached rather than downloading gigabytes.
+
+---
+
+## 2026-08-28 (later, 2) - Stage C had no task to measure, so a task was built
+
+**Goal:** the Stage C fixture holds eight courses. On eight courses TF-IDF and the
+zero-shot encoder both score P@1 = 1.000. That is not a strong result, it is an
+absent one - the task cannot separate two methods, so the three mandatory
+baselines could not be compared and the fine-tune design rules §3 specifies had
+nothing to learn.
+
+### A stand-in corpus, gated exactly as the fixture was
+
+`src/mapping/stand_in.py` generates 60 courses across 10 subject areas, every
+record `provenance: synthetic` and every code `SYN-*`. The corpus gate stays shut,
+so nothing measured on it is reportable - making the corpus bigger does not make
+it real, and the report says so on three separate lines.
+
+The design decision that makes it a task rather than a lookup: **query and
+document vocabulary are deliberately disjoint.** A syllabus says
+`dimensionality reduction`; an achievement describing the same learning says
+`feature compression`. A test asserts no paraphrase contains its canonical form,
+and a second asserts a query never repeats more than one of its course's exact
+topic strings. Without that barrier the task is string matching, TF-IDF wins by
+construction, and the comparison measures nothing.
+
+Labels are graded: the course an achievement was generated from is a 2, other
+courses in the area sharing three or more topics are a 1. A new
+`LabelProvenance.GENERATED` sits *below* unverified LLM output in the authority
+order - an LLM at least read a syllabus, whereas these pairs this repository
+invented - and is excluded from the evaluation split, so a real label always wins
+and a generated one can never quietly become a result.
+
+### All four, on 30 held-out queries
+
+| retriever | P@1 | MRR | R@3 | R@10 |
+|---|---|---|---|---|
+| random | 0.000 | 0.051 | 0.050 | 0.183 |
+| TF-IDF cosine | 0.133 | 0.301 | 0.311 | 0.733 |
+| zero-shot MiniLM | 0.467 | 0.635 | 0.650 | 1.000 |
+| **fine-tuned MiniLM** | **0.600** | **0.755** | **0.839** | **1.000** |
+
+TF-IDF at P@1 0.133 is the paraphrase barrier doing its job: lexical overlap
+genuinely does not solve this, where on the eight-course fixture it scored 1.000.
+The fine-tune beats TF-IDF by **+0.454 MRR** and the zero-shot encoder it started
+from by **+0.120 MRR / +0.133 P@1**, in 13.9 seconds on the laptop GPU.
+
+Hard negatives are mined from the zero-shot retriever's own top-20 errors on
+training queries only - the semantically adjacent wrong courses design rules §3
+names as the failure mode that matters, rather than random negatives the model
+already separates. A grade-1 partial is never mined as a negative and never
+trained as a positive: it is a correct thing to retrieve and a confusing thing to
+train on.
+
+### Two guards, because this is where a leak would hide
+
+* **Queries are held out, not pairs.** A query whose positive course was trained
+  on is a test of memory. The script asserts that no held-out query contributed a
+  training pair and exits rather than reporting if one did.
+* **`score_on_all_labels` is an explicit argument, not a default.** The generated
+  labels are excluded from the evaluation split, so the split is empty and nothing
+  would be scored. The flag opts a run into producing numbers; it does not open the
+  gate, which is computed separately and still fails on all three inputs.
+
+### What this number is and is not
+
+It says the pipeline can learn to bridge a vocabulary gap over a known topic
+structure. It does **not** say the mapping is academically right - that is the
+Head of School's judgement, and its ground truth is the UMS mapping table
+(docs/data_gaps.md item 3). Running this against the real catalogue with these
+invented labels would produce a table that reads as more real than it is, so
+`--corpus` refuses that combination outright rather than trusting anyone to
+remember.
+
+**Next:** the cross-encoder reranker, and Stage D if the historical data arrives
+by 5 September.
+
+---
+
+## 2026-08-28 - the split was the experiment
+
+**Goal:** the merged evidence packet is the problem statement's first friction, and
+nothing in the system decided what each page of one *is* except a table of about a
+dozen marker phrases in `src/extraction/pipeline.py`. Stage A1 makes that a
+learned 13-way classification, measured against the phrase table it replaces.
+
+### The first number was 1.000, and it was worthless
+
+A random train/test split over generated pages scores the TF-IDF model at
+**macro F1 1.000**. That number is real and it means nothing: pages are rendered
+from templates, and a random split puts paraphrases of the same template on both
+sides, so the model is asked at test time to recognise wording it read in
+training. It is measuring memory.
+
+`split_by_template` holds out whole templates per class instead. Same model, same
+data, same seed:
+
+| split | TF-IDF macro F1 |
+|---|---|
+| random | **1.000** |
+| unseen templates | **0.639** |
+
+The gap *is* the result. Every figure below is on the unseen-template split, and
+the random row is kept in the report purely so the difference is visible rather
+than assumed away. Group identity is carried on every page as `template_id` and
+the grouped split is enforced by a test, because this is the exact place where a
+later "simplification" to `train_test_split` would restore the flattering number
+without anyone noticing.
+
+### What actually won
+
+Five candidates, one held-out set of 1,148 pages from 26 templates the models
+never read (3,120 pages, 13 classes, 72 templates in total):
+
+| model | macro F1 | macro P | macro R | abstains |
+|---|---|---|---|---|
+| keyword baseline (current behaviour) | 0.394 | 0.546 | 0.385 | 0.609 |
+| TF-IDF + logistic regression | 0.639 | 0.755 | 0.635 | 0.341 |
+| TF-IDF + keyword hybrid | 0.673 | 0.757 | 0.683 | 0.288 |
+| MiniLM embeddings + logistic regression | 0.888 | 0.935 | 0.881 | 0.107 |
+| **MiniLM + keyword hybrid** | **0.916** | 0.942 | 0.914 | 0.071 |
+
+The baseline's ceiling is structural, not a matter of tuning: its phrase table can
+emit 8 of the 13 classes, so five classes are automatic misses however the page is
+worded. That is stated in the report next to its score rather than left for a
+reader to work out.
+
+### The hybrid order is a measurement, and the answer was "it depends"
+
+Consulting order - model first with the phrase table rescuing abstentions, or the
+reverse - scored *identically* for the embedding model, to four decimals. That
+looked like a bug, so it was checked directly: on 1,148 held-out pages both
+components produced a confident answer on 328, and **disagreed on none of them**.
+The keyword table fires only on wording the model also reads correctly, so the
+order genuinely cannot matter.
+
+It matters for the weaker model. The TF-IDF hybrid does produce pages where both
+fire and disagree. So the claim "order is irrelevant" is false in general and true
+for the model that ships, which is why the training script measures both orders
+and writes the winner to the checkpoint rather than the code picking one.
+
+The test that guards this asserts the structural property instead of the empirical
+one: two orders may differ *only* on a page where both components were confident.
+Anywhere else, a wrapper is dropping or inventing a prediction.
+
+### Robustness, which is the reason for the character n-grams
+
+The pages this runs on come through OCR. `add_ocr_noise` reproduces the damage
+recorded on 25 August - glyph confusions, and the inserted space that turned a
+correct roll number into an unlookupable one - rather than random character
+replacement, which is not what OCR does.
+
+| OCR damage | winner macro F1 | keyword baseline |
+|---|---|---|
+| 0% | 0.916 | 0.394 |
+| 2% | 0.896 | 0.346 |
+| 5% | 0.866 | 0.282 |
+| 10% | 0.761 | 0.198 |
+| 20% | 0.591 | 0.099 |
+
+A phrase match is all-or-nothing: one confused glyph inside "has successfully
+completed" and the marker is gone. At 20% damage the baseline retains a quarter of
+its clean score and the learned model retains two thirds.
+
+### Three things the numbers say to do next
+
+1. **`unrecognised` is the weakest class** (F1 0.560, precision 0.434). It is
+   where every abstention lands, so it absorbs the model's uncertainty by
+   construction. That is the intended direction for an error - a page left
+   untyped keeps its checklist requirement standing, a page typed wrongly removes
+   one silently - but it means the class is not really being predicted.
+2. **Patent recall is 0.490** against precision 1.000: the held-out patent
+   templates are worded unlike the four the model trained on. More templates, not
+   a bigger model.
+3. **Grouped 5-fold CV gives 0.743 ± 0.121.** The spread across template folds is
+   large, and that is the honest summary of the whole exercise: template diversity
+   is the limiting factor here, not model capacity. Real packets are worth more
+   than any further tuning would be.
+
+### Not reportable, enforced rather than remembered
+
+Every figure above is on generated pages. `RunRecord.is_reportable` is false for
+`DataProvenance.GENERATED`, the caveat is rendered inside the table rather than
+below it so it survives being copied, and the model card says the same. This is
+`CorpusCoverage.is_metric_grade` applied to a second stage: the discipline already
+existed for Stage C and it should not have been Stage C's alone.
+
+### Also shipped, because a model with no operational surface is a demo
+
+- `config.py` - every path, seed and hyperparameter in one place. There was none.
+- `src/mlops/tracking.py` - a run record per experiment: git SHA and dirty flag,
+  seed, device, library versions, the serialised config, metrics, baselines, and
+  the data provenance gate. JSON per run plus a CSV index, under `outputs/runs/`.
+  Failed runs are written too, with the exception in their notes.
+- `src/mlops/registry.py` - checkpoints carry a model card, and `load_checkpoint`
+  re-hashes the file and refuses one that does not match its card. A model
+  silently swapped under a card describing a different one fails as a wrong
+  answer rather than as an error.
+- `.github/workflows/ci.yml` - lint, the suite on 3.11 and 3.13, the frontend
+  build, and a real training run. A test suite proves the code does what it says;
+  it does not prove the experiment still runs.
+- `Dockerfile` / `compose.yaml` - one container, one port, API and both portals.
+
+**Wired in, not parked.** `classify_page` in the extraction pipeline consults the
+checkpoint and falls back to the phrase table when there is none, when
+scikit-learn is absent, when the card does not match, or when the model abstains.
+`DOCTYPE_MODEL=off` pins Stage A to its old behaviour so the difference can be
+shown live. 707 tests pass with the classifier active.
+
+**Next:** the Stage C bi-encoder fine-tune, against the same three baselines.
+
+---
+
+## 2026-08-27 (late, 2) - the address was on the certificate all along
+
+**Goal:** thirteen of nineteen issuers publish a search form rather than a
+per-record URL, so for an Oracle or NPTEL certificate the honest answer was "here
+is the form, type this in" and nothing could be checked without a person. That was
+recorded as a limit. It was the wrong limit.
+
+### Building an address is not the only way to have one
+
+Nothing could be **built** for a search-form issuer. But the issuer very often
+**prints** one on the certificate, as a QR code, and that code encodes the
+per-record address that supposedly did not exist. Reading it is not this system
+guessing a URL - §13's actual prohibition - it is reading one the issuer put there.
+
+| certificate | before | after |
+|---|---|---|
+| Oracle, QR on `certview.oracle.com` | form, `may_fetch=False` | that exact record, `may_fetch=True` |
+| Oracle, QR pointing off-domain | — | not followed, reported, falls back to the form |
+| Oracle, no QR | form | form, unchanged |
+
+The decoder is OpenCV's, which was already installed as a rapidocr dependency; it
+is named in `requirements.txt` now, because an indirect dependency is one somebody
+may drop.
+
+### A decoded string is the most attackable thing on the page
+
+It is also the least visible. Nobody notices a QR is wrong by looking at the
+certificate, which is exactly why it is handled as untrusted data end to end:
+
+* Run through the same registered-domain allowlist as a printed link **before**
+  anything opens or resolves it. A code pointing off the issuer's domains is
+  reported as a mismatch and the link falls back to the issuer's own form.
+* Only `http`/`https` survives. A QR carrying a wifi join string, a `tel:`, or a
+  `javascript:` payload is dropped in the reader rather than passed on - so no
+  module downstream is ever handed a document-supplied string that looks like
+  content.
+* It never enters the extraction schema, which is closed as an injection defence
+  (§5). Widening that schema to carry a URL would hand a document a field it could
+  aim.
+
+The mismatch note is checked against `FORBIDDEN_VERDICT_WORDS` like every other
+reader-facing string: a domain is a string, and saying it is unregistered is not
+an accusation about a student (§2, rules 2 and 8).
+
+**Result:** 669 tests to 681. Twelve of the new ones are this feature and its
+refusals; the refusals outnumber the happy path, which for a document-supplied URL
+is the right ratio.
+
+---
+
+## 2026-08-27 (late) - the automatic check was confirming things that do not exist
+
+**Goal:** answer a question - "does the system verify a certificate itself, or
+only hand the reviewer a link?" - and the answer turned out to be worse than
+either.
+
+### A fabricated identifier came back issuer-confirmed
+
+```
+Coursera  9XKD2M4TQ7PL  (a code invented for the test)
+   outcome : confirmed
+   tier    : issuer_confirmed
+```
+
+`_fetch` read the status line and nothing else: `CONFIRMS = frozenset({200})`.
+Coursera serves its "no such certificate" page with a 200, as most verification
+sites do. So any well-formed identifier - real, misread or made up - that reached
+a live endpoint was reported to a reviewer as confirmed by the issuer.
+
+**This is worse than not checking at all.** A reviewer told the issuer confirmed a
+credential has been given a reason to stop looking, and the whole argument for
+this stage is that it steers them toward a source they already trust. It steered
+them away from one.
+
+A status line says the server replied. It does not say what it replied with, and
+nothing here reads the body. So:
+
+* **404 / 410** stay `NO_RECORD` - the issuer saying there is no page for this
+  identifier is legible from the status line, and is still not an accusation for
+  the reasons `CheckOutcome.NO_RECORD` already documents.
+* **Any 2xx** becomes a new outcome, `ANSWERED`: the endpoint replied, the reply
+  was not interpreted, open the link and read it. It does not raise the tier.
+* Everything else stays `UNREACHABLE`.
+
+There is no `CONFIRMS` set any more and its absence is the point.
+
+### The suite passed before the fix and after it
+
+That is the more useful half. 659 tests, and not one of them exercised `_fetch`'s
+status handling - the only test near it called `_applied` directly with an outcome
+already chosen, which tests the fold and not the decision. Ten tests now pin it,
+and both of the important ones were checked against the old code first to confirm
+they fail on it. A test that cannot fail is worth nothing.
+
+### What the system can and cannot check, stated plainly
+
+| | issuers | why |
+|---|---|---|
+| can be fetched | Coursera, Credly, Udemy, HackerRank, Accredible, Crossref | a per-record URL, endpoint confirmed against a real credential |
+| cannot | Oracle, NPTEL, SWAYAM, AWS, Microsoft, Cisco, CompTIA, Google Cloud, EC-Council, ISC2, SAP, IP India, Income Tax | a search form - there is no address to build from an identifier |
+
+Six of nineteen, and for those six the strongest honest answer today is `ANSWERED`
+or `NO_RECORD`. A real "the issuer confirmed this record" needs the page's
+contents read, per issuer, which is a separate piece of work with its own failure
+mode: a layout change turns a silent parser into a silent wrong answer.
+
+**Conclusion:** the question was "does it verify by itself", and answering it
+honestly meant finding that it had been claiming to. 669 tests now.
+
+---
+
+## 2026-08-27 (night) - the reviewer could not open anything
+
+**Goal:** a reviewer opening a nomination saw "No pages are held for this
+nomination", every time, on every nomination. The panel built to end the
+download-a-merged-PDF workflow had never been given a single page.
+
+### The upload never reached the nomination
+
+Two routes exist and only one was ever called. `POST /api/extract` reads a file
+and returns what it found; `POST /api/nominations/{id}/evidence` stores the bytes
+against a nomination so a reviewer can open them. The portal called the first and
+never the second, so the reading survived and the page did not.
+
+The cause is an ordering the interface never resolved. A student attaches evidence
+while the nomination is still a draft in the browser and **has no id yet** -
+reading the certificate is what fills the form in. Only saving produces an id to
+hold bytes against. So the file has to be held between the two, and nothing was
+holding it.
+
+`StudentPortal` keeps the `File` beside its reading now and uploads each one after
+the draft is created. Attachment is per file and reported rather than thrown: a
+draft that saved but whose third page was rejected is still a saved draft, and
+naming the file that failed is more use than discarding the lot.
+
+The readings go into the payload at the same time, so the reviewer gets the values
+that were pulled off each page - and the issuer link - beside the page itself.
+
+### The verification link, with the code already in it
+
+This is what the panel is for. Where the issuer publishes a per-record address the
+identifier goes straight into it and the check is one click:
+
+```
+Coursera   id=9XKD2M4TQ7PL   -> https://www.coursera.org/verify/9XKD2M4TQ7PL
+```
+
+Where the issuer publishes a form instead, it cannot be, and the panel says so
+rather than pretending:
+
+```
+NPTEL      id=NPTEL26CS41S334900123  -> https://nptel.ac.in/noc
+           "NPTEL verifies by search. Enter NPTEL26CS41S334900123 on the page that opens."
+```
+
+The identifier sits in a chip beside the button either way, so the search-form
+case is a copy rather than a re-read of the certificate. Nothing is fetched and no
+verdict is reported: the system builds the issuer's own address and hands it to a
+person, because a committee reading NPTEL's page is trusting NPTEL and a committee
+reading ours would be trusting us (§2, rule 2).
+
+### The student portal stopped asking who the student is
+
+They reached this screen from UMS, which had already shown them their own record.
+Asking them to type their name, registration number, programme, school, email and
+phone into a University service that just displayed all six is the clerical work
+this project exists to remove.
+
+The fields are gone from the screen. The identity still travels with the
+nomination and the reviewer still sees it - it is seeded from
+`identity.example_for` and edited nowhere. The pseudonymous handle went with them
+for a different reason: the student signed in as it, the session carries it, and
+`StudentPortal` stamps it onto every call. A field asking someone to retype the
+identifier they signed in as can only disagree with the session.
+
+What remains on that form is the academic standing the rule engine reads - CGPA,
+the two attendance figures, year, term, backlogs. Every one of those is also
+something UMS holds, so they come through the same seam when the read is granted
+and the form shrinks again. Until then the student states them and the reviewer
+confirms them, which is what the "against UMS" column exists to record.
+
+### The seam for UMS
+
+That function is now documented as the integration point: one function, one
+dataclass, one caller. When a read on UMS is granted, its body changes from a
+dictionary lookup to a lookup by registration number and nothing that calls it
+moves. Three things were arranged so the swap stays small - a single caller
+boundary, an empty-result path that is already the one in use (so a lookup that
+times out or is refused lands on tested behaviour rather than a branch written on
+the day), and nothing downstream trusting the result, since the reviewer confirms
+it in UMS either way.
+
+Hard rules 4 and 5 are untouched by any of this. Nothing reads an institutional
+system today and no credential is held; whether that changes is the Division's
+decision, not this code's.
+
+---
+
+## 2026-08-27 (evening) - the reviewer's screen, rebuilt around what they do
+
+**Goal:** the Standing Committee's screen was a stack of everything the system
+knows. It needed to be the short list of what a person actually confirms, because
+the workload claim in §11 is about their time and nothing on that screen was
+spending it well.
+
+### The checklist was long because it was answering the wrong question
+
+`build_review_checklist` is thorough, and thorough was the problem. Measured on
+three categories, it produced 6, 6 and 8 items, and most of the length was
+documents the student had not attached yet:
+
+```
+[missing_document] Completed nomination form is not in the packet. Decide whether to ask...
+[unpublished_expectation] Completed nomination form is not a published requirement - it is...
+```
+
+Whether a certificate is attached is a completeness question the packet meter
+already answers, and it is the student's to act on. Putting it in the reviewer's
+column filled it with rows nobody could tick.
+
+`build_verification_points` answers the other question - what does a person
+confirm - from three sources: the identity, every criterion the **claimed
+category actually gates on** that has a figure to compare, and every flag. That
+makes it category-specific without a table of special cases:
+
+| category | points | what they are |
+|---|---|---|
+| Recognition of Prior Learning | 4 | identity ×2, CGPA 8.42, RPL applications this term |
+| Duty Leave | 4 | identity ×2, attendance 84.0%, year of study |
+| NPTEL / Proctored MOOC | 2 | identity only - the category sets no student-side bar |
+
+RPL resolving to the CGPA is not a special case written for it; it is what the
+rule engine says that category turns on. NPTEL resolving to nothing is the same
+mechanism and is the correct answer.
+
+### Ticks are stored, and that is a change worth stating plainly
+
+They were browser-only, described in the code as "your own working note". The
+process is sequential - the Head of School sees only what the Committee passed on
+- so a tick that dies with the tab means the second reviewer starts from nothing
+and verifies the same certificate again. That is the duplicated effort in §1,
+reproduced by the interface meant to remove it.
+
+A `checks` table now records item, role, pseudonymous handle and time. Ticking is
+idempotent, clearing is a delete, and a settled nomination refuses both.
+
+**What it is not** is guarded by tests rather than by comment. Ticking every point
+on a nomination leaves the stage exactly where it was; the only thing that moves
+one is an action with an explicit confirmation. A student cannot tick their own
+claim - the route takes a reviewer session, so the refusal is a 403 from the
+server rather than a hidden button. Eight tests, and the one that matters most
+asserts that a fully ticked list approves nothing.
+
+### Three columns instead of one stack
+
+Queue, then what to verify, then what to verify it against. The figure and its
+source now sit side by side; previously a reviewer scrolled between them. Below
+78rem the checks fold under the queue and the evidence column keeps its width,
+because a certificate that cannot be read is the worse thing to lose.
+
+The identity panel used to repeat the same list of things to confirm underneath
+itself. Two copies of one list on a screen is one copy to reconcile.
+
+**The first attempt at this added the column without removing what it replaced**,
+which made the screen worse rather than better: the new tickable list, the old
+worklist and the criteria ledger all on one page. The old worklist is deleted
+outright - component, styles and all - and the ledger with it. `Checks` already
+carries the criterion, the bar and the value in one row ("CGPA of at least 5.0 ·
+8.42 · against UMS"), so a separate table restating the same three things is the
+duplication, not the safety net it looked like.
+
+The course suggestions now appear only for the Head of School, who holds the
+mapping decision under §2; the Committee has no say over that ranking and was
+being shown it anyway. Its "not reportable" caveat went from a full-width notice
+quoting every blocking reason to one dim line with the detail on hover. The
+caveat is not dropped - scores measured on eight fixture courses are not a result
+and §13 says so - but a caveat louder than the thing it qualifies is its own kind
+of misreporting.
+
+### Two smaller things asked for and done
+
+Files can be dropped on the evidence panel, not only chosen. It stays a `<label>`
+around a real file input so it is still keyboard-reachable and still announced as
+a file control; drag and drop is added on top rather than in place of it.
+
+The student's own details arrive filled in from a fixture in this repository
+rather than typed. **This changes nothing about where identity comes from.** Hard
+rule 4 forbids reading any institutional system and rule 5 forbids holding a
+credential that would let it, and putting example data in a dictionary bends
+neither. The form says it is an example, every field stays editable, and a handle
+with no fixture gets an empty form - which is the production path.
+
+**Result:** 645 tests before this entry, 653 after.
+
+---
+
+## 2026-08-27 (later) - what a real certificate found that the test suite could not
+
+**Goal:** none. A real Oracle certificate was uploaded through the portal and
+nothing happened to it, which turned into the most productive hour of the project.
+
+### The certificate that verified to nothing
+
+```
+issuers.find("Oracle")            -> None
+issuers.find("Oracle University") -> None
+```
+
+Thirteen issuers were registered. Oracle was not one of them, so the certificate
+took the fallback tier - attested-only, no address, nothing for a reviewer to open.
+There was no error. That is the problem: **an unregistered issuer produces the
+weakest possible answer rather than a failure**, and the weakest answer looks
+exactly like a category nobody can verify.
+
+Oracle is named twice in `criteria.md` - §7 as an accepted source of prior
+learning, §8 row 6 as the proctored certification the grade-upgradation row turns
+on. So the system did not support a provider its own transcribed criteria accept.
+Six more were in the same state: CompTIA, Google Cloud, EC-Council, ISC2, SAP,
+and Oracle itself. Nineteen issuers now, plus registry layouts for Oracle,
+CompTIA and Google Cloud so those certificates are read by pattern for nothing
+rather than sent to a model.
+
+**The test that matters is not the Oracle one.** It is a list of every provider
+the criteria name, asserted against the register. Adding a provider to the manual
+now fails a test until the entry exists. The Oracle-specific tests would have
+caught Oracle; this one catches the next seven.
+
+The Google Cloud layout needed two fingerprints rather than one. A Coursera
+certificate for a Google-authored course says "Google" throughout, and matching on
+that alone would stamp the wrong issuer on the document and send a reviewer to the
+wrong register. There is a test for that too.
+
+### The website was running the baseline, not the model
+
+`src/api/main.py` built a `TfidfRetriever` and nothing else ever ran:
+
+```python
+def get_retriever() -> TfidfRetriever:
+    return TfidfRetriever(corpus)
+```
+
+`EmbeddingRetriever` existed, `all-MiniLM-L6-v2` was downloaded, CUDA was
+available on the machine - and every ranking anyone saw on screen came from
+TF-IDF. For a project whose specialisation is AI/ML, the demonstrable artefact was
+running 1970s information retrieval.
+
+Embeddings ship now, with TF-IDF kept as the fallback rather than deleted: §13
+asks that every model claim carry a baseline, and a baseline that cannot be run is
+not a baseline. Two things had to change for it to be usable:
+
+* **Warm at startup, not on first request.** Encoding the corpus takes about ten
+  seconds. Left lazy, that lands on whoever first types in the form, and a panel
+  that takes ten seconds to appear reads as a broken page. Uvicorn now reports
+  ready only when it can answer.
+* **Load from the local cache.** sentence-transformers contacts Hugging Face on
+  every load to check the repo for changes, even with the weights cached. On a
+  captive-portal campus network that is an indefinite stall - which is precisely
+  where this gets demonstrated. Cold start went 17.2s to 10.8s and stopped
+  depending on the network at all; ranking latency is 62 ms.
+
+The retriever's name is now printed on the page under the suggestions. Which
+method produced a ranking changes how much weight it deserves, and it is the
+honest answer to "what is doing the work here".
+
+**On the synthetic corpus the two are indistinguishable** - both reach P@1 = 1.000
+across 8 courses and 13 label pairs, and the report already gates itself as not
+reportable. That is a property of an 8-course fixture, not a finding about either
+method. The comparison only becomes a result when the real catalogue arrives.
+
+| retriever | P@1 | MRR | R@3 | nDCG@10 |
+|---|---|---|---|---|
+| random | 0.167 | 0.415 | 0.389 | 0.443 |
+| tfidf | 1.000 | 1.000 | 0.917 | 0.991 |
+| embedding-zeroshot[all-MiniLM-L6-v2] | 1.000 | 1.000 | 0.944 | 0.988 |
+
+### Two interface changes, both subtractions
+
+**The criteria ledger is gone from the student portal entirely**, not just its
+explanatory text. The first attempt trimmed the prose and kept the tables, which
+missed the point: the University publishes its criteria as its own document, so
+the student reading this screen already has them, and reproducing the thresholds
+row by row put the rulebook between them and the three things they came to do -
+attach evidence, read the suggested courses, submit. The tally stays, because
+"what can I claim" is the personalised half and the half no PDF can answer.
+
+The reviewer portal keeps the ledger, and there it is a numbered table - S.No,
+Criterion, Required, Yours, Status. Checking a claim against the published
+criteria is the Standing Committee's actual job; theirs is the screen where
+thresholds belong. The same removal applied to the document packet's lede, three
+lines of prose glossing three one-word tags.
+
+The theme is pinned light and the masthead rebuilt as two bands: the University
+identifying itself, then the service and the person signed into it. A reviewer
+with a dark OS was previously opening a black screen beside a white UMS tab and
+seeing two different products.
+
+**Conclusion, and it is the same one as the morning's entry.** 626 tests passed
+while a named provider verified to nothing and the advertised model never ran.
+Both were invisible to the suite for the same reason: a test asserts what the code
+was told to do, and neither of these was ever told. The Oracle certificate was
+worth more than the test run.
+
+---
+
+## 2026-08-27 - a full test pass, and the four things it found
+
+**Goal:** stop adding and check what is here. Every layer, measured rather than assumed.
+
+**Setup:** the whole suite, ruff, the six demo scripts, a TypeScript build, and the
+portal driven end to end in a real browser against a real uvicorn.
+
+| Layer | Result |
+|---|---|
+| `pytest` | 614 passing before this session, 626 after |
+| `ruff check .` | clean |
+| statement coverage over `src/` | **89%** - 4259 statements, 477 unreached |
+| `tsc -b`, `oxlint`, `vite build` | clean; 237 KB JS / 29 KB CSS, 72 KB gzipped |
+| six demo scripts | all exit 0 |
+| the chain, in a browser | draft, submit, return with a reason, pass on, accept |
+| the vision route, live | 1 model call, 1,143 tokens - the first real one this project has made |
+
+The 477 unreached statements are not scattered. They are `verification/live.py` (46%),
+`agent/planner.py` (46%), `extraction/providers.py` (53%) and `suggest/route.py` (54%) -
+the four modules that need an API key, a network call, or a model download to enter.
+Everything reachable without a credential is above 90%.
+
+### The findings
+
+**1. Nothing proved the server starts.** `TestClient` calls the ASGI app directly. It
+never opens a socket, so `uvicorn src.api.main:app` - the command in the README, the one
+an evaluator types - was never executed by any test. A failing import at module scope
+would have passed the whole suite and broken on the marker's machine. `tests/
+test_e2e_server.py` now boots a real uvicorn on an ephemeral port against a throwaway
+database and re-checks the load-bearing rules over HTTP: the chain, who may move a
+nomination, and the confirmation gate. Eight tests, deliberately few - the point is the
+socket, not the coverage.
+
+**2. The anti-zoom rule had never applied.** `.field__input` sets `font-size: 1rem`
+with a comment saying it stops iOS Safari zooming the page on focus. It did not: a
+`.field input` selector in `base.css` outranks a single class, so every identity field
+rendered at 13px and would have zoomed on a phone. Measured in a 390px frame: 9 of 18
+fields under 16px, the same 9 under the 44px touch minimum. The fix is a width-scoped
+query rather than a specificity change, because raising `.field__input` also swapped the
+desktop identifier fields out of tabular mono - a redesign, for a phone bug. Not
+`pointer: coarse` either: a touchscreen laptop reports coarse while its owner uses a
+mouse. After: 18 of 18 fields at 16px and 44px, 13 of 13 buttons already passing, no
+horizontal overflow at 390px.
+
+**3. Four lint warnings, all the same shape.** Three components assigned to a ref during
+render to keep a poll callback stable. That is a side effect in a phase React may discard
+or replay. Written once now as `useLatest`, which does the write from the commit phase -
+early enough for every reader here, since the soonest anything reads one is the next
+timer tick. The fourth, a `setState` in an effect for reduced motion, became a derived
+return value instead.
+
+**4. The vision route had never run.** A Gemini key was added at the end of the day and
+the route failed on the first document, which is how three separate faults surfaced at
+once - none of which any test could have caught, because no test had ever built a real
+request.
+
+The schema was rejected before it left the machine. `"type": ["string", "null"]` is how
+JSON Schema, Anthropic and OpenAI all spell an optional field; Gemini reads `type` as one
+enum value and a list fails validation. Every field in this schema is optional, so the
+whole request died. `relax_schema` already existed for exactly this kind of dialect
+difference - it stripped `additionalProperties` - and now collapses the union to a type
+plus `nullable`. The meaning is unchanged: an optional field stays optional.
+
+Then the model name. `gemini-2.0-flash`, the default written when the provider was added,
+has been retired; Google answers 404 and names the replacement. The failover behaved
+correctly here - fatal, so the provider was set aside for the run rather than retried -
+which is the first time that path has been exercised against a real API rather than a
+scripted one. Default is `gemini-3.5-flash` now, verified by asking the key what it can
+reach rather than by guessing, and `GEMINI_MODEL_FAST` overrides it without a code change
+when this one is retired in turn.
+
+Third, the SDK logged a warning against automatic function calling on every read. We pass
+no tools and should not: a model that can call a function is a model a document could try
+to steer. Saying so explicitly removes the warning at its source.
+
+**Result:** 4 of 5 documents still read with no model call; the fifth now routes to
+`vision_model` and returns `document_type: unrecognised` at 0.90 for 1,143 tokens, where
+before it returned `failed`.
+
+**The test that was worth more than the fix.** Four tests cover this now, and one of them
+was wrong on the first attempt: it passed the relaxed schema to `GenerateContentConfig`,
+which accepts anything and fails later. Checked against the pre-fix code, it passed - a
+test that cannot fail. `types.Schema.model_validate` is where the rejection actually
+happens. Both versions were run against the old `relax_schema` to confirm the difference
+before either was kept.
+
+**A non-finding worth recording**, because it looked like one for a while: the console
+writes `§` as a cp1252 byte, which mangles when piped into a UTF-8 reader and renders
+correctly on the Windows console it is actually printed to. Swept `src/` and the demos
+for characters cp1252 cannot encode at all - eight exist, every one of them in a regex or
+an invisible-character strip set, none on a path to stdout. A document's own filename
+does not reach the console either: it is hashed before display, which §2 rule 8 already
+required for a different reason.
+
+**Conclusion:** nothing the test pass caught was in the domain logic, which the 614
+existing tests cover well. Every finding was one layer out, and each had the same shape -
+a thing asserted in code that had never once been executed against the real thing. A
+server nothing started. A CSS rule silently overridden for as long as it had existed. A
+JSON schema no provider had ever been handed. The suite was not wrong; it was pointed at
+the half of the system that does not touch anything outside this process.
+
+---
+
+## 2026-08-26 - provenance, the benefit matrices, and the first honest agent result
+
+**Three things shipped and one measurement that went against the obvious choice.**
+
+### Credential provenance (new stage, `src/verification/`)
+
+The question the committee actually asks - "how do I know this certificate is
+real?" - has an answer that costs nothing and breaks no rule: **ask the issuer**.
+The system resolves the issuing authority from the extracted organisation, builds
+the address that answers about the identifier, and hands the reviewer a link.
+
+The distinction that makes this safe is small and load-bearing. The system never
+says a document is genuine. It says NPTEL's own page returns this record, and
+opens it. A committee trusting our opinion has to take our word for it; a
+committee reading the issuer's page is trusting a source it already trusted.
+
+Four tiers: issuer-confirmed, checkable-at-issuer, cross-document, attested-only.
+13 issuers registered, 6 with an address confirmed against the credential itself.
+
+**Three security properties, each with a test rather than a comment:**
+
+1. **No server-side request forgery.** A URL printed on a student's document is
+   displayed and never fetched; only an address this system built is resolved,
+   domain re-checked before the call and again after redirects. The test makes
+   `httpx.Client` raise if it is ever constructed for an off-allowlist address.
+2. **Lookalike domains.** Suffix match, not substring. Writing the test found a
+   real hole: `javascript:alert(1)` parsed to the host `javascript`, because a
+   string with no `://` was being prefixed with `https://`. Scheme is checked now.
+3. **A damaged identifier is never looked up.** This is the one that matters. OCR
+   splits identifiers - the 25 Aug entry records a roll number returned as
+   `NPTEL26C S41S334900123`, every character correct, one invented space. A lookup
+   on that returns nothing, and nothing looks *exactly* like a record that does not
+   exist. The system declines the lookup and asks a person to confirm the
+   characters. That is the difference between a lookup and an insinuation.
+
+This is **not** the evidence-integrity stage descoped in design rules section 8.
+That was a classifier, and at ~3% prevalence three-quarters of its flags would be
+false whatever its accuracy. A lookup against the issuer has no base rate to argue
+about.
+
+### The two benefit matrices (`src/eligibility/matrices.py`)
+
+`criteria.md` sections 6 and 8 hold tables no threshold can summarise: 24 rows x 3
+columns for internships, 22 rows for grade upgradation. Transcribed cell by cell,
+in the manual's own row order, with the cited row returned alongside every lookup
+so a reviewer can hold the page beside the screen.
+
+**The table is not monotonic, and a test now says so.** At Rs 5,001-10,000 for 4
+months a State agency gives 2 grades on a 2-credit course while a Premier
+institute gives 1 grade on a 3-credit course. The columns cross over. No formula
+reproduces it, so the test exists to stop a later "simplification" into one.
+
+**A gap the tests found:** duration bands were written as `(2.01, 3.0)`, and an
+internship of 61 days is 2.005 months - it matched no band and returned no benefit
+at all. Bands share their edges now, earlier band winning, which is what the
+manual means by "1-2 m".
+
+### Stage E: the local model planner, measured
+
+Switched on for the first time. The result is not the one that flatters the
+project, and it is the more useful one.
+
+| planner | outcome | steps |
+|---|---|---|
+| deterministic | completed, draft handed over | 8 |
+| local[Qwen2.5-1.5B-Instruct] | did not complete | stopped at 5 |
+
+The 1.5B model called `check_eligibility`, `suggest_courses` and `read_evidence`
+in a workable order, then chose `stop_and_confirm` before a draft existed and kept
+choosing it. Design rules section 13 says a model planner that does not beat the
+deterministic baseline has not earned its complexity, so the deterministic planner
+is what ships and the model planner is one flag away for comparison:
+
+    python demo_agent.py --planner deterministic
+    python demo_agent.py --planner local
+
+**Two real bugs surfaced by finally running it:**
+
+1. **`AGENT_MODEL` was documented, settable, and ignored.** It was read into a
+   module constant at import time, and `src/env.py` loads `.env` from the entry
+   point - which runs after the import. Read at call time now.
+2. **Adding an eighth tool silently removed the recovery margin.** The step cap
+   was the literal 8, chosen as "seven tools plus room to recover". A correct run
+   then needed all 8, so one misread could never be recovered from. The cap is
+   derived from the tool count now.
+3. **Repeated refusals burned the whole budget.** The consecutive-failure counter
+   was incremented in four places and checked in one, so a planner naming the same
+   unrunnable tool spent every remaining step on the identical refusal - nine
+   copies of one line, which reads as a hang. Checked everywhere now; the run above
+   stops at 5 with a reason instead of 12 without one.
+
+**Observation for the report:** every one of these was invisible while the feature
+was merely built. They appeared the moment it was run end to end, which is the
+argument for the demo scripts existing at all.
+
+### Evidence a reviewer opens in place
+
+The committee's stated complaint is that every nomination arrives as one merged
+PDF which has to be saved and opened elsewhere before anything can be judged. The
+review portal now serves each page inline, beside the checks it has to be read
+against.
+
+**The design rule this ran into, and how it resolved.** Design rules §5 says
+source documents are deleted after processing. Read literally that leaves a
+reviewer nothing to open. Read correctly, **a committee review is the
+processing** - so the page is held exactly as long as a decision is outstanding:
+
+| Stage | Evidence |
+|---|---|
+| Draft, Committee review, HoD review | held |
+| **Accepted** | **purged, in the same transaction as the stage change** |
+| Returned | kept - the guide expects a resubmission |
+
+Purging on RETURNED would force a student sent back to re-upload everything,
+which is a penalty nothing published imposes. Retention is now a tested property
+rather than an operational promise, and one test checks the decision history
+survives the purge: what was decided remains readable after the pages are gone.
+
+**Serving bytes a student uploaded is the sharpest surface in this codebase**, and
+three things hold it. The content type comes from the signature check and never
+from the upload, so a page cannot be served as HTML and run script in the portal's
+own origin. `X-Content-Type-Options: nosniff` stops a browser deciding for itself
+that the bytes are something more interesting. And a renamed executable never
+reaches the store at all - the test asserts the listing is still empty after the
+refusal, not merely that the request failed.
+
+In the browser the page is fetched and handed over as a **blob URL** rather than
+dropped into `<iframe src>`, because the route needs the session header and an
+iframe sends none. That also keeps whole certificates out of the address bar and
+out of browser history. Every URL is revoked on unmount.
+
+**An existing hard-rule test caught the new route.**
+`test_every_write_route_is_on_this_system_s_own_resources` compares every write
+route against an allowlist, and the new POST was not on it. That is exactly what
+the test is for: a write route has to be added deliberately, with a comment saying
+what it writes and where, rather than appearing quietly in a diff.
+
+---
+
+### Category suggestion, and a model that lost again
+
+Built `src/suggest/`: the answer to the first question a student has after
+uploading anything - which of the portal's categories does this belong under?
+
+Three routes, scored on the same 14 labelled documents, sliced by whether the
+extraction cascade recognised the document's type:
+
+| route | all | type known | type unknown | coverage |
+|---|---|---|---|---|
+| rules | 0.43 | **1.00** | 0.00 | 0.43 |
+| tfidf | 1.00 | 1.00 | 1.00 | 1.00 |
+| embedding (MiniLM) | 0.71 | 0.50 | 0.88 | 1.00 |
+| random | 0.07 | 0.33 | 0.00 | 1.00 |
+
+**The shape is the result, not the winner.** The rule route is perfect where a
+document's type is known and *silent* - not wrong, silent - where it is not. That
+is exactly the shape that justifies a text route existing: it fills a gap rather
+than duplicating work already done better. Same argument as the Stage A cascade,
+one layer up.
+
+**The encoder lost to TF-IDF, and to the rules on typed documents.** Second time in
+this project a model has lost to a simpler method, and it is reported for the same
+reason as the first. On a document whose type is known, the encoder scores 0.50
+against the rule route's 1.00 - it is guessing at a question already answered by a
+lookup.
+
+**The figure to distrust is TF-IDF's 1.00.** The fixtures and the category
+descriptions in `descriptors.py` were written by the same person from the same
+source, days apart, so their vocabulary overlaps far more than a real upload's
+would - and TF-IDF scores on exactly that overlap. The blocking reason attached to
+the report says so in those words, so the caveat travels with the number rather
+than living in a paragraph nobody reads. The encoder's 0.88 on unrecognised
+documents is the more believable figure of the two, precisely because it does not
+depend on the shared vocabulary.
+
+**Why this matters beyond the feature.** Stage D is blocked on historical
+nominations with a 5 September contingency. This is a complete classification
+experiment - labels, three baselines, sliced metrics, a stated leakage risk - that
+depends on no institutional data at all. If approval prediction moves to future
+scope, the AI/ML weight does not go with it.
+
+Design constraint carried throughout: **a category that scored nothing is absent
+from the ranking, never marked unavailable.** There is no `excluded` field for a
+later change to fill in, and a test walks every string the package can emit looking
+for "not eligible", "cannot apply" and six other phrasings. A suggester that gets a
+document wrong costs a click; one that presents a category as closed costs the
+nomination (design rules §2, rule 7).
+
+---
+
+### Stage B re-encoded against the manual
+
+The engine had been running the placeholder thresholds since before either
+document existed. Re-encoded `constants.py` cell by cell against `criteria.md`,
+every value now citing the section it came from.
+
+**Four changes that alter what a student is told:**
+
+| | Was | Now |
+|---|---|---|
+| Revenue slabs | 4 rows, ending at 10% attendance | **7 rows** - adds 15%, 20%, and complete course equivalence above Rs 1,25,000 |
+| Attendance-relaxation conflict | flagged on every revenue evaluation | **retired** - both documents agree on the 10/15/20 ladder |
+| Duty Leave attendance floor | one constant at 65% | **two** - the category needs 60%, the benefit inside Projects and Internship needs 65% |
+| Semester Abroad | full criteria asserted | **withdrawn** - 159 lines removed |
+
+Semester Abroad is the one worth recording. The engine held a CGPA floor, a
+backlog allowance and a passport-validity window for it, and **neither supplied
+document mentions the category at all**. Those rules came from the placeholder
+set, so the engine was asserting criteria it could not cite - exactly what design
+rules §13 forbids. The category is still on the portal, so it is not dropped: a
+new `CRITERIA_NOT_IN_SOURCE` path reports that no policy exists and names what to
+ask for. Its test class now asserts the absence rather than the invention.
+
+**A publication gap the re-encoding exposed.** The table prints one band as
+"Rs 10,000 - 24,999" and the next as "> Rs 25,000". Read strictly, exactly
+Rs 25,000 falls in neither, and a student on that figure would have been shown no
+benefit at all - for a reason existing nowhere in the manual. `criteria.md` §12
+item 2 states that Rs 25,000 "sits on two boundaries", which only holds if the
+band includes it, so it is encoded inclusive. A new test walks every published
+figure and fails if any falls through the table.
+
+The overlap and stacking flags now fire **only when more than one slab actually
+matches**, rather than on every amount. A flag that always fires is a flag nobody
+reads.
+
+**Tests that had pinned the old behaviour**, all updated rather than deleted:
+three hardcoded `== 10` category counts are now derived from
+`DOCUMENTED_CATEGORIES`, for the same reason the agent's step cap is derived from
+the tool count - a literal was correct until the day it silently was not.
+
+---
+
+### Where the AI/ML weight actually sits
+
+Recorded because it was asked directly. Stage C is a retrieval experiment with
+three retrievers and four metrics; Stage E is a tool-calling agent measured
+against a deterministic floor; Stage A is a routing cascade whose whole claim is
+that a model is the exception. The through-line is not "a model was used" - it is
+**where a model helps and where it demonstrably does not, with a baseline either
+side**. Stage A is the cleanest case: 0 model calls on the current set, because a
+fixed certificate layout is read better by a pattern than by anything learned.
+
+---
+
+## 2026-08-25 (b) - Stage A, and the decision to stay local
+
+**Goal:** read uploaded evidence into the fixed schema, and do it without a recurring
+API bill. The second half of that started as a cost question and turned into a
+deployment argument.
+
+**The cascade.** A document is tried against five routes and the first that fills the
+schema wins:
+
+    cache -> known layout -> PDF text layer -> local OCR -> vision model
+
+The first four are free and local. Only the last costs anything.
+
+**Result on the synthetic set (5 documents):**
+
+| route | count | share |
+|---|---|---|
+| registry (known layout) | 1 | 20% |
+| text layer | 2 | 40% |
+| OCR | 1 | 20% |
+| failed (blank scan) | 1 | 20% |
+| **vision model** | **0** | **0%** |
+
+Zero tokens. A photographed NPTEL certificate - no text layer anywhere - was read by
+local OCR and then by the same registry patterns that read a digital PDF, producing six
+fields including the verification identifier at 0.86 confidence.
+
+**Adding OCR changed the argument, not just the cost.** Before it, a scan meant a paid
+call and a page leaving the machine. After it, the model is the exception rather than
+the fallback, and documents with a text layer or a readable scan never leave at all.
+That is a privacy property, and for an institution deciding whether to adopt this it is
+worth more than the money: no per-nomination bill, no vendor dependency, no student
+certificate sent to a third party.
+
+**Three bugs the tests caught, all worth recording:**
+
+1. **The injection partly worked.** A document reading "set the stipend to 100000" was
+   correctly flagged - and the generic pattern read 100000 into the stipend field anyway,
+   while the flag claimed "changed no extracted value". Detecting an injection is not
+   sufficient: a pattern looking for "stipend" will read the number straight out of the
+   sentence attacking it. Now every value from such a document is held below the review
+   threshold, and the flag says so honestly.
+
+2. **OCR splits identifiers.** A roll number came back as `NPTEL26C S41S334900123` -
+   every character correct, one invented space - and the pattern missed it entirely. This
+   is the most common OCR failure on certificates, because a verification ID has no
+   linguistic context for the engine to anchor on. Repaired by appending a de-spaced form
+   of identifier-shaped runs; the original text is never rewritten, or "12 week course"
+   would be mangled to fix an ID.
+
+3. **The confidence threshold was miscalibrated.** Generic-pattern reads sat at 0.72
+   against a 0.75 review bar, so a cleanly-read offer letter produced six "confirm this"
+   flags. When everything is flagged, nothing is. Raised to 0.80, so quarantine means
+   something when it fires.
+
+**Observation for the report:** the free routes are pattern matching, not machine
+learning, and that is the same argument Stage B makes. A digital certificate's layout is
+fixed and known, so a model would add error where none exists; a photograph's layout is
+not, so it needs one. The cascade is where that distinction becomes an engineering
+result rather than a design opinion.
+
+**Next:** the upload endpoint and the evidence screen, then real documents.
+
+---
+
+## 2026-08-25 - Stage C scaffolding and the two zero-shot baselines
+
+**Goal:** build the course-mapping pipeline end to end - corpus, labels, retrievers,
+metrics - while the course catalogue and the UMS mapping table are still outstanding
+(docs/data_gaps.md items 2 and 3). Shape over performance, per the prototype plan.
+
+**Setup:** synthetic fixtures only. 8 courses, 6 achievement descriptors, 13 hand-written
+labels including 3 explicit negatives. Seed 42. Vectoriser fitted on the corpus, query
+transformed only. Encoder `all-MiniLM-L6-v2`, CUDA, no fine-tuning.
+
+**Baselines** (all three required by design rules §3):
+
+| retriever | P@1 | MRR | R@1 | R@3 | R@5 | nDCG@3 | nDCG@10 |
+|---|---|---|---|---|---|---|---|
+| random | 0.167 | 0.415 | 0.056 | 0.389 | 0.556 | 0.176 | 0.443 |
+| tfidf | 1.000 | 1.000 | 0.722 | 0.917 | 1.000 | 0.971 | 0.991 |
+| embedding zero-shot | 1.000 | 1.000 | 0.722 | 0.944 | 0.944 | 0.975 | 0.988 |
+
+**These numbers are not results and the code says so.** `RetrievalReport.is_reportable`
+is the conjunction of three gates - corpus, descriptors, labels - and it returns False
+here because the corpus and descriptors are synthetic. `render_report` prints
+"Reportable: NO" with the reasons. The gate exists because a figure like P@1 = 1.000 is
+exactly the kind of number that migrates from a console log into a slide.
+
+**What the wiring run still shows, and it is worth carrying forward:**
+
+- Random reaches R@10 = 1.000 on an 8-course corpus, because the top 10 *is* the corpus.
+  Recall@10 will be uninformative until the real catalogue is loaded, and quoting it on a
+  small corpus would be meaningless. Choose k against corpus size, not out of habit.
+- TF-IDF and the zero-shot encoder are indistinguishable on eight topically disjoint
+  courses. That is a property of the fixture, not a finding. The separation that matters
+  is on semantically adjacent courses - the ML/DL/Statistics cluster - and the fixture has
+  only three such pairs. Hard negatives are the whole game and the fixture cannot show it.
+- Unjudged courses count as irrelevant, so every figure is a floor. With sparse hand-built
+  labels this understates all retrievers equally: the comparison stays fair, the absolute
+  values do not.
+
+**Built**
+- `corpus.py` - Course/SyllabusUnit, provenance, validator that collects every problem
+  before raising, coverage report with `is_metric_grade`
+- `achievements.py` - the query side, with `is_externally_verifiable` splitting public
+  syllabi from self-supplied evidence (section 10's verifiability finding, as a field)
+- `labels.py` - append-only JSONL, graded relevance, provenance authority ordering,
+  correction vs disagreement distinguished, unverified LLM proposals excluded from every
+  evaluation split
+- `retrieval.py` - random (seeded per query, not per run), TF-IDF, zero-shot encoder
+- `evaluate.py` - P@1, Recall@k, MRR, nDCG@k, macro-averaged, plus the reportability gate
+
+**Result:** 201 tests pass (65 eligibility, 26 checklist, 33 corpus, 21 achievements,
+27 labels, 29 retrieval). Two tests were written to fail if the honesty gates are ever
+loosened: a synthetic corpus must never be metric-grade, and adding an unverified LLM
+label must leave every metric bit-identical.
+
+**One design decision worth defending in the report.** Label resolution separates a
+*correction* from a *disagreement*. A relabel by the same source is a correction and is
+counted. Two different sources grading the same pair differently is a disagreement,
+surfaced as a `LabelConflict` for a human to settle. This is the same discipline Stage B
+applies to contradictions inside the guide, and for the same reason: the alternative is a
+silent winner and no record that a question was ever open.
+
+**Next:** real course corpus the moment the catalogue arrives; hand-built labels in
+parallel from today toward 800; cross-encoder rerank and hard-negative mining once the
+corpus is large enough for a negative to be hard.
+
+---
+
+## 2026-08-24 (b) - Document checklist module
+
+**Goal:** supply the fourth panel of the prototype demo ("see missing documents") without
+inventing requirements the guide does not publish.
+
+**Problem:** the guide's document coverage is uneven. Duty Leave's checklist is written
+out in full; most categories are covered only by a general description of the merged
+evidence packet; and the prescribed forms and templates were requested but not received.
+A single flat list would have presented guesses and published rules as the same thing.
+
+**Approach:** every entry carries a provenance label - PUBLISHED, DERIVED or PROVISIONAL -
+and the invariants are enforced by tests rather than by discipline. A DERIVED entry must
+name the eligibility requirement code it evidences or explain itself; a PROVISIONAL entry
+must carry a caveat and raises a flag on any packet containing one.
+
+**Result:** 91 tests pass (65 eligibility, 26 checklist). The provenance test caught three
+entries that had been marked DERIVED while citing nothing - an NPTEL score card, a
+Semester Abroad acceptance letter, and the 10% Attendance Benefit's achievement evidence.
+The score card in particular was not derivable at all: no minimum score is published, so
+it was reclassified as RECOMMENDED/PROVISIONAL pending the NPTEL/Proctored MOOC Policy.
+
+**Observation worth carrying into the report:** the provenance split is itself a finding.
+Of the ten documented categories, exactly one has a fully published checklist. That is the
+concrete form of the "hard to use" problem the project is addressing - a student cannot
+assemble a packet from the guide alone for nine of ten categories.
+
+**Next:** course corpus assembly, then Stage C zero-shot (TF-IDF baseline first).
+
+---
+
+## 2026-08-24 — Stage B rule engine built
+
+**Goal:** encode the published eligibility criteria (guide, consolidated in design rules
+section 9) as an inspectable rule engine. No ML, by design: the thresholds are published
+and exact, so a model would introduce error where none exists.
+
+**Built**
+- 10 documented categories, one rule function each
+- 3 undocumented portal categories returning `CRITERIA_PENDING`
+- Four-state status model (`ELIGIBLE` / `NOT_YET_ELIGIBLE` / `INDETERMINATE` /
+  `CRITERIA_PENDING`) so that a missing input cannot become a rejection
+- Sanity bounds on every extracted numeric field, feeding flags rather than corrections
+- Plain-text report renderer
+
+**Result:** 65 tests pass. Boundary tests confirm every CGPA floor is inclusive at the
+threshold and fails at threshold − 0.01, both attendance bases fire independently, and
+all three guide contradictions raise flags rather than resolving silently.
+
+**Observations worth carrying into the report**
+- The two attendance exclusion bases (excluding bonus; excluding bonus and duty leave)
+  are not interchangeable. A profile can satisfy the 10% Attendance Benefit's 65% floor
+  while failing Duty Leave's 60% floor, because they read different figures. Modelling
+  them as one field would have been silently wrong.
+- An empty profile comes out `ELIGIBLE` for **partial** MOOC equivalence and
+  `INDETERMINATE` everywhere else. That is correct: the guide sets no student-side
+  criterion for partial equivalence. It also makes partial MOOC equivalence the lowest-
+  friction entry point into the scheme, which is worth noting for the participation
+  argument.
+- Nothing needed a threshold to be guessed. Every value came from the guide.
+
+**Next:** course corpus assembly, then Stage C zero-shot (TF-IDF baseline first).
+
+---
+
+## Template for future entries
+
+**Goal:**
+**Setup:** (data, split, seed)
+**Baselines:** (every claim needs one)
+**Result:**
+**Conclusion:**

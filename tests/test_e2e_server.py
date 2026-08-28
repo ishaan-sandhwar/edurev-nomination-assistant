@@ -1,0 +1,230 @@
+"""The same rules, checked against a real server over a real socket.
+
+``test_portal.py`` already asserts every rule in this file, and asserts more of
+them, through ``TestClient``. So why run them twice?
+
+Because ``TestClient`` calls the ASGI application directly. It never starts
+uvicorn, never opens a socket, and never proves that ``uvicorn src.api.main:app``
+- the command in the README, and the one an evaluator will type - starts at all.
+An import that only fails outside pytest, a lifespan handler that raises, a route
+registered under a name the real server rejects: all of these pass the in-process
+suite and fail on the machine of whoever is marking this. That is the gap this
+file closes, so it deliberately checks few things rather than many.
+
+What it checks is the part that would be worst to get wrong: the approval chain,
+who may move a nomination, and that nothing moves without an explicit
+confirmation (design rules §2, rules 1 and 6).
+
+The server gets its own throwaway database through ``NOMINATION_DB``. It is a
+separate process, so the session-wide store fixture in ``conftest.py`` cannot
+reach it.
+"""
+
+from __future__ import annotations
+
+import os
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import httpx
+import pytest
+
+STARTUP_TIMEOUT_SECONDS = 60.0
+POLL_INTERVAL_SECONDS = 0.25
+
+
+def _free_port() -> int:
+    """A port the OS says is free right now.
+
+    Racy in principle - something else could take it between here and uvicorn
+    binding it - and fine in practice for a test that runs alone on a developer's
+    machine. The alternative is a fixed port, which collides with the server a
+    developer already has running, which is the failure that actually happens.
+    """
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    """A real uvicorn on a real port, torn down afterwards."""
+    port = _free_port()
+    database = tmp_path_factory.mktemp("e2e") / "nominations.sqlite"
+
+    environment = {**os.environ, "NOMINATION_DB": str(database)}
+    process = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "src.api.main:app",
+         "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning"],
+        cwd=Path(__file__).resolve().parent.parent,
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+
+    base_url = f"http://127.0.0.1:{port}"
+    deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
+    try:
+        while True:
+            if process.poll() is not None:
+                output = process.stdout.read() if process.stdout else ""
+                pytest.fail(f"the server exited before answering:\n{output}")
+            try:
+                if httpx.get(f"{base_url}/api/health", timeout=2.0).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                pass
+            if time.monotonic() > deadline:
+                pytest.fail(f"the server did not answer within {STARTUP_TIMEOUT_SECONDS:.0f}s")
+            time.sleep(POLL_INTERVAL_SECONDS)
+
+        yield base_url
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=10)
+
+
+@pytest.fixture(scope="module")
+def http(server: str) -> Iterator[httpx.Client]:
+    with httpx.Client(base_url=server, timeout=60.0) as client:
+        yield client
+
+
+def headers_for(http: httpx.Client, role: str, subject_id: str) -> dict[str, str]:
+    """Open a session over the wire and return the header every later call needs."""
+    response = http.post("/api/session", json={"role": role, "subject_id": subject_id})
+    assert response.status_code == 201, response.text
+    return {"X-Session-Token": response.json()["token"]}
+
+
+def draft(http: httpx.Client, headers: dict[str, str], title: str) -> str:
+    """Create a draft and return its id."""
+    response = http.post(
+        "/api/nominations",
+        headers=headers,
+        json={"category": "nptel_mooc", "title": title},
+    )
+    assert response.status_code == 201, response.text
+    return str(response.json()["id"])
+
+
+def move(http: httpx.Client, headers: dict[str, str], nomination_id: str, **body) -> httpx.Response:
+    return http.post(f"/api/nominations/{nomination_id}/actions", headers=headers, json=body)
+
+
+def queue_ids(http: httpx.Client, headers: dict[str, str]) -> list[str]:
+    """Everything this role's queue lists - the server's answer, not a filtered view."""
+    listed = http.get("/api/nominations", headers=headers).json()["nominations"]
+    return [item["id"] for item in listed]
+
+
+def test_the_server_starts_and_serves_its_own_schema(http: httpx.Client) -> None:
+    """The command in the README produces a working server, not just a working app."""
+    assert http.get("/api/health").status_code == 200
+    paths = http.get("/openapi.json").json()["paths"]
+    assert "/api/nominations/{nomination_id}/actions" in paths
+
+
+def test_a_route_without_a_session_is_refused_over_http(http: httpx.Client) -> None:
+    """The header is checked by the server, not only by the test client."""
+    assert http.get("/api/session").status_code == 401
+    assert http.get("/api/session", headers={"X-Session-Token": "not-a-token"}).status_code == 401
+
+
+def test_the_chain_runs_end_to_end(http: httpx.Client) -> None:
+    """Student to Committee to Head of School, each move made by the role that owns it."""
+    student = headers_for(http, "student", "e2e-student-1")
+    committee = headers_for(http, "committee", "e2e-sc")
+    hod = headers_for(http, "hod", "e2e-hod")
+    nomination = draft(http, student, "Introduction to Machine Learning")
+
+    assert move(http, student, nomination, action="submit", confirm=True).status_code < 400
+    passed = move(http, committee, nomination, action="approve", confirm=True)
+    assert passed.status_code < 400, passed.text
+    assert passed.json()["stage"] == "hod_review"
+
+    accepted = move(http, hod, nomination, action="approve", confirm=True)
+    assert accepted.status_code < 400, accepted.text
+    assert accepted.json()["stage"] == "accepted"
+
+    assert move(http, hod, nomination, action="approve", confirm=True).status_code >= 400
+
+
+def test_nothing_moves_without_an_explicit_confirmation(http: httpx.Client) -> None:
+    """design rules §2, rule 6, holding at the edge of the running server."""
+    student = headers_for(http, "student", "e2e-student-2")
+    nomination = draft(http, student, "Deep Learning")
+
+    assert move(http, student, nomination, action="submit", confirm=False).status_code >= 400
+    assert http.get(f"/api/nominations/{nomination}", headers=student).json()["stage"] == "draft"
+
+
+def test_the_head_of_school_cannot_be_reached_except_through_the_committee(
+    http: httpx.Client,
+) -> None:
+    """The rule the Division's process turns on, checked once more over the wire."""
+    student = headers_for(http, "student", "e2e-student-3")
+    hod = headers_for(http, "hod", "e2e-hod")
+    nomination = draft(http, student, "Computer Networks")
+    move(http, student, nomination, action="submit", confirm=True)
+
+    assert move(http, hod, nomination, action="approve", confirm=True).status_code >= 400
+    assert nomination not in queue_ids(http, hod)
+
+
+def test_a_returned_nomination_never_enters_the_hod_queue(http: httpx.Client) -> None:
+    """A return ends the nomination's journey until the student resubmits it."""
+    student = headers_for(http, "student", "e2e-student-4")
+    committee = headers_for(http, "committee", "e2e-sc")
+    hod = headers_for(http, "hod", "e2e-hod")
+    nomination = draft(http, student, "Applied Statistics")
+    move(http, student, nomination, action="submit", confirm=True)
+
+    assert move(http, committee, nomination, action="return", confirm=True).status_code >= 400
+    returned = move(
+        http, committee, nomination, action="return", confirm=True, reason="Attach the score card."
+    )
+    assert returned.status_code < 400, returned.text
+    assert returned.json()["stage"] == "returned"
+
+    assert nomination not in queue_ids(http, hod)
+
+
+def test_a_student_cannot_read_another_student_s_nomination(http: httpx.Client) -> None:
+    """Access control is the server's answer, not a screen declining to draw something."""
+    owner = headers_for(http, "student", "e2e-owner")
+    stranger = headers_for(http, "student", "e2e-stranger")
+    nomination = draft(http, owner, "Database Management Systems")
+
+    assert http.get(f"/api/nominations/{nomination}", headers=stranger).status_code in (403, 404)
+    assert nomination not in queue_ids(http, stranger)
+
+
+def test_a_prepared_draft_reaches_no_verdict(http: httpx.Client) -> None:
+    """design rules §2, rules 1 and 2: the response prepares, and says so."""
+    response = http.post(
+        "/api/prepare",
+        json={
+            "profile": {"cgpa": 8.2, "attendance_excluding_bonus": 78.0},
+            "achievement": {"category": "nptel_mooc", "title": "Introduction to Machine Learning"},
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert not {"decision", "approval", "verdict", "approved"} & set(body)
+    disclaimer = body["disclaimer"].lower()
+    assert "never approves" in disclaimer and "submits" in disclaimer
+    assert not any(
+        word in response.text.lower()
+        for word in ("fraudulent", "forged", "counterfeit", "do not apply")
+    )

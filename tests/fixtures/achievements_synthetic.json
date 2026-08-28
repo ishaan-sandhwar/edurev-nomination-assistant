@@ -1,0 +1,112 @@
+{
+  "source": "Hand-written fixture paired with courses_synthetic.json. NOT real achievements. Every entry is provenance 'synthetic', which makes the set fail is_metric_grade - by design.",
+  "achievements": [
+    {
+      "achievement_id": "ach-syn-1",
+      "title": "Introduction to Machine Learning",
+      "category": "nptel_mooc",
+      "provider": "Synthetic MOOC Provider",
+      "provenance": "synthetic",
+      "description": "Twelve-week online course covering supervised learning, model evaluation and clustering, with a proctored end-of-course examination.",
+      "syllabus_topics": [
+        "linear regression",
+        "logistic regression",
+        "overfitting and regularisation",
+        "cross validation",
+        "precision and recall",
+        "k-means clustering"
+      ],
+      "learning_outcomes": [
+        "Train supervised classifiers and evaluate them with appropriate metrics",
+        "Apply regularisation to control overfitting"
+      ]
+    },
+    {
+      "achievement_id": "ach-syn-2",
+      "title": "Deep Learning with Neural Networks",
+      "category": "nptel_mooc",
+      "provider": "Synthetic MOOC Provider",
+      "provenance": "synthetic",
+      "description": "Eight-week course on neural network training, convolutional architectures and sequence models.",
+      "syllabus_topics": [
+        "backpropagation",
+        "activation functions",
+        "convolutional neural networks",
+        "transfer learning",
+        "recurrent networks",
+        "attention and transformers"
+      ],
+      "learning_outcomes": [
+        "Implement and train a neural network with backpropagation",
+        "Apply convolutional architectures to image classification"
+      ]
+    },
+    {
+      "achievement_id": "ach-syn-3",
+      "title": "Cloud Practitioner Certification",
+      "category": "nptel_mooc",
+      "provider": "Synthetic Cloud Vendor",
+      "provenance": "synthetic",
+      "description": "Vendor certification covering cloud service models, virtualisation, identity and access management, and deployment.",
+      "syllabus_topics": [
+        "infrastructure as a service",
+        "platform as a service",
+        "containers and orchestration",
+        "object storage",
+        "identity and access management",
+        "auto scaling"
+      ],
+      "learning_outcomes": [
+        "Distinguish cloud service models by responsibility boundary",
+        "Configure access policies for a cloud workload"
+      ]
+    },
+    {
+      "achievement_id": "ach-syn-4",
+      "title": "Backend Engineering Internship",
+      "category": "internship_beyond_curriculum",
+      "provider": "Synthetic Software Company",
+      "provenance": "synthetic",
+      "description": "Six-month internship building reporting services. Designed relational schemas, wrote SQL queries with joins and aggregates, normalised existing tables and added indexes to slow queries.",
+      "syllabus_topics": [
+        "relational schema design",
+        "SQL joins and aggregates",
+        "normalisation",
+        "query indexing",
+        "transactions"
+      ],
+      "learning_outcomes": []
+    },
+    {
+      "achievement_id": "ach-syn-5",
+      "title": "Community Teaching Programme",
+      "category": "community_service",
+      "provider": "Synthetic Registered NGO",
+      "provenance": "synthetic",
+      "description": "Ninety hours of volunteering with a registered non-governmental organisation, running weekend classes and reporting on community needs.",
+      "syllabus_topics": [
+        "volunteering",
+        "community needs assessment",
+        "field reporting",
+        "civic engagement"
+      ],
+      "learning_outcomes": []
+    },
+    {
+      "achievement_id": "ach-syn-6",
+      "title": "Campus Network Monitoring Project",
+      "category": "projects",
+      "provider": "Synthetic Hackathon",
+      "provenance": "synthetic",
+      "description": "Built a tool that captures traffic, decodes TCP and UDP headers and visualises congestion window behaviour across subnets.",
+      "syllabus_topics": [
+        "TCP and UDP",
+        "congestion control",
+        "subnetting and CIDR",
+        "routing",
+        "packet capture"
+      ],
+      "learning_outcomes": []
+    }
+  ]
+}

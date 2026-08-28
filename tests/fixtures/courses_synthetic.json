@@ -1,0 +1,241 @@
+{
+  "corpus_version": "synthetic-0.1",
+  "source": "Hand-written fixture. NOT the LPU catalogue. Codes are deliberately SYN-* so no record here can be mistaken for a real course. Every entry is provenance 'synthetic', which makes the corpus fail is_metric_grade - by design.",
+  "courses": [
+    {
+      "code": "SYN-101",
+      "title": "Introduction to Machine Learning",
+      "credits": 4,
+      "is_core": true,
+      "school": "Synthetic School of Computing",
+      "provenance": "synthetic",
+      "units": [
+        {
+          "number": 1,
+          "title": "Supervised learning foundations",
+          "topics": ["linear regression", "logistic regression", "bias variance tradeoff", "regularisation"]
+        },
+        {
+          "number": 2,
+          "title": "Model evaluation",
+          "topics": ["cross validation", "precision recall", "ROC curves", "confusion matrix"]
+        },
+        {
+          "number": 3,
+          "title": "Unsupervised learning",
+          "topics": ["k-means clustering", "hierarchical clustering", "principal component analysis"]
+        }
+      ],
+      "learning_outcomes": [
+        "Train and evaluate supervised classifiers on tabular data",
+        "Diagnose overfitting and apply regularisation",
+        "Select an appropriate metric for an imbalanced classification problem"
+      ]
+    },
+    {
+      "code": "SYN-102",
+      "title": "Deep Learning",
+      "credits": 4,
+      "is_core": false,
+      "school": "Synthetic School of Computing",
+      "provenance": "synthetic",
+      "units": [
+        {
+          "number": 1,
+          "title": "Neural network basics",
+          "topics": ["perceptron", "activation functions", "backpropagation", "gradient descent"]
+        },
+        {
+          "number": 2,
+          "title": "Convolutional networks",
+          "topics": ["convolution", "pooling", "image classification", "transfer learning"]
+        },
+        {
+          "number": 3,
+          "title": "Sequence models",
+          "topics": ["recurrent networks", "LSTM", "attention", "transformers"]
+        }
+      ],
+      "learning_outcomes": [
+        "Implement and train a feedforward network with backpropagation",
+        "Apply convolutional architectures to image classification",
+        "Explain the attention mechanism used in transformer models"
+      ]
+    },
+    {
+      "code": "SYN-201",
+      "title": "Database Management Systems",
+      "credits": 4,
+      "is_core": true,
+      "school": "Synthetic School of Computing",
+      "provenance": "synthetic",
+      "units": [
+        {
+          "number": 1,
+          "title": "Relational model",
+          "topics": ["entity relationship model", "relational algebra", "SQL queries", "joins"]
+        },
+        {
+          "number": 2,
+          "title": "Design theory",
+          "topics": ["functional dependency", "normalisation", "BCNF", "third normal form"]
+        },
+        {
+          "number": 3,
+          "title": "Transactions and storage",
+          "topics": ["ACID properties", "serializability", "two phase locking", "B+ tree indexing"]
+        }
+      ],
+      "learning_outcomes": [
+        "Write SQL queries involving joins, aggregates and subqueries",
+        "Normalise a relational schema to BCNF",
+        "Reason about concurrency control using two phase locking"
+      ]
+    },
+    {
+      "code": "SYN-202",
+      "title": "Computer Networks",
+      "credits": 3,
+      "is_core": true,
+      "school": "Synthetic School of Computing",
+      "provenance": "synthetic",
+      "units": [
+        {
+          "number": 1,
+          "title": "Layered architecture",
+          "topics": ["OSI model", "TCP IP stack", "encapsulation"]
+        },
+        {
+          "number": 2,
+          "title": "Network layer",
+          "topics": ["IPv4 addressing", "subnetting", "CIDR", "routing algorithms", "OSPF", "BGP"]
+        },
+        {
+          "number": 3,
+          "title": "Transport layer",
+          "topics": ["TCP", "UDP", "congestion control", "slow start", "flow control"]
+        }
+      ],
+      "learning_outcomes": [
+        "Compute subnet allocations from a CIDR block",
+        "Trace TCP congestion window behaviour through a loss event",
+        "Compare distance vector and link state routing"
+      ]
+    },
+    {
+      "code": "SYN-203",
+      "title": "Cloud Computing and Virtualisation",
+      "credits": 3,
+      "is_core": false,
+      "school": "Synthetic School of Computing",
+      "provenance": "synthetic",
+      "units": [
+        {
+          "number": 1,
+          "title": "Service models",
+          "topics": ["infrastructure as a service", "platform as a service", "software as a service", "elasticity"]
+        },
+        {
+          "number": 2,
+          "title": "Virtualisation and containers",
+          "topics": ["hypervisors", "virtual machines", "containers", "orchestration"]
+        },
+        {
+          "number": 3,
+          "title": "Cloud storage and deployment",
+          "topics": ["object storage", "identity and access management", "load balancing", "auto scaling"]
+        }
+      ],
+      "learning_outcomes": [
+        "Distinguish IaaS, PaaS and SaaS by responsibility boundary",
+        "Deploy a containerised application to a managed cloud service",
+        "Configure identity and access policies for a cloud workload"
+      ]
+    },
+    {
+      "code": "SYN-301",
+      "title": "Optimization Techniques",
+      "credits": 3,
+      "is_core": false,
+      "school": "Synthetic School of Mathematics",
+      "provenance": "synthetic",
+      "units": [
+        {
+          "number": 1,
+          "title": "Convex optimisation",
+          "topics": ["convex sets", "convex functions", "KKT conditions", "Lagrangian duality"]
+        },
+        {
+          "number": 2,
+          "title": "Gradient methods",
+          "topics": ["batch gradient descent", "stochastic gradient descent", "momentum", "Adam"]
+        },
+        {
+          "number": 3,
+          "title": "Linear programming",
+          "topics": ["simplex method", "duality", "integer programming"]
+        }
+      ],
+      "learning_outcomes": [
+        "State and apply the KKT conditions to a constrained problem",
+        "Compare convergence behaviour of gradient descent variants",
+        "Formulate an allocation problem as an integer linear program"
+      ]
+    },
+    {
+      "code": "SYN-302",
+      "title": "Applied Statistics",
+      "credits": 3,
+      "is_core": true,
+      "school": "Synthetic School of Mathematics",
+      "provenance": "synthetic",
+      "units": [
+        {
+          "number": 1,
+          "title": "Probability distributions",
+          "topics": ["discrete distributions", "continuous distributions", "probability density function", "cumulative distribution function"]
+        },
+        {
+          "number": 2,
+          "title": "Inference",
+          "topics": ["hypothesis testing", "confidence intervals", "p values", "Bayesian inference"]
+        },
+        {
+          "number": 3,
+          "title": "Relationships between variables",
+          "topics": ["Pearson correlation", "Spearman correlation", "linear regression", "multiple regression"]
+        }
+      ],
+      "learning_outcomes": [
+        "Choose and run an appropriate hypothesis test for a given design",
+        "Interpret a confidence interval without overstating it",
+        "Fit and diagnose a multiple linear regression"
+      ]
+    },
+    {
+      "code": "SYN-401",
+      "title": "Community Development Programme",
+      "credits": 2,
+      "is_core": true,
+      "school": "Synthetic School of Social Sciences",
+      "provenance": "synthetic",
+      "units": [
+        {
+          "number": 1,
+          "title": "Social responsibility",
+          "topics": ["civic engagement", "volunteering", "non governmental organisations"]
+        },
+        {
+          "number": 2,
+          "title": "Field work",
+          "topics": ["community needs assessment", "service hours", "field reporting", "reflective practice"]
+        }
+      ],
+      "learning_outcomes": [
+        "Plan and deliver a community service intervention",
+        "Document field work with verifiable evidence",
+        "Reflect on the social impact of a completed engagement"
+      ]
+    }
+  ]
+}

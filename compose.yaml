@@ -1,0 +1,43 @@
+# One command to run the whole thing:
+#
+#     docker compose up --build
+#
+# Then open http://localhost:8000 - the API and both portals are on one port,
+# because the container serves the built React bundle itself.
+#
+# `--host 0.0.0.0` is already the container's default, so a phone on the same
+# wifi reaches it at the host machine's address without further configuration.
+# Several people signing in at once is the intended way to demonstrate this.
+
+services:
+  app:
+    build: .
+    image: edurev-nomination:latest
+    ports:
+      - "8000:8000"
+    environment:
+      # Nothing here is required. Stage B needs no configuration, and a document
+      # with a text layer never reaches a paid model. Set a key only to enable
+      # the vision route for scans that local OCR could not read.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # 'off' pins Stage A to its phrase table, so the difference the trained
+      # classifier makes can be shown live rather than described.
+      DOCTYPE_MODEL: ${DOCTYPE_MODEL:-auto}
+    volumes:
+      # The SQLite database, trained checkpoints and run records survive a
+      # rebuild. Everything written here is gitignored.
+      - outputs:/app/outputs
+      # The Hugging Face cache, so the encoder downloads once rather than on
+      # every container start.
+      - models:/app/.cache/huggingface
+      # The catalogue drop point. When the real course catalogue arrives it goes
+      # in ./data/processed/courses.json on the host and Stage C picks it up on
+      # restart - a file drop, not a rebuild.
+      - ./data:/app/data:ro
+    restart: unless-stopped
+
+volumes:
+  outputs:
+  models:

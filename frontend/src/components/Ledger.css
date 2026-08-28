@@ -1,0 +1,273 @@
+/* The criteria ledger — the interface's signature device.
+ *
+ * Each row reads: glyph | criterion | threshold | your value | gap. The gap
+ * column is always a quantity ("0.60 short", "+1.42 clear") and never a verdict,
+ * which is design rules §2 rule 7 rendered rather than remembered.
+ */
+
+.ledger {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 3);
+  position: relative;
+}
+
+.card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--step) * 4);
+  padding: calc(var(--step) * 3.5) calc(var(--step) * 4);
+  border-bottom: 1px solid var(--rule-soft);
+  width: 100%;
+  background: transparent;
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  cursor: pointer;
+  text-align: left;
+  transition: background 140ms ease;
+}
+
+.card__head:hover {
+  background: var(--surface-2);
+}
+
+.card__name {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.card__meta {
+  font-size: 12px;
+  color: var(--ink-faint);
+  margin-top: 1px;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--step) * 1.5);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: var(--step) calc(var(--step) * 2);
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+.state[data-state="eligible"] {
+  color: var(--met);
+  background: var(--met-wash);
+}
+
+.state[data-state="not_yet_eligible"] {
+  color: var(--gap);
+  background: var(--gap-wash);
+}
+
+.state[data-state="indeterminate"] {
+  color: var(--unknown);
+  background: var(--unknown-wash);
+}
+
+.state[data-state="criteria_pending"] {
+  color: var(--pending);
+  background: var(--pending-wash);
+}
+
+.colhead,
+.row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 84px 84px 108px;
+  gap: calc(var(--step) * 3);
+}
+
+.colhead {
+  padding: calc(var(--step) * 2) calc(var(--step) * 4);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--rule-soft);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.colhead span:nth-child(n + 3) {
+  text-align: right;
+}
+
+/* The serial column is a register's, not a table's ornament: the Standing
+   Committee reads these beside a printed criteria sheet and needs to say "row
+   four" out loud. Centred so a two-digit number does not shift the column. */
+.colhead span:first-child {
+  text-align: center;
+}
+
+.row {
+  align-items: baseline;
+  padding: calc(var(--step) * 2.5) calc(var(--step) * 4);
+  border-bottom: 1px solid var(--rule-soft);
+  font-size: 13.5px;
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.row__serial {
+  align-self: center;
+  text-align: center;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.row__label {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--step) * 2);
+  color: var(--ink);
+  min-width: 0;
+}
+
+.row__num,
+.row__gap {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.row__num {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.row__gap {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.row[data-status="met"] .row__gap {
+  color: var(--met);
+}
+
+.row[data-status="unmet"] .row__gap {
+  color: var(--gap);
+}
+
+.row[data-status="unknown"] .row__gap {
+  color: var(--unknown);
+}
+
+.row[data-status="not_applicable"] .row__gap,
+.row[data-status="advisory"] .row__gap {
+  color: var(--ink-faint);
+}
+
+/* ---------------------------------------------------------------
+   The sweep. A hairline descends the ledger and each row resolves as
+   it passes — which is what the rule engine does: check each
+   criterion in order and report the gap.
+   --------------------------------------------------------------- */
+.ledger::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--unknown), transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ledger[data-evaluating="true"]::after {
+  animation: sweep var(--sweep) cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes sweep {
+  0% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+
+  12% {
+    opacity: 1;
+  }
+
+  88% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(var(--sweep-distance, 400px));
+  }
+}
+
+.ledger[data-evaluating="true"] .row {
+  animation: resolve 340ms var(--ease) backwards;
+  animation-delay: calc(var(--i, 0) * 26ms);
+}
+
+@keyframes resolve {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------------------------------------------------------------
+   Tally strip
+   --------------------------------------------------------------- */
+.tally {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+  margin-bottom: calc(var(--step) * 6);
+}
+
+.tally__item {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--step) * 2);
+  padding: calc(var(--step) * 2) calc(var(--step) * 3.5);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.tally__count {
+  font-family: var(--mono);
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.tally__label {
+  color: var(--ink-soft);
+}
+
+@media (max-width: 960px) {
+  .colhead,
+  .row {
+    grid-template-columns: 20px minmax(0, 1fr) 96px;
+  }
+
+  .row > .row__num,
+  .colhead span:nth-child(3),
+  .colhead span:nth-child(4) {
+    display: none;
+  }
+}

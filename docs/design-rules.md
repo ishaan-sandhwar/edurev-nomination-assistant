@@ -1,0 +1,425 @@
+# Design rules
+
+The constraints this system is built to. Code comments cite these as **design rules §N**,
+so the numbering here is stable — sections are never renumbered, only extended.
+
+Policy facts come from the *EDU Revolution Guide* (36 pages), which is the source of truth
+for every threshold and every document requirement. Where the guide is silent, this document
+says so rather than filling the gap.
+
+---
+
+## 1. The problem
+
+EDU Revolution lets students convert achievements — certifications, internships, projects,
+revenue generation, community service — into academic benefits: course equivalence, grade
+upgradation, CA/MTT relaxation, attendance benefit, duty leave.
+
+Three frictions suppress participation:
+
+1. **Manual evidence review.** Every nomination arrives as a merged PDF — offer letters,
+   certificates, stipend proofs, bank statements, ITRs, NGO certificates, geo-tagged
+   photographs, undertaking forms — and the Standing Committee reads all of it by hand, per
+   submission. The workload scales linearly with participation.
+2. **Course mapping is an unaided judgement.** Benefits are granted in a "mapped course"
+   decided case by case by the Head of School. No lookup table exists, so a student cannot
+   predict the mapping before applying.
+3. **Outcome uncertainty.** Three sequential approval stages, no published timeline, decisions
+   final and binding, no appeal. Certain cost, uncertain reward, unknown timing.
+
+**The system prepares a nomination end to end. The student confirms and submits.** All
+approval authority stays with the committee.
+
+---
+
+## 2. Hard rules
+
+These are not preferences. Code that breaks one is wrong.
+
+1. **The system never approves anything.** No auto-approval, no auto-rejection, no benefit
+   granting.
+2. **The system never issues a verdict on document authenticity.** It may flag an
+   inconsistency for human review. It must never output "fake", "fraudulent", "forged", or
+   any equivalent.
+3. **The system never submits a nomination.** It drafts; a human confirms and submits.
+4. **The system never writes to UMS or any institutional system.** Read-only at most.
+5. **The system never collects, stores, or transmits UMS credentials.**
+6. **Every terminal action requires explicit human confirmation.**
+7. **Prediction output is remediation guidance, never discouragement.** "Adding X raises the
+   likelihood", never "do not apply". The system must not become a self-fulfilling filter.
+8. **Flags attach to documents, not to people.** No warning is associated with a named student
+   in any output or log meant for human eyes.
+
+Rules 1, 2, 7 and 8 are enforced by tests that read every string a module can emit —
+`TestHardRules` in `tests/test_eligibility.py`, `test_review.py`, `test_extraction.py`,
+`test_agent.py` and `test_api.py`.
+
+---
+
+## 3. Architecture — five stages
+
+| Stage | Function | Method | ML? |
+|---|---|---|---|
+| A | Document understanding | cascade: patterns → OCR → VLM | Partial |
+| A1 | Document typing | learned classifier, phrase table as fallback and baseline | Yes |
+| A2 | Evidence integrity | *descoped to future work — see §8* | — |
+| B | Eligibility determination | rule engine | **No, deliberately** |
+| C | Course mapping | bi-encoder retrieval + cross-encoder reranking | Yes |
+| D | Approval prediction | supervised classification + calibration | Yes |
+| E | Agentic orchestration | tool-using agent with explicit state | Yes |
+
+Allocation under per-term caps is **integer linear programming**, not ML.
+
+### Stage A — document understanding
+
+Extract into a **fixed schema**: organization, organization_tier, role, start_date, end_date,
+duration_months, stipend_amount, issuing_authority, document_type, verification_id.
+
+- Cross-check extracted values against the student's stated claim. On mismatch, **flag** —
+  never silently correct.
+- Report extraction accuracy **separately for typed and scanned** documents. Performance
+  differs sharply and the report must be honest about it.
+- Low-confidence extractions surface for human review rather than being accepted.
+
+### Stage A1 — document typing
+
+A nomination arrives as one merged PDF, so every page has to be identified before its
+fields can be read or matched to a checklist entry. A 13-way classifier over page text,
+with the original phrase table kept in two roles: the fallback when no model is loaded,
+and the **baseline every reported figure is measured against** (§13).
+
+- **Grouped evaluation is mandatory.** Pages are generated from templates until real
+  packets arrive, and a random split scores memorisation rather than generalisation — a
+  gap of 1.000 against 0.639 on the same model. Whole templates are held out, and both
+  splits are reported so the difference is visible.
+- **The model abstains.** Below its confidence floor the answer is `unrecognised`. A wrong
+  type silently removes a checklist requirement a student never sees; an abstention leaves
+  it standing and costs one glance. Same asymmetry argument as §8.
+- **Measured under OCR damage**, not only on clean text, because the pages it types in
+  production came through OCR.
+- Reports what a page *appears to be*. Never evidence about authenticity (§2 rule 2) and
+  never attached to a person (§2 rule 8).
+
+### Stage B — eligibility determination
+
+Pure rule engine, encoding §9. Output: which categories the student qualifies for, and an
+explicit reason for each one they do not.
+
+**No ML here.** The thresholds are published and exact; a model would introduce error where
+none exists.
+
+### Stage C — course mapping
+
+Bi-encoder retrieval, then cross-encoder reranking. Fine-tuned with a contrastive objective
+and **hard negatives mined from first-round retrieval errors** — semantically adjacent but
+incorrect courses, which is the failure mode that matters.
+
+**Mandatory baselines, all three reported:** random ranking, TF-IDF cosine similarity,
+zero-shot embeddings without fine-tuning. If the fine-tuned pipeline does not beat TF-IDF
+meaningfully, report that as a negative result and recommend the simpler method.
+
+### Stage D — approval prediction
+
+**Accuracy is explicitly rejected** as a metric (class imbalance). Use precision, recall,
+PR-AUC, calibration curve, Brier score.
+
+**Validation is forward-chaining, never a random split.** Outcomes are time-ordered; a random
+split leaks future information into training.
+
+### Stage E — agentic orchestration
+
+The agent receives a goal and plans across tools: extract evidence → check eligibility →
+retrieve mappings → identify missing documents → assemble draft → **stop and ask for
+confirmation**. State is explicit, not a transcript.
+
+Evaluation is **task-level**: completion rate, tool-call correctness, step count on held-out
+scenarios. Not output fluency.
+
+---
+
+## 4. Method selection
+
+Machine learning is used only where the target function is unknown and must be inferred.
+Where it is published and exact, use rules or exact optimisation.
+
+| Sub-problem | Method | Why |
+|---|---|---|
+| Eligibility thresholds | Rule engine | Published and exact |
+| Allocation under caps | ILP | Hard constraints, exact optimum computable |
+| Evidence extraction | Cascade, model last | Layouts are fixed where known, unknown where scanned |
+| Course mapping | Dense retrieval + reranking | Semantic judgement, no lookup table exists |
+| Approval prediction | Supervised classification | Decision function unpublished; learn from outcomes |
+
+### Explicitly rejected
+
+- **Reinforcement learning.** Considered for allocation. Rejected: hard constraints with an
+  exactly computable ILP optimum mean an approximate policy is strictly worse. No environment,
+  no reward signal, insufficient episodes.
+- **Collaborative filtering.** No user-item interaction matrix. This is cold-start,
+  content-based.
+- **Training from scratch.** Dataset scale does not support it. Fine-tune pre-trained encoders.
+- **Graph neural networks.** No justification for a graph formulation here.
+
+This scoping is itself part of the contribution.
+
+---
+
+## 5. Security
+
+### Already-satisfied controls
+
+No write access to any institutional system; mandatory human confirmation on every terminal
+action; no credential collection; no record modification.
+
+### Prompt injection — the primary attack surface
+
+Stage A feeds untrusted user-uploaded content into a model. A malicious document can embed
+hidden instructions in white text, metadata, or invisible layers.
+
+Five defences, all implemented:
+
+1. **Document text is data, never instruction.** Wrapped in explicit delimiters, never
+   concatenated into an instruction position.
+2. **Schema-constrained output.** The model returns only the fixed field set. Names outside it
+   are dropped, not merged.
+3. **Sanity bounds on extracted values.** Stipend above a threshold, durations beyond the
+   academic calendar, dates in the future → flag.
+4. **Instruction-pattern detection**, and every value from a document containing such text is
+   held for confirmation — because a pattern will happily read a number out of the injected
+   sentence itself.
+5. **No extraction result triggers an automatic decision.** Everything reaches a human. This is
+   architectural, not a filter, and it is the strongest of the five.
+
+### Upload security
+
+File-type whitelist (PDF, JPG, PNG); **magic-byte validation**, never the extension; size caps
+per file and per submission; PDFs parsed in a sandboxed process with embedded JavaScript and
+external reference resolution disabled; malware scan before processing.
+
+### Data protection
+
+TLS in transit, encryption at rest. **PII redaction before anything reaches a third-party
+API** — names, registration numbers, account numbers, contact details. Source documents deleted
+after processing. Institutional data anonymised: pseudonymous IDs, CGPA and attendance as
+**bands**, never exact values.
+
+Redaction is honest about its limits: structured identifiers are removed by pattern, a person's
+name is not reliably detectable by rule, and an image cannot be pattern-redacted at all.
+Documents read locally never leave the machine, which is the stronger guarantee.
+
+### Access control and audit
+
+Role separation — a student sees only their own data; the committee role is distinct.
+Authorization enforced at the API layer, not only in the UI. Session timeout. Immutable audit
+log: who, when, what.
+
+### Implement now vs document only
+
+**Implemented:** file validation, prompt-injection defences, schema constraints, PII redaction,
+audit log, basic RBAC.
+**Documented as production requirements:** encryption at rest, malware scanning, retention
+automation, full RBAC matrix.
+
+---
+
+## 6. Cost
+
+Only three components can consume API tokens: Stage A's model fallback, Stage E's planner, and
+label generation. Stages B, C and D are free — embeddings run locally, Stage D is scikit-learn.
+
+**The system is designed to run entirely on local hardware.** That is a deployment property as
+much as a cost one: an institution adopting this should not inherit a per-nomination bill or a
+vendor dependency, and a student's certificate should not have to leave the machine it was
+uploaded to.
+
+### The extraction cascade
+
+    cache → known layout → PDF text layer → local OCR → vision model
+
+The first four are free and local. Only the last costs anything, and it is reached only by a
+document local OCR genuinely cannot read. The route taken is recorded on every extraction, so
+the share of documents never reaching a model is **measured, not asserted**.
+
+Level three — the known-certification registry — gives the system a property worth reporting:
+**cost per document falls as usage grows.** Once a provider's layout is described, every
+certificate of that kind is free forever.
+
+### Agent budget
+
+Hard cap on steps (8), then stop and report. Only relevant state is sent per step, never full
+context. **The agent is not used for deterministic steps** — a deterministic planner handles
+the common case and is the baseline any model planner must beat.
+
+### Development discipline
+
+Cache every model call to disk from the first line of code: the same document is reprocessed
+dozens of times while a pattern is tuned, and that is where the cost would be. Develop against
+five documents, not fifty. Keep prompts short.
+
+### Report a cost table
+
+| Config | Accuracy | Tokens/doc | Cost |
+|---|---|---|---|
+
+With a stated tradeoff conclusion. Reporting the cost-accuracy tradeoff answers the "can this
+actually be deployed" question that an accuracy figure alone does not.
+
+---
+
+## 7. Milestones
+
+| Date | Milestone |
+|---|---|
+| 31 Aug 2026 | Prototype |
+| 25 Sep 2026 | Final working model |
+| 30 Sep 2026 | Model testing |
+| 10 Oct 2026 | Final deployment |
+
+The prototype must work with **zero external data**: course corpus assembled from the
+handbook, eligibility rule engine, TF-IDF and zero-shot retrieval without fine-tuning, a
+working interface, and Stage A demonstrated on the author's own certificates. Shape over
+performance.
+
+---
+
+## 8. Data status
+
+### Available
+
+The EDU Revolution Guide; public certification and MOOC syllabi (NPTEL, SWAYAM, AWS, Cisco,
+Microsoft); the author's own documents.
+
+### Requested, blocking
+
+1. **Criteria sheets for all categories** — the guide references them but does not contain them.
+2. **Course catalogue** with syllabus units and learning outcomes.
+3. **The existing MOOC-to-course mapping table on UMS** — the highest-value item, because it is
+   ground-truth labels.
+4. Criteria for the three portal categories with nothing published.
+
+### Requested for Stage D
+
+Anonymised historical nominations (category, dates, decision, stage, rejection reason, mapped
+course, benefit; CGPA and attendance as bands); past approved achievement→course mappings;
+30–50 redacted sample document packets including poor-quality scans; prescribed forms.
+
+**Declared contingency:** if Stage D data does not arrive by 5 September 2026, approval
+prediction moves to future scope and the project delivers on Stages A, B, C and E. This was
+declared in advance, not after the fact.
+
+### Stage A2 — descoped
+
+Evidence integrity is future work. If reinstated, the design constraint is **flag for review,
+never verdict**. The base-rate argument: at roughly 3% fraud prevalence with 90% sensitivity
+and specificity, about three-quarters of all flags would be false. That is a property of the
+low base rate, not of model quality, and a better model does not fix it. A false accusation
+lands on a student's disciplinary record; a missed case remains catchable by the manual review
+that already exists. The errors are not interchangeable.
+
+---
+
+## 9. Eligibility reference
+
+Consolidated from the guide. Encoded in `src/eligibility/constants.py`.
+
+| Category | Min CGPA | Attendance floor | Other conditions |
+|---|---|---|---|
+| Revenue Generation | — | 60% (excl. bonus/DL) | Family business income excluded; ETE mandatory; proof due 15 days before last teaching day |
+| Recognition of Prior Learning | 5.0 | — | Max 2 applications/term; exemption in 1 course; B+ required in RPL exam; apply before term start or within 2 weeks |
+| Grade Upgradation | 5.0 | — | Claim before final mark sheet issued |
+| Projects | 6.0 | 65% for duty leave | Max 2 courses equivalence; up to 3 courses CA equivalence |
+| Internship Beyond Curriculum | 6.0 | 65% for duty leave | Exception possible for outstanding quality; stipend > ₹1L may allow full course waiver |
+| NPTEL / MOOC (full equivalence) | 7.0 | — | No CGPA bar for partial equivalence |
+| Semester Abroad | 6.5 | — | No backlogs (up to 2 exceptional); not first or final semester; passport valid 6 months beyond stay |
+| 10% Attendance Benefit | 7.5 | 65% (excl. bonus) | Pre-final/final year only; no indiscipline record; **"up to" 10%, not automatic**; student cannot choose the course |
+| Duty Leave | — | 60% (excl. bonus/DL) | Not for first-year students; max 3 days for competitive exams |
+| Community Service | — | — | Min 80 hours; 80G-registered organisation; geo-tagged evidence |
+
+### Revenue Generation slabs
+
+₹5,000–10,000 → 1 CA equivalence, 1 course · ₹10,000–24,999 → 1 CA equivalence, 2 courses ·
+₹25,000+ → Grade Upgradation · ₹50,000–1,00,000 → 10% attendance relaxation
+
+### Known contradictions in the guide
+
+The engine surfaces these rather than resolving them by assumption:
+
+- **Revenue attendance relaxation** — two tables give different thresholds (the prose benefit
+  table vs the Student-Centric Revenue Generation Policy-26271 table).
+- **Overlapping slabs** — ₹10,000 falls in two published slabs; any amount from ₹50,000 falls
+  in two more. Whether benefits are cumulative or alternative is not stated.
+- **Category count** — the portal lists 13 categories; the guide's text says 11 and details 10.
+  The three undocumented categories report criteria pending. No criteria are invented.
+
+See `docs/data_gaps.md`.
+
+---
+
+## 10. Category-specific handling
+
+| Category | What is distinctive |
+|---|---|
+| NPTEL/MOOCs | Cleanest data, public structured syllabi, verification IDs. Built first. |
+| RPL | Core mapping use case. Approval still requires B+ in the RPL exam. |
+| Internship | Most complex — stipend × duration × org type. Requires organisation tier classification. |
+| Revenue Generation | Extract amount from bank statement or ITR to determine slab. Detect family-business income. |
+| Projects/Hackathons | Tier I/II/III classification of the host. Position matters; participation alone earns nothing. |
+| Grade Upgradation | Scopus quartile for publications, patent status. Optimise against max-credit caps. |
+| Community Service | Verify 80G registration. Sum hours to 80. Mapping is trivial — always the CDP course. |
+| Duty Leave | Longest document checklist. Highest completeness-checking value. |
+| 10% Attendance Benefit | Set expectations: "up to" 10%, and the student cannot choose the course. |
+| Semester Abroad | Least AI. Eligibility, passport validity, backlog check, deadline tracking. |
+
+### Verifiability varies sharply
+
+**Public source available:** NPTEL/MOOCs, patents and publications (DOI, patent office),
+community service (80G registry).
+**No public verification possible:** Internship, Revenue Generation — documents are
+self-supplied.
+
+The pattern is worth reporting: **the categories with the largest benefits have the weakest
+verifiability.** Manual review effort should concentrate there, because automation cannot help.
+For those two, cross-document consistency is the only available signal.
+
+---
+
+## 11. Framing
+
+Pitch as **increasing participation and reducing committee workload**. The framework is well
+designed; it is hard to use. This project makes it easier to use without changing policy.
+
+Do **not** frame as a critique of EDU Revolution's design. There is a real equity finding — the
+10% Attendance Benefit requires CGPA 7.5, so students who most need time relief cannot get it —
+but it is presented later, with data, as a participation-headroom observation. Not as an
+accusation.
+
+The system reduces committee workload by changing **where** their time goes: from locating
+information to making decisions. It does not replace the committee. Say it that way.
+
+---
+
+## 12. Build order
+
+1. Stage B rule engine — §9 encoded, no dependencies.
+2. Course corpus — collect and structure syllabi.
+3. Stage C zero-shot — TF-IDF baseline first, then off-the-shelf embeddings. Measure both.
+4. Interface — thin, just enough to demo end to end.
+5. Stage A on MOOC certificates first, with caching from the first line of code.
+6. Stage E orchestration.
+
+Label building runs in parallel from day one. It is the critical path for Stage C.
+
+---
+
+## 13. Engineering standards
+
+- The guide is the source of truth. If a rule is not in it, **flag the gap rather than invent
+  one**.
+- Never commit institutional data, sample documents, or extracted PII. Gitignore before adding
+  any data file.
+- Prefer boring, inspectable code. Evaluators will read it.
+- **Every model claim needs a baseline comparison.** No metric goes in the report without one.
+- Domain modules stay framework-free: the rule engine must be runnable and testable without a
+  web server anywhere near it.
+- Where a design choice conflicts with §2, the hard rule wins — say so rather than implementing
+  the change.

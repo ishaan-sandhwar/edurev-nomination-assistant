@@ -1,0 +1,125 @@
+/* Design tokens for the nomination assistant.
+ *
+ * Two colour systems live here and they are deliberately kept apart.
+ *
+ * **The brand** is Lovely Professional University's orange on a warm cream
+ * ground, taken from the EDU Revolution portal so this system reads as part of
+ * it rather than as a visitor. It is confined to chrome: the masthead, the
+ * primary action, links and focus rings. It never carries meaning.
+ *
+ * **The state palette** carries all the meaning, and `--unknown` is its accent.
+ * Inverting the usual "accent means success" is the product's whole argument -
+ * surfacing what the system does not know matters more than celebrating what it
+ * does - so uncertainty gets the loudest state colour.
+ *
+ * Those two very nearly collided. LPU's orange and an amber "needs a human" chip
+ * are close enough to read as the same signal, which would let brand chrome
+ * masquerade as a warning. So `--unknown` was moved toward mustard, away from
+ * the brand hue, and the brand is kept out of every chip. **If a later change
+ * makes them neighbours again, the chips stop meaning anything** - keep the
+ * distance.
+ *
+ * Three theme states are handled: bare :root carries the complete light palette,
+ * the media query covers a viewer whose OS is dark and who has made no explicit
+ * choice, and the [data-theme] stamps let an explicit choice win either way.
+ * Nothing outside this file may define a colour literal.
+ */
+
+:root {
+  /* Ground and ink, warmed toward the portal's cream. A neutral with a slight
+     hue bias toward the brand reads as chosen; a pure grey reads as a default. */
+  --paper: #fbf7f1;
+  --surface: #ffffff;
+  --surface-2: #f4ede3;
+  --ink: #1a1713;
+  --ink-soft: #5b5349;
+  --ink-faint: #8c8478;
+  --rule: #e3dacd;
+  --rule-soft: #efe8dd;
+
+  /* Brand. --brand is the text-safe weight; --brand-bright is LPU's own value,
+     used only where it sits behind something rather than under it. */
+  --brand: #a54f07;
+  --brand-bright: #f5a623;
+  --brand-wash: #fdf1e0;
+  --brand-ink: #ffffff;
+
+  /* State. Never brand-coloured, and never used for chrome. */
+  --met: #1f6b5c;
+  --met-wash: #dce9e4;
+  --gap: #a03c24;
+  --gap-wash: #f5e2db;
+  --unknown: #77590a;
+  --unknown-wash: #f7edd1;
+  --pending: #5f584d;
+  --pending-wash: #eae4da;
+
+  --shadow: 0 1px 2px rgb(26 23 19 / 5%), 0 8px 24px -16px rgb(26 23 19 / 22%);
+
+  --display: "Source Serif 4", "Iowan Old Style", Georgia, serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+
+  --step: 4px;
+  --sweep: 520ms;
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #14110d;
+    --surface: #1c1813;
+    --surface-2: #262019;
+    --ink: #ece6dc;
+    --ink-soft: #a89f92;
+    --ink-faint: #7d7568;
+    --rule: #332c23;
+    --rule-soft: #272119;
+
+    /* The brand lightens on a dark ground rather than inverting: LPU's orange at
+       its light-theme weight is unreadable here, and its bright value is the one
+       that holds. */
+    --brand: #f0902f;
+    --brand-bright: #f5a623;
+    --brand-wash: #2c2015;
+    --brand-ink: #14110d;
+
+    --met: #56b7a0;
+    --met-wash: #16302c;
+    --gap: #e28a6b;
+    --gap-wash: #331f18;
+    --unknown: #d9b043;
+    --unknown-wash: #302713;
+    --pending: #968d80;
+    --pending-wash: #241f18;
+
+    --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 30px -18px rgb(0 0 0 / 80%);
+  }
+}
+
+:root[data-theme="dark"] {
+  --paper: #14110d;
+  --surface: #1c1813;
+  --surface-2: #262019;
+  --ink: #ece6dc;
+  --ink-soft: #a89f92;
+  --ink-faint: #7d7568;
+  --rule: #332c23;
+  --rule-soft: #272119;
+
+  --brand: #f0902f;
+  --brand-bright: #f5a623;
+  --brand-wash: #2c2015;
+  --brand-ink: #14110d;
+
+  --met: #56b7a0;
+  --met-wash: #16302c;
+  --gap: #e28a6b;
+  --gap-wash: #331f18;
+  --unknown: #d9b043;
+  --unknown-wash: #302713;
+  --pending: #968d80;
+  --pending-wash: #241f18;
+
+  --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 30px -18px rgb(0 0 0 / 80%);
+}

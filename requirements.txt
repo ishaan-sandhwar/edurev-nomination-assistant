@@ -1,0 +1,60 @@
+# Stage B (eligibility rule engine) needs nothing beyond the standard library.
+# Everything below belongs to later stages.
+
+# Stage C - course mapping (retrieval + reranking)
+# Stage A1 - the document-type classifier trains on the same two libraries.
+sentence-transformers>=3.0
+scikit-learn>=1.5
+numpy>=1.26
+joblib>=1.4               # checkpoint serialisation. Arrives with scikit-learn;
+                          # named here because src/mlops/registry.py imports it
+                          # directly, and an indirect dependency is one somebody
+                          # may drop.
+
+# Stage A - document understanding.
+# The first three routes of the cascade are local and free; only the last needs a key.
+pdfplumber>=0.11          # text layer of a digital PDF
+pillow>=10.3
+rapidocr-onnxruntime>=1.3 # scans, read locally on CPU - no API key, no network
+opencv-python>=4.9        # QR decoding. Arrives with rapidocr; named here because
+                          # src/extraction/qr.py depends on it directly, and an
+                          # indirect dependency is one somebody may drop.
+pypdfium2>=4.30           # rasterises a scanned PDF so OCR can read it
+python-dotenv>=1.0
+
+# Stage A - vision providers. At least one is needed to read a scan that OCR
+# could not; none of them is needed for anything else. Install only the one
+# whose key you hold - a provider whose SDK is missing is skipped, not an error.
+anthropic>=0.40
+# openai>=1.50
+# google-genai>=0.3
+
+# Stage E - the agent planner, running locally.
+# torch MUST come from the CUDA index or pip installs the CPU wheel and the GPU
+# sits idle. The tag below matches the build currently in this .venv (cu130);
+# check https://pytorch.org for the tag your driver wants before changing it.
+#   pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu130
+torch>=2.4
+transformers>=4.44
+accelerate>=0.33
+bitsandbytes>=0.43        # 4-bit quantisation, keeps a 3B model inside 4GB of VRAM
+
+# Credential verification. Only used when VERIFICATION_LIVE_CHECK is on; the
+# offline route needs nothing. Already present as a FastAPI dependency.
+httpx>=0.27
+
+# API layer
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.8
+
+# UI - the React front end lives in frontend/ and is built with npm. There is no
+# Python UI: two half-finished interfaces read worse than one finished one, and
+# Streamlit cannot separate a student session from a reviewer session.
+
+# Allocation under per-term caps
+pulp>=2.8
+
+# Development
+pytest>=8.0
+ruff>=0.6

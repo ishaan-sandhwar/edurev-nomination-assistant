@@ -1,0 +1,1 @@
+"""EDU Revolution Nomination Assistant."""

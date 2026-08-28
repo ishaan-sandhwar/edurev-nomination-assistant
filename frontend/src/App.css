@@ -1,0 +1,6 @@
+/* App-level chrome that is not a component.
+
+   The status line that used to live here belonged to the single-page layout and
+   nothing renders it now. Per-portal chrome is in portals/Portal.css; shared
+   primitives are in styles/base.css.
+*/

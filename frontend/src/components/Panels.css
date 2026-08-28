@@ -1,0 +1,197 @@
+/* Packet meter and course suggestions. The committee worklist styles went with
+   the component: what a reviewer confirms is portals/Checks.tsx now. */
+
+.meter {
+  padding: calc(var(--step) * 4);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 3);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.meter__line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: calc(var(--step) * 3);
+  font-size: 13px;
+}
+
+.meter__count {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.meter__percent {
+  color: var(--ink-faint);
+  font-size: 12.5px;
+}
+
+.meter__track {
+  height: 6px;
+  background: var(--surface-2);
+  border-radius: 1px;
+  overflow: hidden;
+}
+
+.meter__fill {
+  display: block;
+  height: 100%;
+  background: var(--met);
+  transition: width 620ms var(--ease);
+}
+
+.docs {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.doc {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--step) * 2.5);
+  padding: calc(var(--step) * 2.5) calc(var(--step) * 4);
+  border-bottom: 1px solid var(--rule-soft);
+  font-size: 13px;
+}
+
+.doc:last-child {
+  border-bottom: 0;
+}
+
+.doc__prov {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  padding: 2px 5px;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+  margin-top: 2px;
+}
+
+.doc__prov[data-prov="published"] {
+  color: var(--met);
+  border-color: var(--met);
+}
+
+.doc__prov[data-prov="provisional"] {
+  color: var(--unknown);
+  border-color: var(--unknown);
+}
+
+.doc__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.doc[data-have="true"] .doc__name {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+}
+
+.doc__note {
+  font-size: 12px;
+  color: var(--ink-faint);
+  margin-top: 1px;
+}
+
+/* --------------------------------------------------------------- */
+
+.notice {
+  padding: calc(var(--step) * 3) calc(var(--step) * 4);
+  background: var(--unknown-wash);
+  border-bottom: 1px solid var(--rule-soft);
+  font-size: 12.5px;
+}
+
+.empty {
+  margin: 0;
+  padding: calc(var(--step) * 5) calc(var(--step) * 4);
+  font-size: 13px;
+  color: var(--ink-faint);
+}
+
+.match {
+  padding: calc(var(--step) * 3) calc(var(--step) * 4);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.match:last-child {
+  border-bottom: 0;
+}
+
+.match__line {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--step) * 3);
+}
+
+.match__code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.match__title {
+  flex: 1;
+  font-size: 13.5px;
+  min-width: 0;
+}
+
+.match__score {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.match__bar {
+  height: 3px;
+  background: var(--surface-2);
+  margin-top: calc(var(--step) * 1.5);
+  border-radius: 1px;
+  overflow: hidden;
+}
+
+.match__bar i {
+  display: block;
+  height: 100%;
+  background: var(--ink-soft);
+  transition: width 560ms var(--ease);
+}
+
+/* Which method produced the ranking above. Set in mono because the value is a
+   model identifier, not prose, and a reader should be able to copy it verbatim
+   into the report. */
+.method {
+  margin: calc(var(--step) * -3) 0 calc(var(--step) * 4);
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--ink-faint);
+}
+
+.method b {
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+/* The caveat beside the method. Dimmer than the method itself: it qualifies the
+   numbers rather than describing them, and a reader who wants the full list of
+   reasons gets it on hover. */
+.method__caveat {
+  margin-left: calc(var(--step) * 2);
+  padding-left: calc(var(--step) * 2);
+  border-left: 1px solid var(--rule);
+  color: var(--unknown);
+  cursor: help;
+}

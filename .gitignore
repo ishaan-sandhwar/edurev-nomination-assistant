@@ -1,0 +1,77 @@
+# --- Institutional / personal data: NEVER commit (the project notes section 13) ---
+# Contents are ignored but the directories survive a clone, so the layout is
+# reproducible. Note: excluding "data/raw/" outright would stop git descending
+# into it, and the .gitkeep negation below would never be reached.
+data/raw/*
+data/processed/*
+data/external/*
+outputs/*
+uploads/
+.cache/
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!data/external/.gitkeep
+!outputs/logs/
+outputs/logs/*
+!outputs/logs/.gitkeep
+
+# Experiment records and rendered metric tables are kept. They contain no
+# institutional data and no PII - a run record holds hyperparameters, library
+# versions, a git SHA and numbers measured on generated pages - and they are the
+# evidence that a reported figure came from somewhere. The trained checkpoints
+# themselves stay out: they are rebuildable with one command, and a binary in the
+# history is a binary nobody can review.
+!outputs/runs/
+outputs/runs/*
+!outputs/runs/*.json
+!outputs/runs/index.csv
+!outputs/reports/
+outputs/reports/*
+!outputs/reports/*.md
+
+# Document formats: evidence packets, scans, extracted pages
+*.pdf
+*.jpg
+*.jpeg
+*.png
+*.xlsx
+*.csv
+!docs/**/*.png
+
+# Interface assets are not evidence. The rules above exist to keep scans and
+# certificate pages out of the repository; the University crest the masthead
+# imports is neither, and leaving it ignored breaks the build on a fresh clone -
+# `import crest from "./assets/lpu-crest.png"` resolves to nothing.
+!frontend/src/assets/**
+!frontend/public/**
+
+*.sqlite
+*.db
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Node / front end
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

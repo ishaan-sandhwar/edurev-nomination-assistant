@@ -1,0 +1,137 @@
+"""Disk cache for extraction results, keyed by file content.
+
+design rules §6 asks for caching from the first line of code, and the reason
+is development rather than production: the same certificate is reprocessed dozens
+of times while a prompt is being tuned, and each of those is a paid call unless
+something remembers the answer.
+
+The key is a SHA-256 of the file's bytes, so the same document cached under one
+name is found under any other. It also means the cache holds no filename - and
+filenames are where student names and registration numbers usually live.
+
+The cache stores extraction results, never the source document. Section 5 requires
+source documents to be deleted after processing; keeping a copy here to save a
+re-read would quietly defeat that.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from src.extraction.schema import (
+    DocumentType,
+    ExtractedField,
+    Extraction,
+    ExtractionRoute,
+)
+from src.schemas import Flag, FlagKind
+
+DEFAULT_CACHE_DIR = Path(os.environ.get("EXTRACTION_CACHE_DIR", ".cache/extraction"))
+
+# How much of the hash is used as the public document id. Long enough that two
+# documents will not collide, short enough to read out in a review.
+DOCUMENT_ID_LENGTH = 12
+
+
+def content_hash(data: bytes) -> str:
+    """SHA-256 of the file's bytes, hex encoded."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def document_id(data: bytes) -> str:
+    """The short, filename-free identifier a document is known by."""
+    return content_hash(data)[:DOCUMENT_ID_LENGTH]
+
+
+class ExtractionCache:
+    """Content-addressed store of extraction results."""
+
+    def __init__(self, directory: Path | str | None = None) -> None:
+        self.directory = Path(directory) if directory else DEFAULT_CACHE_DIR
+        self.hits = 0
+        self.misses = 0
+
+    def _path(self, digest: str) -> Path:
+        """Where one result is stored."""
+        return self.directory / f"{digest}.json"
+
+    def get(self, data: bytes) -> Extraction | None:
+        """Return the stored result for this exact file, or None."""
+        path = self._path(content_hash(data))
+        if not path.exists():
+            self.misses += 1
+            return None
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            # A corrupt cache entry is a cache miss, never an error the caller
+            # has to handle - the document can always simply be read again.
+            self.misses += 1
+            return None
+        self.hits += 1
+        return _from_json(payload)
+
+    def put(self, data: bytes, extraction: Extraction) -> None:
+        """Store a result against this file's content."""
+        self.directory.mkdir(parents=True, exist_ok=True)
+        payload = _to_json(extraction)
+        self._path(content_hash(data)).write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+
+    @property
+    def hit_rate(self) -> float:
+        """Share of lookups answered from the cache."""
+        total = self.hits + self.misses
+        return self.hits / total if total else 0.0
+
+    def summary(self) -> str:
+        """One line for the development log."""
+        total = self.hits + self.misses
+        if not total:
+            return "Extraction cache: no lookups."
+        return (
+            f"Extraction cache: {self.hits} hit(s) of {total} lookup(s) "
+            f"({self.hit_rate:.0%}), {self.misses} document(s) actually read."
+        )
+
+
+def _to_json(extraction: Extraction) -> dict[str, Any]:
+    """Serialise an extraction for storage."""
+    payload = asdict(extraction)
+    payload["route"] = extraction.route.value
+    payload["document_type"] = extraction.document_type.value
+    payload["flags"] = [
+        {**asdict(flag), "kind": flag.kind.value} for flag in extraction.flags
+    ]
+    return payload
+
+
+def _from_json(payload: dict[str, Any]) -> Extraction:
+    """Rebuild an extraction from storage, marking it as having come from cache."""
+    return Extraction(
+        document_id=payload["document_id"],
+        # The stored route records how the document was originally read; the route
+        # reported now is CACHE, because that is what this lookup cost.
+        route=ExtractionRoute.CACHE,
+        document_type=DocumentType(payload.get("document_type", DocumentType.UNRECOGNISED.value)),
+        fields=tuple(ExtractedField(**item) for item in payload.get("fields", [])),
+        flags=tuple(
+            Flag(
+                kind=FlagKind(item["kind"]),
+                code=item["code"],
+                message=item["message"],
+                source=item.get("source", ""),
+            )
+            for item in payload.get("flags", [])
+        ),
+        page_count=payload.get("page_count", 0),
+        # A cache hit costs nothing, whatever the original read cost.
+        tokens_used=0,
+        source_label=payload.get("source_label", ""),
+    )

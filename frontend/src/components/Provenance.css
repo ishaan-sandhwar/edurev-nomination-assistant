@@ -1,0 +1,97 @@
+/* The provenance block inside one document's readout.
+ *
+ * Sits under the extracted fields and is deliberately quieter than them: the
+ * fields are what the student is asked to confirm, this is where a reviewer goes
+ * next. Colour comes from the shared tier tokens, so this file adds no palette of
+ * its own.
+ */
+
+.prov {
+  margin-top: calc(var(--step) * 3);
+  padding-top: calc(var(--step) * 3);
+  border-top: 1px dashed var(--rule-soft);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2);
+}
+
+.prov__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--step);
+  align-items: center;
+}
+
+.prov__link {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 0.5);
+  margin: 0;
+}
+
+.prov__link a {
+  font-family: var(--body);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--met);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+.prov__link a:focus-visible {
+  outline: 2px solid var(--met);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.prov__instruction {
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+
+/* A printed address that is not on the issuer's domain. Shown, never hidden -
+   it is the thing a reviewer most needs to see - and shown as a fact about a
+   string rather than as an accusation, which is why it carries no alarm colour. */
+.prov__printed {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 0.5);
+  margin: 0;
+  padding: calc(var(--step) * 2);
+  background: var(--surface-2);
+  border-radius: calc(var(--step) * 0.75);
+}
+
+.prov__printed-label {
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.prov__printed code {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.prov__lines {
+  margin: 0;
+  padding-left: calc(var(--step) * 3.5);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 1.5);
+}
+
+.prov__lines li {
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.prov__lines li::marker {
+  color: var(--ink-faint);
+}

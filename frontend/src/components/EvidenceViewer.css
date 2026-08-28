@@ -1,0 +1,91 @@
+/* The inline page viewer in the review portal.
+ *
+ * Sized so a certificate is legible without scrolling the panel it sits in: the
+ * point of the whole panel is that a reviewer reads the page beside the checks,
+ * not that they scroll to it. Colour comes from the shared tokens.
+ */
+
+.viewer__tabs {
+  list-style: none;
+  margin: 0 0 calc(var(--step) * 3);
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--step);
+}
+
+.viewer__tab {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--step) * 1.5);
+  padding: calc(var(--step) * 1.5) calc(var(--step) * 2.5);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 0.75);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-family: var(--body);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.viewer__tab:hover:not(:disabled) {
+  border-color: var(--ink-faint);
+  color: var(--ink);
+}
+
+.viewer__tab:focus-visible {
+  outline: 2px solid var(--met);
+  outline-offset: 2px;
+}
+
+.viewer__tab:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.viewer__tab--on {
+  border-color: var(--met);
+  background: var(--met-wash);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.viewer__tab-label {
+  overflow-wrap: anywhere;
+}
+
+.viewer__tab-size {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.viewer__frame {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2);
+}
+
+.viewer__page {
+  width: 100%;
+  height: min(72vh, 46rem);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 0.75);
+  background: var(--surface);
+}
+
+/* An image is not a document: letting it stretch to the PDF height would blow up
+   a small geo-tagged photograph into a blurred wall. */
+.viewer__page--img {
+  height: auto;
+  max-height: min(72vh, 46rem);
+  object-fit: contain;
+}
+
+.viewer__caption {
+  font-size: 0.76rem;
+  line-height: 1.55;
+  color: var(--ink-faint);
+}

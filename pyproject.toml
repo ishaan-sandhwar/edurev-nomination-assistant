@@ -1,0 +1,23 @@
+[project]
+name = "edurev-nomination"
+version = "0.1.0"
+description = "Agentic AI assistant for preparing EDU Revolution academic benefit nominations"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+# UP042 wants StrEnum in place of (str, Enum). The two are not interchangeable
+# here: StrEnum formats as its value in an f-string while (str, Enum) formats as
+# "Category.NPTEL_MOOC", and these enums are rendered into report text, API
+# payloads and flag messages throughout. Switching would change output strings
+# silently rather than raise, so the convention is kept deliberately.
+ignore = ["UP042"]

@@ -1,0 +1,300 @@
+"""The admin panel's routes: the internal team's benefit catalogue.
+
+One tab listing every category, and add / update / delete against it. Delete
+retires rather than drops - see `src/admin/models.py` for why a catalogue that
+nominations were submitted against cannot lose rows.
+
+**Authorisation is here, not on the screen.** Every route below depends on
+`require(Role.ADMIN)`, so a student who guesses the URL gets a 403 from the route
+rather than a blank page from React. design rules §5 asks for exactly that split,
+and it is the reason the panel is safe to demonstrate with several roles signed in
+at once.
+
+**What this panel is not.** It maintains this system's own description of the
+scheme. It writes nothing to UMS and reads nothing from it (design rules §2, rule
+4), it grants no benefit to any student, and a row here is a description of what
+is on offer - never a decision about a person. Whether a student qualifies stays
+with Stage B's rule engine and the committee.
+
+**Provenance is enforced at the edge.** A row created here defaults to
+`admin_entered`. Marking something `published` is allowed - the team may be
+transcribing a criteria sheet this repository has not seen - but the response
+carries `needs_source` when nothing names the document, so a claim that the Manual
+says something is visibly unsupported rather than silently taken.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
+
+from src.admin.models import (
+    MAX_CRITERIA,
+    MAX_DESCRIPTION,
+    MAX_REASON,
+    MAX_TITLE,
+    BenefitProvenance,
+    BenefitValidationError,
+    validate_benefit,
+)
+from src.admin.seeds import UNSEEDED_REASONS
+from src.admin.store import EDITABLE_FIELDS, BenefitNotFound, get_catalogue
+from src.api.security import require
+from src.eligibility.constants import CATEGORY_LABELS
+from src.schemas import Category
+from src.workflow.models import Role
+from src.workflow.store import Session
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+AdminSession = Annotated[Session, Depends(require(Role.ADMIN))]
+
+
+class BenefitIn(BaseModel):
+    """A new benefit, as the panel submits it."""
+
+    category: str
+    title: str = Field(min_length=1, max_length=MAX_TITLE)
+    description: str = Field(default="", max_length=MAX_DESCRIPTION)
+    criteria_summary: str = Field(default="", max_length=MAX_CRITERIA)
+    provenance: str = BenefitProvenance.ADMIN_ENTERED.value
+    source_reference: str = Field(default="", max_length=MAX_TITLE)
+
+
+class BenefitPatch(BaseModel):
+    """An edit. Every field optional - only what changed is sent.
+
+    `reason` is carried into the audit row. It is optional because a typo fix
+    needs no justification, and prompted for in the UI because a criteria change
+    does.
+    """
+
+    category: str | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=MAX_TITLE)
+    description: str | None = Field(default=None, max_length=MAX_DESCRIPTION)
+    criteria_summary: str | None = Field(default=None, max_length=MAX_CRITERIA)
+    source_reference: str | None = Field(default=None, max_length=MAX_TITLE)
+    reason: str = Field(default="", max_length=MAX_REASON)
+
+
+class RetireIn(BaseModel):
+    """Why a benefit is being taken out of the catalogue."""
+
+    reason: str = Field(default="", max_length=MAX_REASON)
+
+
+def _not_found(benefit_id: str) -> HTTPException:
+    """404 naming the identifier, so a stale tab says which row went."""
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"No benefit {benefit_id}. It may have been removed by another session.",
+    )
+
+
+@router.get("/api/admin/categories")
+def list_categories(_: AdminSession) -> dict[str, Any]:
+    """Every category, with how many benefits it holds. This is the 'all' tab.
+
+    Categories with nothing seeded are returned with their reason rather than
+    omitted. A category missing from the list because it happens to be empty is a
+    category nobody remembers to fill in, and three of these are empty precisely
+    because their criteria have never been published - which is a finding, not an
+    oversight (docs/data_gaps.md §2).
+    """
+    catalogue = get_catalogue()
+    active = catalogue.counts_by_category(include_retired=False)
+    everything = catalogue.counts_by_category(include_retired=True)
+
+    return {
+        "categories": [
+            {
+                "category": item.value,
+                "label": CATEGORY_LABELS[item],
+                "active_count": active[item.value],
+                "total_count": everything[item.value],
+                "retired_count": everything[item.value] - active[item.value],
+                "note": UNSEEDED_REASONS.get(item, ""),
+            }
+            for item in Category
+        ],
+        "total_active": sum(active.values()),
+        "total_retired": sum(everything.values()) - sum(active.values()),
+    }
+
+
+@router.get("/api/admin/benefits")
+def list_benefits(
+    _: AdminSession,
+    category: str | None = Query(default=None),
+    include_retired: bool = Query(default=False),
+) -> dict[str, Any]:
+    """Benefits, optionally for one category, active only unless asked otherwise."""
+    parsed: Category | None = None
+    if category:
+        try:
+            parsed = Category(category)
+        except ValueError as error:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"No such category: {category}",
+            ) from error
+
+    benefits = get_catalogue().list(category=parsed, include_retired=include_retired)
+    return {
+        "benefits": [item.to_json() for item in benefits],
+        "count": len(benefits),
+        "category": parsed.value if parsed else None,
+        "note": UNSEEDED_REASONS.get(parsed, "") if parsed else "",
+    }
+
+
+@router.post("/api/admin/benefits", status_code=status.HTTP_201_CREATED)
+def create_benefit(body: BenefitIn, session: AdminSession) -> dict[str, Any]:
+    """Add a benefit to the catalogue."""
+    try:
+        category, provenance = validate_benefit(
+            category=body.category,
+            title=body.title,
+            description=body.description,
+            criteria_summary=body.criteria_summary,
+            provenance=body.provenance,
+            source_reference=body.source_reference,
+        )
+    except BenefitValidationError as error:
+        # 422 with every problem at once, so a form is corrected in one pass.
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=error.problems
+        ) from error
+
+    benefit = get_catalogue().create(
+        category=category,
+        title=body.title,
+        actor_role=session.role,
+        actor_id=session.subject_id,
+        description=body.description,
+        criteria_summary=body.criteria_summary,
+        provenance=provenance,
+        source_reference=body.source_reference,
+    )
+    return benefit.to_json()
+
+
+@router.put("/api/admin/benefits/{benefit_id}")
+def update_benefit(benefit_id: str, body: BenefitPatch, session: AdminSession) -> dict[str, Any]:
+    """Change a benefit. Only the fields sent are touched."""
+    changes = {
+        name: value
+        for name, value in body.model_dump(exclude={"reason"}).items()
+        if value is not None and name in EDITABLE_FIELDS
+    }
+    if not changes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Nothing to change. Editable fields are: {', '.join(EDITABLE_FIELDS)}.",
+        )
+
+    if "category" in changes:
+        try:
+            Category(changes["category"])
+        except ValueError as error:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"No such category: {changes['category']}",
+            ) from error
+
+    try:
+        benefit = get_catalogue().update(
+            benefit_id,
+            actor_role=session.role,
+            actor_id=session.subject_id,
+            reason=body.reason,
+            **changes,
+        )
+    except BenefitNotFound as error:
+        raise _not_found(benefit_id) from error
+    return benefit.to_json()
+
+
+@router.delete("/api/admin/benefits/{benefit_id}")
+def retire_benefit(benefit_id: str, body: RetireIn, session: AdminSession) -> dict[str, Any]:
+    """Remove a benefit from the active catalogue.
+
+    The row is retired rather than dropped, so a nomination submitted against it
+    still resolves and the record of what was offered survives. The response says
+    so explicitly - a client that assumed a hard delete should be able to see that
+    it did not get one.
+    """
+    try:
+        benefit = get_catalogue().retire(
+            benefit_id,
+            actor_role=session.role,
+            actor_id=session.subject_id,
+            reason=body.reason,
+        )
+    except BenefitNotFound as error:
+        raise _not_found(benefit_id) from error
+
+    return {
+        "benefit": benefit.to_json(),
+        "retired": True,
+        "note": (
+            "Removed from the active catalogue. The row is kept so that nominations "
+            "submitted against it still resolve, and can be restored."
+        ),
+    }
+
+
+@router.post("/api/admin/benefits/{benefit_id}/restore")
+def restore_benefit(benefit_id: str, body: RetireIn, session: AdminSession) -> dict[str, Any]:
+    """Put a retired benefit back into the active catalogue."""
+    try:
+        benefit = get_catalogue().restore(
+            benefit_id,
+            actor_role=session.role,
+            actor_id=session.subject_id,
+            reason=body.reason,
+        )
+    except BenefitNotFound as error:
+        raise _not_found(benefit_id) from error
+    return benefit.to_json()
+
+
+@router.get("/api/admin/benefits/{benefit_id}/history")
+def benefit_history(benefit_id: str, _: AdminSession) -> dict[str, Any]:
+    """Every recorded change to one benefit, oldest first."""
+    catalogue = get_catalogue()
+    try:
+        benefit = catalogue.get(benefit_id)
+    except BenefitNotFound as error:
+        raise _not_found(benefit_id) from error
+
+    return {
+        "benefit": benefit.to_json(),
+        "history": [entry.to_json() for entry in catalogue.history(benefit_id)],
+    }
+
+
+@router.post("/api/admin/seed")
+def seed_catalogue(session: AdminSession) -> dict[str, Any]:
+    """Fill empty categories from the published criteria this project encodes.
+
+    Idempotent by category, so it is safe to press twice and safe to press after
+    the team has edited something: a category that already holds a row is left
+    exactly as it is.
+    """
+    written = get_catalogue().seed_published(actor_id=session.subject_id)
+    return {
+        "seeded": written,
+        "note": (
+            "Seeded from docs/criteria.md as this project transcribes it. Categories "
+            "that already held a benefit were left untouched."
+            if written
+            else "Nothing to seed - every category with published criteria already "
+            "holds at least one benefit."
+        ),
+    }

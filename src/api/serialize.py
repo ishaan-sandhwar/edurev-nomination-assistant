@@ -1,0 +1,163 @@
+"""Turning the domain dataclasses into JSON the browser can read.
+
+The domain modules are plain frozen dataclasses with no framework coupling, which
+is what makes this file short. Nothing here reshapes a result or adds a field the
+engine did not produce - it converts types and nothing else, so what the browser
+renders is what the rule engine decided.
+
+One field is added on purpose: every category carries its human label. The label
+lives in the eligibility constants, the browser should not hold a second copy of
+it, and a mismatch between the two would be a silent bug.
+"""
+
+from __future__ import annotations
+
+from dataclasses import fields, is_dataclass
+from datetime import date, datetime
+from enum import Enum
+from typing import Any
+
+from src.committee.review import ReviewChecklist
+from src.documents.checklist import ChecklistResult, DocumentRequirement
+from src.eligibility.constants import CATEGORY_LABELS
+from src.schemas import EligibilityResult
+from src.suggest.schema import SuggestionSet
+from src.verification.schema import DocumentVerification
+
+
+def to_json(value: Any) -> Any:
+    """Convert dataclasses, enums, dates and containers into JSON-safe values."""
+    if is_dataclass(value) and not isinstance(value, type):
+        return {field.name: to_json(getattr(value, field.name)) for field in fields(value)}
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {str(key): to_json(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [to_json(item) for item in value]
+    return value
+
+
+def eligibility_to_json(result: EligibilityResult) -> dict[str, Any]:
+    """One category's evaluation, with its label and derived flags carried along."""
+    payload = to_json(result)
+    payload["label"] = CATEGORY_LABELS[result.category]
+    payload["is_eligible"] = result.is_eligible
+    for requirement, raw in zip(result.requirements, payload["requirements"], strict=True):
+        raw["gates_eligibility"] = requirement.gates_eligibility
+    return payload
+
+
+def document_to_json(document: DocumentRequirement) -> dict[str, Any]:
+    """One checklist entry, with its derived judgements carried along.
+
+    ``is_upload`` decides whether the portal offers a file input or a field to
+    state a value in, and ``is_supplyable_now`` keeps a future condition out of
+    the "what is missing" count. Both are properties, so neither crosses on its
+    own (see ``to_json``, which walks dataclass fields).
+    """
+    payload = to_json(document)
+    payload["is_authoritative"] = document.is_authoritative
+    payload["is_upload"] = document.is_upload
+    payload["is_supplyable_now"] = document.is_supplyable_now
+    return payload
+
+
+def packet_to_json(packet: ChecklistResult) -> dict[str, Any]:
+    """The document packet, with the counts the UI meters read."""
+    return {
+        "category": packet.category.value,
+        "label": CATEGORY_LABELS[packet.category],
+        "required": [document_to_json(item) for item in packet.required],
+        "supplied": [document_to_json(item) for item in packet.supplied],
+        "missing": [document_to_json(item) for item in packet.missing],
+        "not_applicable": [document_to_json(item) for item in packet.not_applicable],
+        # Conditions that cannot be met yet travel separately from what is
+        # missing, so the interface can report them without showing a gap.
+        "pending": [document_to_json(item) for item in packet.pending],
+        "stated_on_record": [document_to_json(item) for item in packet.stated_on_record],
+        "needs_no_upload": packet.needs_no_upload,
+        "flags": to_json(packet.flags),
+        "completeness_count": packet.completeness_count,
+        "completeness_ratio": packet.completeness_ratio,
+    }
+
+
+def review_to_json(review: ReviewChecklist) -> dict[str, Any]:
+    """The committee worklist. Carries no decision field, and never will."""
+    return {
+        "category": review.category.value,
+        "label": CATEGORY_LABELS[review.category],
+        "items": [
+            {**to_json(item), "rank": item.rank} for item in review.items
+        ],
+        "needs_a_person": review.needs_a_person,
+        "is_clear": review.is_clear,
+        "documents_supplied": review.documents_supplied,
+        "documents_applicable": review.documents_applicable,
+        "categories_evaluated": review.categories_evaluated,
+        "by_reason": review.by_reason,
+    }
+
+
+def verification_to_json(result: DocumentVerification) -> dict[str, Any]:
+    """One document's provenance, flattened for the reviewer's card.
+
+    ``badge`` and ``lines`` are computed on the domain object rather than in the
+    browser, so the wording a reviewer reads is the wording the hard-rule test in
+    ``tests/test_verification.py`` checks. A second copy of these strings in
+    TypeScript would be a second copy no test guards.
+    """
+    return {
+        "document_id": result.document_id,
+        "tier": result.tier.value,
+        "badge": result.badge,
+        "issuer": result.issuer_name,
+        "identifier": result.identifier,
+        "outcome": result.outcome.value,
+        "link": (
+            {
+                "url": result.link.url,
+                "instruction": result.link.instruction,
+                "is_search_form": result.link.is_search_form,
+            }
+            if result.link
+            else None
+        ),
+        "printed_link": result.printed_link,
+        "printed_link_origin": result.printed_link_origin.value,
+        "identifier_confirmed": result.identifier_confirmed,
+        "needs_attention": result.needs_reviewer_attention,
+        "lines": list(result.lines()),
+    }
+
+
+def suggestions_to_json(result: SuggestionSet) -> dict[str, Any]:
+    """The ranked categories one document could support, with their reasons.
+
+    ``label`` comes from the eligibility constants for the same reason every other
+    category label does: the browser must not hold a second copy of a name that
+    could drift from the engine's.
+    """
+    return {
+        "document_id": result.document_id,
+        "method": result.method,
+        "is_confident": result.is_confident,
+        "notes": list(result.notes),
+        "suggestions": [
+            {
+                "category": item.category.value,
+                "label": CATEGORY_LABELS[item.category],
+                "score": item.score,
+                "why": item.why,
+                "is_structural": item.is_structurally_supported,
+                "reasons": [
+                    {"evidence": reason.evidence.value, "detail": reason.detail}
+                    for reason in sorted(item.reasons, key=lambda r: r.weight, reverse=True)
+                ],
+            }
+            for item in result.suggestions
+        ],
+    }

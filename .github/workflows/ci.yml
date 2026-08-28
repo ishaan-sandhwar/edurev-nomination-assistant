@@ -1,0 +1,117 @@
+# Continuous integration.
+#
+# Three jobs, in the order a failure is cheapest to read: lint, then the test
+# suite, then a real training run.
+#
+# The training job is the one worth explaining. A test suite proves the code does
+# what it says; it does not prove the experiment still runs, and an ML repository
+# whose training script broke three commits ago looks identical to one whose
+# training script works. `--quick --no-embedding` fits a real model on generated
+# data, writes a real run record and a real checkpoint, and fails if any of that
+# stopped working. It takes seconds and needs no GPU.
+#
+# torch comes from the CPU index here on purpose. CI has no GPU, the CUDA wheels
+# are gigabytes, and every part of this repository that needs a GPU degrades to
+# CPU by design (config.preferred_device).
+
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  lint:
+    name: ruff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install ruff
+      - run: ruff check .
+      - run: ruff format --check .
+        continue-on-error: true # formatting is advisory; lint failures are not
+
+  test:
+    name: pytest (${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies (CPU torch)
+        run: |
+          pip install -r requirements.txt \
+            --extra-index-url https://download.pytorch.org/whl/cpu
+      - name: Run the suite
+        run: pytest -q
+
+  train:
+    name: training smoke test
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies (CPU torch)
+        run: |
+          pip install -r requirements.txt \
+            --extra-index-url https://download.pytorch.org/whl/cpu
+      - name: Train the document-type classifier
+        run: python scripts/train_doctype.py --quick --no-embedding
+      - name: Score the Stage C baselines
+        run: python scripts/train_retriever.py --no-finetune
+      - name: Score the deterministic planner
+        run: python scripts/benchmark_planners.py --deterministic-only
+      - name: Check the run was recorded
+        run: |
+          test -f outputs/runs/index.csv
+          test -f outputs/checkpoints/doctype_classifier.joblib
+          test -f outputs/checkpoints/doctype_classifier.joblib.card.json
+      - name: Keep the run record
+        uses: actions/upload-artifact@v4
+        with:
+          name: training-run
+          path: |
+            outputs/runs/
+            outputs/reports/
+          retention-days: 14
+
+  frontend:
+    name: frontend build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run lint
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend

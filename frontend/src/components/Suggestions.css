@@ -1,0 +1,129 @@
+/* The category ranking inside one document's readout.
+ *
+ * Sits above the provenance block: which category this could support is a
+ * decision the student makes now, where to check the document is a question the
+ * committee answers later. Colour comes from the shared tokens; this file adds no
+ * palette of its own.
+ */
+
+.sugg {
+  margin-top: calc(var(--step) * 3);
+  padding-top: calc(var(--step) * 3);
+  border-top: 1px dashed var(--rule-soft);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2);
+}
+
+.sugg--empty {
+  border-top-style: dotted;
+}
+
+.sugg__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: calc(var(--step) * 2);
+  margin: 0;
+}
+
+.sugg__title {
+  font-family: var(--body);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.sugg__method {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--ink-faint);
+}
+
+.sugg__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--step);
+}
+
+.sugg__item {
+  padding: calc(var(--step) * 2);
+  border: 1px solid var(--rule-soft);
+  border-radius: calc(var(--step) * 0.75);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 0.75);
+}
+
+/* The leading suggestion is emphasised only when it rests on a fact about the
+   document rather than a resemblance. A confident-looking lead drawn from wording
+   alone would overstate what the system actually knows. */
+.sugg__item--lead {
+  border-color: var(--met);
+  background: var(--met-wash);
+}
+
+.sugg__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--step) * 2);
+}
+
+.sugg__label {
+  font-family: var(--body);
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.sugg__pick {
+  font-family: var(--body);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: calc(var(--step) * 1) calc(var(--step) * 2.5);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 0.75);
+  background: var(--surface-2);
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sugg__pick:hover:not(:disabled) {
+  border-color: var(--met);
+  color: var(--met);
+}
+
+.sugg__pick:focus-visible {
+  outline: 2px solid var(--met);
+  outline-offset: 2px;
+}
+
+.sugg__pick--on,
+.sugg__pick:disabled {
+  cursor: default;
+  color: var(--met);
+  border-color: var(--met);
+  background: transparent;
+}
+
+.sugg__why {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.sugg__note {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.55;
+  color: var(--ink-faint);
+}

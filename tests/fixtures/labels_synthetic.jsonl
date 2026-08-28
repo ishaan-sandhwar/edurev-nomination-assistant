@@ -1,0 +1,17 @@
+# Hand-written fixture labels for courses_synthetic.json x achievements_synthetic.json.
+# NOT ground truth. Provenance is hand_labelled so the evaluation machinery has
+# something to run on; the corpus and descriptors are synthetic, which is what stops
+# any number measured here from being reportable.
+{"achievement_id": "ach-syn-1", "course_code": "SYN-101", "relevance": 2, "provenance": "hand_labelled", "labeller": "fixture", "note": "Same syllabus: supervised learning, evaluation, clustering."}
+{"achievement_id": "ach-syn-1", "course_code": "SYN-102", "relevance": 1, "provenance": "hand_labelled", "labeller": "fixture", "note": "Adjacent but deeper; no neural network content in the MOOC."}
+{"achievement_id": "ach-syn-1", "course_code": "SYN-302", "relevance": 1, "provenance": "hand_labelled", "labeller": "fixture", "note": "Shares regression and evaluation, not inference."}
+{"achievement_id": "ach-syn-1", "course_code": "SYN-401", "relevance": 0, "provenance": "hand_labelled", "labeller": "fixture", "note": "Explicit negative; no overlap at all."}
+{"achievement_id": "ach-syn-2", "course_code": "SYN-102", "relevance": 2, "provenance": "hand_labelled", "labeller": "fixture", "note": "Unit-for-unit match."}
+{"achievement_id": "ach-syn-2", "course_code": "SYN-101", "relevance": 1, "provenance": "hand_labelled", "labeller": "fixture", "note": "Prerequisite overlap only."}
+{"achievement_id": "ach-syn-3", "course_code": "SYN-203", "relevance": 2, "provenance": "hand_labelled", "labeller": "fixture", "note": "Service models, virtualisation, IAM all present."}
+{"achievement_id": "ach-syn-3", "course_code": "SYN-202", "relevance": 0, "provenance": "hand_labelled", "labeller": "fixture", "note": "Hard negative: both talk about networks, different subject."}
+{"achievement_id": "ach-syn-4", "course_code": "SYN-201", "relevance": 2, "provenance": "hand_labelled", "labeller": "fixture", "note": "Schema design, SQL, normalisation, indexing."}
+{"achievement_id": "ach-syn-4", "course_code": "SYN-203", "relevance": 1, "provenance": "hand_labelled", "labeller": "fixture", "note": "Deployment overlap only."}
+{"achievement_id": "ach-syn-5", "course_code": "SYN-401", "relevance": 2, "provenance": "hand_labelled", "labeller": "fixture", "note": "Community service maps to the CDP course by rule, not by judgement."}
+{"achievement_id": "ach-syn-6", "course_code": "SYN-202", "relevance": 2, "provenance": "hand_labelled", "labeller": "fixture", "note": "Transport layer and subnetting covered directly."}
+{"achievement_id": "ach-syn-6", "course_code": "SYN-203", "relevance": 0, "provenance": "hand_labelled", "labeller": "fixture", "note": "Hard negative: cloud, not networking fundamentals."}

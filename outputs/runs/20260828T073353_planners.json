@@ -1,0 +1,66 @@
+{
+  "name": "planners",
+  "seed": 42,
+  "data_provenance": "synthetic_fixture",
+  "config": {
+    "scenarios": [
+      "mooc",
+      "internship",
+      "revenue-with-a-gap"
+    ],
+    "models_requested": [
+      "Qwen/Qwen2.5-1.5B-Instruct",
+      "Qwen/Qwen2.5-3B-Instruct",
+      "HuggingFaceTB/SmolLM2-1.7B-Instruct"
+    ],
+    "models_loaded": [
+      "Qwen/Qwen2.5-1.5B-Instruct",
+      "Qwen/Qwen2.5-3B-Instruct",
+      "HuggingFaceTB/SmolLM2-1.7B-Instruct"
+    ],
+    "corpus": "tests\\fixtures\\courses_synthetic.json",
+    "retriever": "tfidf"
+  },
+  "metrics": {
+    "deterministic_completion": 1.0,
+    "deterministic_correctness": 1.0,
+    "deterministic_tool_call_precision": 1.0,
+    "deterministic_mean_steps": 7.333333333333333,
+    "local_Qwen2.5-1.5B-Instruct_completion": 0.0,
+    "local_Qwen2.5-1.5B-Instruct_correctness": 0.0,
+    "local_Qwen2.5-1.5B-Instruct_tool_call_precision": 0.6,
+    "local_Qwen2.5-1.5B-Instruct_mean_steps": 5.0,
+    "local_Qwen2.5-3B-Instruct_completion": 1.0,
+    "local_Qwen2.5-3B-Instruct_correctness": 0.3333333333333333,
+    "local_Qwen2.5-3B-Instruct_tool_call_precision": 1.0,
+    "local_Qwen2.5-3B-Instruct_mean_steps": 5.0,
+    "local_SmolLM2-1.7B-Instruct_completion": 0.0,
+    "local_SmolLM2-1.7B-Instruct_correctness": 0.0,
+    "local_SmolLM2-1.7B-Instruct_tool_call_precision": 0.5,
+    "local_SmolLM2-1.7B-Instruct_mean_steps": 10.0
+  },
+  "baselines": {
+    "deterministic": {
+      "completion": 1.0,
+      "correctness": 1.0,
+      "mean_steps": 7.333333333333333
+    }
+  },
+  "artefacts": {},
+  "notes": "Stage E planner comparison: deterministic baseline against local models.\nplanner                       scenario            done  steps  refused  skipped                                                                    \n----------------------------  ------------------  ----  -----  -------  ---------------------------------------------------------------------------\ndeterministic                 mooc                yes   8      0        -                                                                          \ndeterministic                 internship          yes   8      0        -                                                                          \ndeterministic                 revenue-with-a-gap  yes   6      0        -                                                                          \nlocal[Qwen2.5-1.5B-Instruct]  mooc                no    5      2        assemble_draft, list_missing_documents, stop_and_confirm                   \nlocal[Qwen2.5-1.5B-Instruct]  internship          no    5      2        assemble_draft, list_missing_documents, stop_and_confirm                   \nlocal[Qwen2.5-1.5B-Instruct]  revenue-with-a-gap  no    5      2        assemble_draft, list_missing_documents, stop_and_confirm                   \nlocal[Qwen2.5-3B-Instruct]    mooc                yes   5      0        read_evidence                                                              \nlocal[Qwen2.5-3B-Instruct]    internship          yes   5      0        read_evidence                                                              \nlocal[Qwen2.5-3B-Instruct]    revenue-with-a-gap  yes   5      0        -                                                                          \nlocal[SmolLM2-1.7B-Instruct]  mooc                no    9      2        stop_and_confirm                                                           \nlocal[SmolLM2-1.7B-Instruct]  internship          no    9      2        stop_and_confirm                                                           \nlocal[SmolLM2-1.7B-Instruct]  revenue-with-a-gap  no    12     11       assemble_draft, check_eligibility, list_missing_documents, stop_and_confirm\nNo model planner beat the deterministic baseline, so the deterministic planner is what ships (design rules \u00a713).",
+  "run_id": "20260828T073353_planners",
+  "started_at": "2026-08-28T07:33:53+00:00",
+  "duration_seconds": 267.17118649999975,
+  "git_sha": "unknown",
+  "git_dirty": true,
+  "device": "cuda",
+  "libraries": {
+    "python": "3.13.7",
+    "numpy": "2.5.2",
+    "torch": "2.13.0+cu130",
+    "sentence_transformers": "6.0.0",
+    "transformers": "5.15.1"
+  },
+  "reportable": false,
+  "caveat": "Measured on synthetic_fixture data, so these figures describe the generator, not the scheme. Not reportable until real data lands (docs/data_gaps.md)."
+}

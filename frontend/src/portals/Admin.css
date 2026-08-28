@@ -1,0 +1,535 @@
+/* The benefit catalogue screen.
+ *
+ * Built on the same tokens as the rest of the portals, so the admin panel reads
+ * as part of the same system rather than a bolted-on console. The one thing it
+ * does differently is density: this is a data-entry screen used by a team that
+ * knows the scheme, not an explanatory screen for a student, so rows are tighter
+ * and there is less prose per item.
+ *
+ * Mobile first, like every other portal here: one column by default, the tab
+ * strip scrolls horizontally rather than wrapping into four ragged lines, and
+ * every control clears 44px.
+ */
+
+.admin {
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: calc(var(--step) * 4) calc(var(--step) * 4) calc(var(--step) * 16);
+}
+
+.admin__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 3);
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: calc(var(--step) * 2);
+}
+
+.admin__title {
+  font-family: var(--display);
+  font-size: 1.75rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0;
+}
+
+.admin__sub {
+  margin: calc(var(--step) * 1) 0 0;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.admin__who {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  color: var(--ink);
+}
+
+.admin__headActions {
+  display: flex;
+  gap: calc(var(--step) * 2);
+  flex-wrap: wrap;
+}
+
+/* The standing note about what this panel is not. Quiet, but never removed: it is
+   the scope statement, and a maintenance screen that can edit "benefits" is
+   exactly where someone might assume it reaches UMS. */
+.admin__scope {
+  margin: 0 0 calc(var(--step) * 4);
+  padding: calc(var(--step) * 3);
+  border-left: 3px solid var(--rule);
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  border-radius: 0 var(--step) var(--step) 0;
+}
+
+.admin__flash,
+.admin__error,
+.admin__gap,
+.admin__empty {
+  margin: 0 0 calc(var(--step) * 4);
+  padding: calc(var(--step) * 3);
+  border-radius: calc(var(--step) * 1.5);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.admin__flash {
+  background: var(--met-wash);
+  color: var(--met);
+}
+
+.admin__error {
+  background: var(--gap-wash);
+  color: var(--gap);
+}
+
+/* Why a category is empty. The accent is reserved for what is unknown, and a
+   category with no published criteria is precisely that. */
+.admin__gap {
+  background: var(--unknown-wash);
+  color: var(--unknown);
+}
+
+.admin__empty {
+  background: var(--surface-2);
+  color: var(--ink-soft);
+}
+
+/* ------------------------------------------------------------------- the tabs */
+
+.admin__tabs {
+  display: flex;
+  gap: var(--step);
+  overflow-x: auto;
+  padding-bottom: calc(var(--step) * 2);
+  margin-bottom: calc(var(--step) * 2);
+  border-bottom: 1px solid var(--rule);
+  scrollbar-width: thin;
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--step) * 1.5);
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 calc(var(--step) * 3);
+  border: 1px solid transparent;
+  border-radius: calc(var(--step) * 1.5);
+  background: transparent;
+  color: var(--ink-soft);
+  font-family: var(--body);
+  font-size: 0.85rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--sweep) var(--ease), color var(--sweep) var(--ease);
+}
+
+.tab:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.tab--on {
+  background: var(--brand-wash);
+  border-color: var(--brand);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+/* An empty category still gets a tab, and looks empty rather than absent. */
+.tab--empty .tab__count {
+  opacity: 0.45;
+}
+
+.tab__count {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  padding: 1px calc(var(--step) * 1.5);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-faint);
+}
+
+.tab--on .tab__count {
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+
+.admin__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--step) * 3);
+  margin-bottom: calc(var(--step) * 4);
+  flex-wrap: wrap;
+}
+
+.admin__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--step) * 2);
+  min-height: 44px;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.admin__toggleCount {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  padding: 1px calc(var(--step) * 1.5);
+  border-radius: 999px;
+  background: var(--pending-wash);
+  color: var(--pending);
+}
+
+.admin__count {
+  color: var(--ink-faint);
+  font-size: 0.8rem;
+  font-family: var(--mono);
+}
+
+/* --------------------------------------------------------------- benefit rows */
+
+.admin__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: calc(var(--step) * 3);
+}
+
+.benefit {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 2);
+  padding: calc(var(--step) * 4);
+  box-shadow: var(--shadow);
+}
+
+/* A retired row stays legible — it is still a record — but reads as inactive. */
+.benefit--retired {
+  opacity: 0.62;
+  border-style: dashed;
+}
+
+.benefit__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.benefit__title {
+  font-family: var(--display);
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0;
+  flex: 1 1 16rem;
+}
+
+.benefit__tags {
+  display: flex;
+  gap: var(--step);
+  flex-wrap: wrap;
+}
+
+.pill {
+  font-size: 0.7rem;
+  font-family: var(--body);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  padding: 2px calc(var(--step) * 2);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.pill--published {
+  background: var(--met-wash);
+  color: var(--met);
+}
+
+.pill--entered {
+  background: var(--pending-wash);
+  color: var(--pending);
+}
+
+/* Published, but naming no document. Not an error — surfaced, not blocked. */
+.pill--warn {
+  background: var(--unknown-wash);
+  color: var(--unknown);
+}
+
+.pill--retired {
+  background: var(--gap-wash);
+  color: var(--gap);
+}
+
+.benefit__desc {
+  margin: calc(var(--step) * 2) 0 0;
+  color: var(--ink);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.benefit__criteria {
+  margin: calc(var(--step) * 2) 0 0;
+  padding-left: calc(var(--step) * 3);
+  border-left: 2px solid var(--rule-soft);
+  color: var(--ink-soft);
+  font-size: 0.87rem;
+  line-height: 1.55;
+}
+
+.benefit__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+  align-items: center;
+  justify-content: space-between;
+  margin-top: calc(var(--step) * 3);
+  padding-top: calc(var(--step) * 3);
+  border-top: 1px solid var(--rule-soft);
+}
+
+.benefit__meta {
+  color: var(--ink-faint);
+  font-size: 0.75rem;
+  font-family: var(--mono);
+}
+
+.benefit__actions {
+  display: flex;
+  gap: var(--step);
+  flex-wrap: wrap;
+}
+
+/* ---------------------------------------------------------------- the history */
+
+.trail {
+  list-style: none;
+  margin: calc(var(--step) * 3) 0 0;
+  padding: calc(var(--step) * 3);
+  background: var(--surface-2);
+  border-radius: calc(var(--step) * 1.5);
+  display: grid;
+  gap: calc(var(--step) * 2);
+}
+
+.trail__row {
+  display: grid;
+  gap: 2px;
+  font-size: 0.8rem;
+  padding-bottom: calc(var(--step) * 2);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.trail__row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.trail__what {
+  font-weight: 600;
+  color: var(--ink);
+  text-transform: capitalize;
+}
+
+.trail__diff {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.trail__why {
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.trail__who {
+  color: var(--ink-faint);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+}
+
+/* ------------------------------------------------------------------- the form */
+
+.form {
+  background: var(--surface);
+  border: 1px solid var(--brand);
+  border-radius: calc(var(--step) * 2);
+  padding: calc(var(--step) * 4);
+  margin-bottom: calc(var(--step) * 4);
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: calc(var(--step) * 3);
+}
+
+.form__title {
+  font-family: var(--display);
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 0;
+  color: var(--ink);
+}
+
+.form__grid {
+  display: grid;
+  gap: calc(var(--step) * 3);
+}
+
+@media (min-width: 40rem) {
+  .form__grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.field {
+  display: grid;
+  gap: var(--step);
+}
+
+.field__label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.field__hint {
+  font-size: 0.75rem;
+  color: var(--ink-faint);
+  line-height: 1.45;
+}
+
+/* 16px, so iOS Safari does not zoom the page when a field takes focus. */
+.field__input {
+  font-family: var(--body);
+  font-size: 16px;
+  min-height: 44px;
+  padding: calc(var(--step) * 2) calc(var(--step) * 3);
+  border: 1px solid var(--rule);
+  border-radius: var(--step);
+  background: var(--paper);
+  color: var(--ink);
+  width: 100%;
+}
+
+.field__input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+textarea.field__input {
+  min-height: unset;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.form__actions {
+  display: flex;
+  gap: calc(var(--step) * 2);
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+/* ----------------------------------------------------------------- the buttons */
+
+.btn {
+  min-height: 44px;
+  padding: 0 calc(var(--step) * 4);
+  border-radius: var(--step);
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: background var(--sweep) var(--ease), border-color var(--sweep) var(--ease);
+}
+
+.btn:hover {
+  background: var(--surface-2);
+}
+
+.btn--small {
+  min-height: 36px;
+  padding: 0 calc(var(--step) * 3);
+  font-size: 0.8rem;
+}
+
+.btn--primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.btn--primary:hover {
+  background: var(--brand-bright);
+  border-color: var(--brand-bright);
+}
+
+.btn--ghost {
+  background: transparent;
+}
+
+.btn--danger {
+  color: var(--gap);
+  border-color: var(--gap);
+}
+
+.btn--danger:hover {
+  background: var(--gap-wash);
+}
+
+/* ------------------------------------------------------------- confirm delete */
+
+.sheet {
+  position: fixed;
+  inset: 0;
+  background: rgb(26 23 19 / 55%);
+  display: grid;
+  place-items: center;
+  padding: calc(var(--step) * 4);
+  z-index: 40;
+}
+
+.sheet__card {
+  background: var(--surface);
+  border-radius: calc(var(--step) * 2);
+  padding: calc(var(--step) * 5);
+  max-width: 30rem;
+  width: 100%;
+  display: grid;
+  gap: calc(var(--step) * 3);
+  box-shadow: var(--shadow);
+}
+
+.sheet__title {
+  font-family: var(--display);
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin: 0;
+  color: var(--ink);
+}
+
+.sheet__body {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+@media (min-width: 48rem) {
+  .admin {
+    padding: calc(var(--step) * 8) calc(var(--step) * 6) calc(var(--step) * 16);
+  }
+}

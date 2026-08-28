@@ -1,0 +1,436 @@
+/* Talking to the FastAPI layer.
+ *
+ * Requests are debounced and superseded rather than queued: while someone is
+ * typing a CGPA, only the last value matters, and an in-flight request for an
+ * older value is aborted. That is what keeps the ledger from flickering through
+ * stale results — the "lag" in a form-driven interface is almost always a
+ * response arriving after the one that replaced it.
+ *
+ * The session token is held in sessionStorage, not localStorage. On a shared
+ * machine — which a demo laptop and a lab desktop both are — a token that
+ * outlives the tab is a session the next person inherits. It survives a reload,
+ * which is all it needs to do. Every accessor is wrapped, because a browser set
+ * to block site data throws on read rather than returning null.
+ */
+
+import type {
+  AdminCategoryList,
+  Benefit,
+  BenefitHistory,
+  BenefitInput,
+  BenefitList,
+  CategoriesResponse,
+  DocumentRequirement,
+  EvidenceList,
+  ExtractionResult,
+  CheckRecord,
+  Identity,
+  NominationDetail,
+  NominationList,
+  NominationSummary,
+  PrepareRequest,
+  PrepareResponse,
+  Role,
+  SessionResponse,
+  WorkflowAction,
+} from "./types";
+
+/* Where the API is.
+ *
+ * Derived from the page's own hostname rather than hardcoded to loopback. A phone
+ * opening http://192.168.1.20:5173 would send every request to 127.0.0.1:8000 -
+ * which, on the phone, is the phone. Same host, fixed port, so the laptop and the
+ * handset both reach the machine actually running uvicorn.
+ *
+ * VITE_API_BASE still overrides, for the case where the two are not co-located. */
+const API_PORT = "8000";
+const BASE =
+  import.meta.env.VITE_API_BASE ?? `${window.location.protocol}//${window.location.hostname}:${API_PORT}`;
+const TOKEN_HEADER = "X-Session-Token";
+const TOKEN_KEY = "edurev.session";
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+/* ------------------------------------------------------------------ session */
+
+export function readToken(): string | null {
+  try {
+    return window.sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeToken(token: string | null): void {
+  try {
+    if (token === null) window.sessionStorage.removeItem(TOKEN_KEY);
+    else window.sessionStorage.setItem(TOKEN_KEY, token);
+  } catch {
+    /* A browser blocking site data still works; the session just ends on reload. */
+  }
+}
+
+function authHeaders(): Record<string, string> {
+  const token = readToken();
+  return token ? { [TOKEN_HEADER]: token } : {};
+}
+
+/* ------------------------------------------------------------------ request */
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${BASE}${path}`, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders(),
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
+    throw new ApiError(
+      "The assistant is not reachable. Start it with: uvicorn src.api.main:app --reload",
+      0,
+    );
+  }
+
+  if (!response.ok) throw await toError(response, path);
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+/* FastAPI reports a refusal as {"detail": "..."}. Surfacing that sentence beats
+   "Request failed": it is the one written to be read by whoever hit it. */
+async function toError(response: Response, path: string): Promise<ApiError> {
+  const body = await response.text();
+  let message = body || `Request to ${path} failed`;
+  try {
+    const parsed = JSON.parse(body) as { detail?: unknown };
+    if (typeof parsed.detail === "string") {
+      message = parsed.detail;
+    } else if (Array.isArray(parsed.detail)) {
+      /* A 422 from FastAPI: detail is a list of {loc, msg}. Rendering the raw
+         array shows the student a JSON dump, which is barely a message at all. */
+      message = parsed.detail
+        .map((item) => {
+          const entry = item as { loc?: unknown[]; msg?: string };
+          const field = (entry.loc ?? []).filter((part) => part !== "body").join(" → ");
+          return field ? `${field}: ${entry.msg ?? "is not valid"}` : (entry.msg ?? "");
+        })
+        .filter(Boolean)
+        .join("; ");
+    }
+  } catch {
+    /* Not JSON. The raw body is the better message. */
+  }
+  return new ApiError(message, response.status);
+}
+
+/* ---------------------------------------------------------------- read-only */
+
+export function fetchCategories(signal?: AbortSignal): Promise<CategoriesResponse> {
+  return request<CategoriesResponse>("/api/categories", { signal });
+}
+
+export function fetchChecklist(
+  category: string,
+  signal?: AbortSignal,
+): Promise<{ category: string; label: string; documents: DocumentRequirement[] }> {
+  return request(`/api/checklist/${category}`, { signal });
+}
+
+export function prepare(body: PrepareRequest, signal?: AbortSignal): Promise<PrepareResponse> {
+  return request<PrepareResponse>("/api/prepare", {
+    method: "POST",
+    body: JSON.stringify(body),
+    signal,
+  });
+}
+
+/* ------------------------------------------------------------------ portals */
+
+export async function signIn(role: Role, subjectId: string): Promise<SessionResponse> {
+  const session = await request<SessionResponse>("/api/session", {
+    method: "POST",
+    body: JSON.stringify({ role, subject_id: subjectId }),
+  });
+  writeToken(session.token);
+  return session;
+}
+
+/* Mark one check point confirmed, or clear it.
+ *
+ * Returns the whole check map rather than the single row, so two reviewers with
+ * the same nomination open converge on the server's answer instead of each
+ * holding their own idea of what has been ticked. */
+export function setCheck(
+  nominationId: string,
+  code: string,
+  checked: boolean,
+): Promise<{ checks: Record<string, CheckRecord> }> {
+  return request(
+    `/api/nominations/${encodeURIComponent(nominationId)}/checks/${encodeURIComponent(code)}`,
+    { method: "PUT", body: JSON.stringify({ checked }) },
+  );
+}
+
+export function whoAmI(
+  signal?: AbortSignal,
+): Promise<{
+  role: Role;
+  role_label: string;
+  subject_id: string;
+  example_identity?: Identity;
+}> {
+  return request("/api/session", { signal });
+}
+
+export async function signOut(): Promise<void> {
+  try {
+    await request<void>("/api/session", { method: "DELETE" });
+  } finally {
+    /* Whatever the server said, this browser is done with the token. */
+    writeToken(null);
+  }
+}
+
+export function listNominations(signal?: AbortSignal): Promise<NominationList> {
+  return request<NominationList>("/api/nominations", { signal });
+}
+
+export function readNomination(id: string, signal?: AbortSignal): Promise<NominationDetail> {
+  return request<NominationDetail>(`/api/nominations/${id}`, { signal });
+}
+
+/* The fields a student fills. `is_supplied`, `display_name` and `missing` are
+   derived by the server and posting them back is refused by the closed schema -
+   correctly, so they are dropped here rather than the schema being opened. */
+export function writableIdentity(identity: Partial<Identity>): Record<string, string> {
+  const keys = [
+    "full_name",
+    "registration_number",
+    "programme",
+    "school",
+    "email",
+    "phone",
+    "photo",
+  ] as const;
+  return Object.fromEntries(keys.map((key) => [key, identity[key] ?? ""]));
+}
+
+export function createNomination(body: {
+  category: string;
+  title: string;
+  payload: unknown;
+  identity: Partial<Identity>;
+}): Promise<NominationSummary> {
+  return request<NominationSummary>("/api/nominations", {
+    method: "POST",
+    body: JSON.stringify({ ...body, identity: writableIdentity(body.identity) }),
+  });
+}
+
+/* `confirm` is sent explicitly rather than defaulted, and the server refuses the
+   request without it. design rules §2, rule 6: every terminal action is chosen by
+   a person, and the wire format should make that visible. */
+export function actOnNomination(
+  id: string,
+  action: WorkflowAction,
+  reason = "",
+): Promise<NominationSummary & { outcome: string }> {
+  return request(`/api/nominations/${id}/actions`, {
+    method: "POST",
+    body: JSON.stringify({ action, reason, confirm: true }),
+  });
+}
+
+/* The browser sets its own multipart boundary, so Content-Type is deleted rather
+   than overridden — setting it by hand produces a body the server cannot parse. */
+export async function extractDocument(
+  file: File,
+  signal?: AbortSignal,
+): Promise<ExtractionResult> {
+  const form = new FormData();
+  form.append("file", file);
+
+  let response: Response;
+  try {
+    response = await fetch(`${BASE}/api/extract`, {
+      method: "POST",
+      body: form,
+      headers: authHeaders(),
+      signal,
+    });
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
+    throw new ApiError("The assistant is not reachable.", 0);
+  }
+
+  if (!response.ok) throw await toError(response, "/api/extract");
+  return (await response.json()) as ExtractionResult;
+}
+
+/* Attach one already-read page to a saved nomination, so a reviewer can open it
+ * in place instead of downloading a merged PDF.
+ *
+ * Separate from `extractDocument` because the two happen at different times. A
+ * student attaches evidence while the nomination is still a draft in the browser
+ * and has no id yet; reading it is what fills the form in, and only when they
+ * save does an id exist to hold the bytes against. So the file is held in the
+ * page between the two and sent here afterwards. */
+export async function attachEvidence(
+  nominationId: string,
+  file: File,
+  signal?: AbortSignal,
+): Promise<{ document_id: string }> {
+  const form = new FormData();
+  form.append("file", file);
+
+  let response: Response;
+  try {
+    response = await fetch(
+      `${BASE}/api/nominations/${encodeURIComponent(nominationId)}/evidence`,
+      { method: "POST", body: form, headers: authHeaders(), signal },
+    );
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
+    throw new ApiError("The assistant is not reachable.", 0);
+  }
+
+  if (!response.ok) throw await toError(response, "/api/nominations/evidence");
+  return (await response.json()) as { document_id: string };
+}
+
+/* The photograph is sent, reduced and re-encoded server-side, and comes back as a
+   data URI. It is not stored by that call: it is held in the form until the
+   student saves the draft it belongs to. */
+export async function uploadPhoto(
+  file: File,
+  signal?: AbortSignal,
+): Promise<{ photo: string; bytes: number; note: string }> {
+  const form = new FormData();
+  form.append("file", file);
+
+  let response: Response;
+  try {
+    response = await fetch(`${BASE}/api/photo`, {
+      method: "POST",
+      body: form,
+      headers: authHeaders(),
+      signal,
+    });
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
+    throw new ApiError("The assistant is not reachable.", 0);
+  }
+
+  if (!response.ok) throw await toError(response, "/api/photo");
+  return (await response.json()) as { photo: string; bytes: number; note: string };
+}
+
+/* ----------------------------------------------------------------- evidence */
+
+/* What is held against a nomination, and how to open it.
+ *
+ * The page cannot be dropped straight into an <iframe src="..."> because the
+ * route needs the session header, and an iframe sends none. So it is fetched
+ * like any other request and handed to the browser as a blob URL, which also
+ * keeps the bytes out of any address bar or history entry. The caller owns the
+ * URL and must revoke it. */
+export function listEvidence(
+  nominationId: string,
+  signal?: AbortSignal,
+): Promise<EvidenceList> {
+  return request<EvidenceList>(`/api/nominations/${nominationId}/evidence`, { signal });
+}
+
+export async function openEvidence(
+  nominationId: string,
+  documentId: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const path = `/api/nominations/${nominationId}/evidence/${documentId}`;
+  const response = await fetch(`${BASE}${path}`, {
+    headers: authHeaders(),
+    signal,
+  });
+  if (!response.ok) throw await toError(response, path);
+  return URL.createObjectURL(await response.blob());
+}
+
+/* ---------------------------------------------------------------- admin panel */
+
+/* The internal team's benefit catalogue. Every one of these hits a route that
+   requires the admin role on the server, so a student who reaches this code by
+   any means gets a 403 rather than data — the screen is not the control. */
+
+export async function listAdminCategories(signal?: AbortSignal): Promise<AdminCategoryList> {
+  return request<AdminCategoryList>("/api/admin/categories", { signal });
+}
+
+export async function listBenefits(
+  category?: string | null,
+  includeRetired = false,
+  signal?: AbortSignal,
+): Promise<BenefitList> {
+  const query = new URLSearchParams();
+  if (category) query.set("category", category);
+  if (includeRetired) query.set("include_retired", "true");
+  const suffix = query.toString();
+  return request<BenefitList>(`/api/admin/benefits${suffix ? `?${suffix}` : ""}`, { signal });
+}
+
+export async function createBenefit(body: BenefitInput): Promise<Benefit> {
+  return request<Benefit>("/api/admin/benefits", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updateBenefit(
+  benefitId: string,
+  changes: Partial<BenefitInput> & { reason?: string },
+): Promise<Benefit> {
+  return request<Benefit>(`/api/admin/benefits/${benefitId}`, {
+    method: "PUT",
+    body: JSON.stringify(changes),
+  });
+}
+
+/* Removes the benefit from the active catalogue. The row is kept on the server so
+   that a nomination submitted against it still resolves, and so this is
+   recoverable — `restoreBenefit` is the undo. */
+export async function retireBenefit(benefitId: string, reason = ""): Promise<{ retired: boolean }> {
+  return request<{ retired: boolean }>(`/api/admin/benefits/${benefitId}`, {
+    method: "DELETE",
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export async function restoreBenefit(benefitId: string, reason = ""): Promise<Benefit> {
+  return request<Benefit>(`/api/admin/benefits/${benefitId}/restore`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export async function benefitHistory(
+  benefitId: string,
+  signal?: AbortSignal,
+): Promise<BenefitHistory> {
+  return request<BenefitHistory>(`/api/admin/benefits/${benefitId}/history`, { signal });
+}
+
+export async function seedCatalogue(): Promise<{ seeded: number; note: string }> {
+  return request<{ seeded: number; note: string }>("/api/admin/seed", { method: "POST" });
+}
