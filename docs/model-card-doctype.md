@@ -34,11 +34,11 @@ Provenance: `generated`. **Metrics below are not reportable** - they describe ge
 
 ## Provenance
 
-- Created: 2026-08-28T07:07:59+00:00
-- Code: `unknown` (working tree dirty)
+- Created: 2026-08-28T08:25:43+00:00
+- Code: `6711980` (working tree dirty)
 - Seed: 42
 - Digest: `03216cc237933e83`
-- Run: `20260828T070722_doctype`
+- Run: `20260828T082506_doctype`
 
 ## Libraries
 

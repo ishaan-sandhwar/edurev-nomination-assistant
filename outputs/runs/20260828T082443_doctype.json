@@ -1,0 +1,88 @@
+{
+  "name": "doctype",
+  "seed": 42,
+  "data_provenance": "generated",
+  "config": {
+    "samples_per_class": 60,
+    "test_size": 0.25,
+    "noise_rates": [
+      0.0,
+      0.02,
+      0.05,
+      0.1,
+      0.2
+    ],
+    "train_noise_rate": 0.03,
+    "word_ngram_range": [
+      1,
+      2
+    ],
+    "char_ngram_range": [
+      3,
+      5
+    ],
+    "min_document_frequency": 2,
+    "max_features": 60000,
+    "inverse_regularisation": 4.0,
+    "max_iterations": 2000,
+    "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+    "embedding_batch_size": 64,
+    "cross_validation_folds": 5,
+    "seed": 42
+  },
+  "metrics": {
+    "tfidf-logreg_accuracy": 0.6006944444444444,
+    "tfidf-logreg_macro_f1": 0.6080229447971384,
+    "tfidf-logreg_macro_precision": 0.7806267806267807,
+    "tfidf-logreg_macro_recall": 0.5961538461538461,
+    "tfidf-logreg_abstention_rate": 0.3993055555555556,
+    "hybrid_tfidf-logreg_keyword_accuracy": 0.6180555555555556,
+    "hybrid_tfidf-logreg_keyword_macro_f1": 0.6054583089607639,
+    "hybrid_tfidf-logreg_keyword_macro_precision": 0.7560975609756098,
+    "hybrid_tfidf-logreg_keyword_macro_recall": 0.6121794871794871,
+    "hybrid_tfidf-logreg_keyword_abstention_rate": 0.3576388888888889,
+    "hybrid_keyword_tfidf-logreg_accuracy": 0.6180555555555556,
+    "hybrid_keyword_tfidf-logreg_macro_f1": 0.6054583089607639,
+    "hybrid_keyword_tfidf-logreg_macro_precision": 0.7560975609756098,
+    "hybrid_keyword_tfidf-logreg_macro_recall": 0.6121794871794871,
+    "hybrid_keyword_tfidf-logreg_abstention_rate": 0.3576388888888889,
+    "winner_macro_f1": 0.6080229447971384,
+    "winner_margin_over_baseline": 0.37803458004336943,
+    "winner_macro_f1_noise_0.00": 0.6080229447971384,
+    "winner_macro_f1_noise_0.02": 0.5700359379711606,
+    "winner_macro_f1_noise_0.05": 0.50040030394056,
+    "winner_macro_f1_noise_0.10": 0.40684019782163017,
+    "winner_macro_f1_noise_0.20": 0.16999137846467088
+  },
+  "baselines": {
+    "keyword-baseline": {
+      "accuracy": 0.2673611111111111,
+      "macro_f1": 0.22998836475376894,
+      "macro_precision": 0.2731403212172443,
+      "macro_recall": 0.2692307692307692,
+      "abstention_rate": 0.7083333333333334,
+      "macro_f1_noise_0.00": 0.22998836475376894,
+      "macro_f1_noise_0.02": 0.19843102787531203,
+      "macro_f1_noise_0.05": 0.17907272401654423,
+      "macro_f1_noise_0.10": 0.12316023199415425,
+      "macro_f1_noise_0.20": 0.0710732434870366
+    }
+  },
+  "artefacts": {},
+  "notes": "Stage A1 document-type classifier: keyword baseline, two learned models, two hybrid orders. The winner on unseen templates is written to the checkpoint.\nWinner: tfidf-logreg.",
+  "run_id": "20260828T082443_doctype",
+  "started_at": "2026-08-28T08:24:43+00:00",
+  "duration_seconds": 7.391192299999602,
+  "git_sha": "6711980",
+  "git_dirty": false,
+  "device": "cuda",
+  "libraries": {
+    "python": "3.13.7",
+    "numpy": "2.5.2",
+    "torch": "2.13.0+cu130",
+    "sentence_transformers": "6.0.0",
+    "transformers": "5.15.1"
+  },
+  "reportable": false,
+  "caveat": "Measured on generated data, so these figures describe the generator, not the scheme. Not reportable until real data lands (docs/data_gaps.md)."
+}
