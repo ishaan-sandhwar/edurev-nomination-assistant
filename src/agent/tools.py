@@ -53,6 +53,16 @@ class ToolResult:
     ok: bool = True
 
 
+def _always(_: AgentState) -> bool:
+    """Most tools have something to do in every run."""
+    return True
+
+
+def _has_uploads(state: AgentState) -> bool:
+    """Reading evidence is only meaningful when there is evidence."""
+    return bool(state.uploads)
+
+
 @dataclass(frozen=True)
 class Tool:
     """One callable capability, with the description a planner sees."""
@@ -62,6 +72,15 @@ class Tool:
     requires: tuple[str, ...]  # state fields that must be present before calling
     run: Callable[[AgentState], ToolResult]
     terminal: bool = False  # ends the run, and hands over to a person
+    # Whether this tool has anything to do in this particular run. Distinct from
+    # `requires`, which asks whether it *can* run. `read_evidence` can always run -
+    # it needs nothing - but on a nomination with no uploads it is a no-op, and the
+    # loop must not treat skipping it as work left undone.
+    applies: Callable[[AgentState], bool] = _always
+    # True for a tool that summarises everything established so far. Such a tool
+    # goes stale the moment another one runs after it, so it becomes outstanding
+    # again rather than standing as a summary of a state that has moved on.
+    summarises_run: bool = False
 
     def is_ready(self, state: AgentState) -> tuple[bool, str]:
         """Whether the run has what this tool needs, and what is missing if not."""
@@ -69,6 +88,41 @@ class Tool:
         if missing:
             return False, f"needs {', '.join(missing)} first"
         return True, ""
+
+    def is_outstanding(self, state: AgentState) -> bool:
+        """Whether this tool still has real work to do in this run.
+
+        Used only to decide whether the run may finish. Three cases:
+
+        * a terminal tool is never outstanding - it is what the check gates;
+        * a tool that has not run, and is ready and applicable, is work undone;
+        * a **summarising** tool that ran and was then overtaken is stale. A draft
+          assembled before the evidence was verified says "no documents checked
+          against an issuing authority" - which is a false statement to the
+          student, not merely an incomplete one. It is rebuilt rather than shipped.
+        """
+        if self.terminal:
+            return False
+
+        ready, _ = self.is_ready(state)
+        if self.name not in set(state.succeeded):
+            return ready and self.applies(state)
+
+        if not self.summarises_run:
+            return False
+        return ready and self._overtaken(state)
+
+    def _overtaken(self, state: AgentState) -> bool:
+        """Whether another tool succeeded after this one last did."""
+        last_run = max(
+            (index for index, step in enumerate(state.steps) if step.tool == self.name and step.ok),
+            default=-1,
+        )
+        if last_run < 0:
+            return False
+        return any(
+            step.ok and step.tool != self.name for step in state.steps[last_run + 1 :]
+        )
 
 
 # --------------------------------------------------------------------------
@@ -293,6 +347,7 @@ TOOLS: tuple[Tool, ...] = (
         ),
         requires=(),
         run=_read_evidence,
+        applies=_has_uploads,
     ),
     Tool(
         name="verify_evidence",
@@ -339,6 +394,7 @@ TOOLS: tuple[Tool, ...] = (
         description="Compose the nomination draft from what the earlier steps established.",
         requires=("eligibility", "packet"),
         run=_assemble_draft,
+        summarises_run=True,
     ),
     Tool(
         name="stop_and_confirm",

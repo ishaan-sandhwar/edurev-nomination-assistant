@@ -176,6 +176,20 @@ class RetrievalConfig:
     base_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     k_values: tuple[int, ...] = (1, 3, 5, 10)
 
+    # Cross-encoder reranking (design rules §3, the second stage)
+    rerank_depth: int = 10        # candidates read jointly; below Recall@10 = 1.000
+    rerank_epochs: int = 8
+    rerank_batch_size: int = 16
+    # Higher than the bi-encoder's, deliberately. The bi-encoder fine-tunes weights
+    # that are already trained for this shape of task; the cross-encoder adds a
+    # randomly initialised classification head, which needs a larger step to move
+    # at all. At 2e-5 for 2 epochs the head stayed at ~0 logits and scored every
+    # pair 0.50 - a reranker that reorders nothing, and which would have been
+    # reported as "cross-encoders do not help here" if the scores had not been
+    # inspected. Positive-negative separation at these settings is +0.57 against
+    # +0.01 at the old ones.
+    rerank_learning_rate: float = 1e-4
+
     # Contrastive fine-tune
     epochs: int = 3
     batch_size: int = 16
@@ -189,6 +203,11 @@ class RetrievalConfig:
     def checkpoint_path(self) -> Path:
         """Where the fine-tuned bi-encoder is written."""
         return CHECKPOINTS_DIR / "retriever_finetuned"
+
+    @property
+    def reranker_path(self) -> Path:
+        """Where the fine-tuned cross-encoder is written."""
+        return CHECKPOINTS_DIR / "reranker_finetuned"
 
 
 @dataclass(frozen=True)

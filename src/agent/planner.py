@@ -76,7 +76,11 @@ other words.
 
 Work in dependency order: evidence and criteria before the packet, the packet before \
 the worklist, the draft before handing over. Never repeat a step that is already \
-established. When the draft exists, choose stop_and_confirm."""
+established.
+
+Every tool you are offered has work to do on this nomination. Call all of them \
+before finishing. stop_and_confirm is the last step, not the first one that becomes \
+possible - choosing it while any other tool is still offered will be refused."""
 
 
 @runtime_checkable

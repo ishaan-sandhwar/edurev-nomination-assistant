@@ -32,7 +32,7 @@ Provenance: `generated`. **Metrics below are not reportable** - they describe ge
 - Created: 
 - Code: ``
 - Seed: 42
-- Digest: `0671650460c8a7d3`
-- Run: `20260828T074043_retriever`
+- Digest: `3578009f8b054222`
+- Run: `20260828T085403_retriever`
 
 ## Libraries

@@ -49,6 +49,7 @@ from src.mapping.finetune import (  # noqa: E402
     positives_seen,
     split_by_achievement,
 )
+from src.mapping.rerank import CrossEncoderReranker, train_reranker  # noqa: E402
 from src.mapping.retrieval import EmbeddingRetriever, RandomRetriever, TfidfRetriever  # noqa: E402
 from src.mapping.stand_in import (  # noqa: E402
     build_corpus,
@@ -68,6 +69,10 @@ def parse_args() -> argparse.Namespace:
                         help="course catalogue JSON (default: the generated stand-in)")
     parser.add_argument("--no-finetune", action="store_true",
                         help="score the three baselines and stop")
+    parser.add_argument("--rerank", action="store_true",
+                        help="also train and score the cross-encoder second stage. Off by "
+                             "default: on this data it overfits and ranks worse than the "
+                             "bi-encoder it reranks (experiments.md, 28 Aug)")
     parser.add_argument("--epochs", type=int, default=None)
     parser.add_argument("--seed", type=int, default=None)
     return parser.parse_args()
@@ -186,6 +191,31 @@ def main() -> int:
             tuned = EmbeddingRetriever(corpus, model_name=str(finetuned_path))
             tuned.name = f"embedding-finetuned[{config.base_model.split('/')[-1]}]"
             retrievers.append(tuned)
+
+            # ----------------------------------------------------------
+            # Second stage: read query and course together, over the top
+            # candidates the bi-encoder already found.
+            # ----------------------------------------------------------
+            if args.rerank:
+                reranker_path = train_reranker(
+                    pairs,
+                    base_model=config.base_model,
+                    output_dir=config.reranker_path,
+                    epochs=config.rerank_epochs,
+                    batch_size=config.rerank_batch_size,
+                    learning_rate=config.rerank_learning_rate,
+                    max_sequence_length=config.max_sequence_length,
+                    seed=seed,
+                )
+                reranked = CrossEncoderReranker(
+                    first_stage=tuned,
+                    corpus=corpus,
+                    model_path=reranker_path,
+                    depth=config.rerank_depth,
+                )
+                retrievers.append(reranked)
+                print(f"reranking the top {config.rerank_depth} of the fine-tuned bi-encoder")
+                print()
 
         report = evaluate_retrievers(
             retrievers,

@@ -4,6 +4,135 @@ What was tried, what the numbers were, what it changed. Newest first.
 
 ---
 
+## 2026-08-28 (later, 5) - the reranker learned the training set and nothing else
+
+**Goal:** design rules §3 specifies Stage C as "bi-encoder retrieval, then
+cross-encoder reranking". Only the first half existed. A cross-encoder reads
+`[query] [SEP] [course]` as one sequence instead of comparing two vectors built
+without either having seen the other, so it should separate the near-misses the
+bi-encoder confuses.
+
+### The first result was a bug, and checking saved it from the report
+
+The first trained reranker scored held-out P@1 **0.133** against the bi-encoder's
+0.600 - roughly what random ordering inside a 10-candidate window gives. That is a
+publishable-looking negative result, and it was wrong.
+
+Scoring six pairs by hand showed why: every score sat at 0.50 with a spread of
+**0.005**. A `CrossEncoder` built on a bi-encoder checkpoint adds a randomly
+initialised classification head, and 2 epochs at lr 2e-5 - correct settings for
+fine-tuning a pretrained encoder - left that head at ~0 logits. It was not
+reranking anything; it was returning a constant and the window order was
+whatever `sorted` did with ties.
+
+At 8 epochs and lr **1e-4** the head moves: positive-negative separation on
+training pairs goes from +0.01 to **+0.57**. A fresh head needs a larger step than
+the weights beneath it, which is obvious in hindsight and was not the first guess.
+
+**Worth carrying into the report:** a metric alone could not tell those two states
+apart. "The reranker does not help" and "the reranker is a constant function" both
+look like a low P@1, and only inspecting the scores distinguishes them. Every
+negative result in this project now gets that check before it is written down.
+
+### The real result, and it is still negative
+
+With the head actually training, held-out P@1 reached 0.200 - better than 0.133,
+still far below the bi-encoder it reranks. The separation measured on both splits
+says exactly what happened:
+
+| queries | mean positive | mean negative | separation |
+|---|---|---|---|
+| trained on (90) | 0.869 | 0.211 | **+0.658** |
+| held out (30) | 0.304 | 0.341 | **-0.037** |
+
+It learned the training queries almost perfectly and transferred *nothing* - the
+held-out separation is very slightly inverted, so on unseen queries it is a shade
+worse than not reranking at all.
+
+| retriever | P@1 | MRR | R@10 |
+|---|---|---|---|
+| fine-tuned bi-encoder | **0.600** | **0.755** | 1.000 |
+| + cross-encoder rerank | 0.200 | 0.369 | 1.000 |
+
+The bi-encoder generalises where the cross-encoder does not because it starts from
+weights already trained for semantic similarity and learns through a contrastive
+objective over in-batch negatives; the cross-encoder starts from a random head and
+sees 720 pairs drawn from 90 distinct queries. Ninety queries is not a
+cross-encoder's training set.
+
+**Recall@10 is 1.000 in both rows, and that is the check that the pipeline is
+right.** Reranking reorders a fixed candidate set, so recall at or below the
+window depth is arithmetically unchanged. A reranker that appeared to improve deep
+recall would be a bug, and `tests/test_rerank.py` asserts the invariance directly
+rather than trusting the number.
+
+**Decision.** design rules §3: report the negative result and recommend the
+simpler method. `--rerank` is opt-in, off by default, and the bi-encoder alone
+ships. The mechanism and its tests stay for the day there are enough real
+achievement-course pairs to train on - the UMS mapping table would supply them.
+
+---
+
+## 2026-08-28 (later, 4) - the loop now refuses to finish work it has not done
+
+**Goal:** the 3B planner completed every scenario by skipping `read_evidence` and
+handing over a draft assembled without reading the student's documents. The loop
+enforced legality - no invented tools, no out-of-order calls - but never
+sufficiency.
+
+### The rule
+
+`stop_and_confirm` is refused while any tool is ready, applicable and unrun, and
+the refusal names what is left. "Applicable" is the load-bearing word: a tool
+carries an `applies` predicate, and `read_evidence` applies only when there are
+uploads. Without that distinction the rule would refuse to finish a correct
+Revenue Generation nomination that simply has no documents, which is most of them.
+
+### What it did to the model planner
+
+| planner | complete | correct | steps | before |
+|---|---|---|---|---|
+| deterministic | 100% | 100% | 7.3 | unchanged |
+| Qwen2.5-3B | 0% | 0% | 10.7 | was 100% / 33% / 5.0 |
+
+**Completion went from 100% to 0% and the behaviour improved.** The old 100% was a
+draft handed over without the evidence in it. The metric that was right both times
+is `correct`, which never exceeded 33%.
+
+The prompt had to be corrected too, and that is worth recording rather than
+quietly fixing: `PLANNER_SYSTEM` said "When the draft exists, choose
+stop_and_confirm", which the new loop refuses. The model was obeying a stale
+instruction. With the prompt describing the actual contract the 3B model reaches
+every other tool - the per-scenario table shows only `stop_and_confirm` missing -
+and then runs out of budget repeating steps.
+
+**The refusal works as feedback.** From a traced run: step 7 chose
+`stop_and_confirm` and was told `verify_evidence` was outstanding; step 8 it
+called `verify_evidence`. It recovered from exactly the mistake the rule exists to
+catch, then failed for the older reason - it repeated a tool, then returned an
+unparseable reply, and two consecutive failures ended the run.
+
+### A second bug the trace exposed
+
+The same trace showed the draft reporting **"no documents checked against an
+issuing authority"** on a packet that had just been verified. `_assemble_draft`
+reads `state.verifications`, and the model had assembled the draft before
+verifying. That is not an incomplete draft, it is a false statement in what the
+student is shown.
+
+Fixed with a general mechanism rather than a special case: a tool may declare
+`summarises_run`, and such a tool becomes outstanding again once anything succeeds
+after it. `assemble_draft` is the only one. That in turn required `ready_tools` to
+offer a stale summariser again and the repeat-refusal to exempt it - without both,
+the handover would block on a tool the loop would never offer, which is a deadlock
+and is now a test.
+
+The deterministic planner is unaffected in every case: it verifies before it
+assembles, so its draft is never stale, and it still completes every scenario at
+100% correctness.
+
+---
+
 ## 2026-08-28 (later, 3) - the admin panel, and the bug that adding a role exposed
 
 **Requested by the Division:** a panel where the internal team can add, update and

@@ -166,7 +166,13 @@ class TestLoopRefusals:
         assert "draft" in first.observation
 
     def test_a_planner_recovers_after_being_told_why(self, state: AgentState) -> None:
-        """A refusal is feedback, not the end of the run."""
+        """A refusal is feedback, not the end of the run.
+
+        The script reaches every applicable tool, because the loop will not hand
+        over while one is outstanding. That is the point of the rule and not an
+        inconvenience to the test: a script that skipped a step and still completed
+        would be asserting the behaviour this suite exists to prevent.
+        """
         result = run(
             state,
             planner=ScriptedPlanner(
@@ -174,6 +180,10 @@ class TestLoopRefusals:
                     "assemble_draft",  # refused: needs eligibility and packet
                     "check_eligibility",
                     "list_missing_documents",
+                    "read_evidence",
+                    "verify_evidence",
+                    "suggest_courses",
+                    "build_review_worklist",
                     "assemble_draft",
                     "stop_and_confirm",
                 ]
@@ -182,6 +192,106 @@ class TestLoopRefusals:
         assert result.completed is True
         assert result.refused_calls == 1
         assert "stop_and_confirm" in result.state.succeeded
+
+    def test_handing_over_with_work_outstanding_is_refused(self, state: AgentState) -> None:
+        """The failure a 3B planner actually produced, as a test.
+
+        On 28 August a local model reached a draft in five steps by never calling
+        read_evidence, and handed over a nomination assembled without reading the
+        student's documents. Completion rate scored it a success. The loop now
+        refuses the handover and names what is missing.
+        """
+        result = run(
+            state,
+            planner=ScriptedPlanner(
+                [
+                    "check_eligibility",
+                    "list_missing_documents",
+                    "suggest_courses",
+                    "assemble_draft",
+                    "stop_and_confirm",  # refused: read_evidence never ran
+                    "read_evidence",
+                ]
+            ),
+        )
+        refusal = next(step for step in result.steps if step.tool == "stop_and_confirm")
+        assert refusal.ok is False
+        assert "read_evidence" in refusal.observation
+        assert "stop_and_confirm" not in result.state.succeeded
+
+    def test_a_run_with_no_uploads_may_still_finish(self, state: AgentState) -> None:
+        """read_evidence is not outstanding when there is nothing to read.
+
+        The distinction between "can run" and "has work to do". Without it the
+        sufficiency rule would refuse to finish a perfectly correct nomination
+        that simply carries no documents - which is most Revenue Generation cases.
+        """
+        state.uploads = []
+        result = run(
+            state,
+            planner=ScriptedPlanner(
+                [
+                    "check_eligibility",
+                    "list_missing_documents",
+                    "suggest_courses",
+                    "build_review_worklist",
+                    "assemble_draft",
+                    "stop_and_confirm",
+                ]
+            ),
+        )
+        assert result.completed is True
+        assert "read_evidence" not in result.state.succeeded
+
+    def test_a_draft_overtaken_by_later_work_is_rebuilt(self, state: AgentState) -> None:
+        """A draft assembled before verification states something false.
+
+        `_assemble_draft` reads state.verifications, so a draft built first
+        reports "no documents checked against an issuing authority" on a packet
+        that was in fact checked. The tool is offered again, the handover waits
+        for it, and the student is not shown the earlier claim.
+        """
+        result = run(
+            state,
+            planner=ScriptedPlanner(
+                [
+                    "check_eligibility",
+                    "list_missing_documents",
+                    "suggest_courses",
+                    "assemble_draft",       # built before the evidence was read
+                    "read_evidence",
+                    "verify_evidence",
+                    "build_review_worklist",
+                    "assemble_draft",       # rebuilt, now that verification exists
+                    "stop_and_confirm",
+                ]
+            ),
+        )
+        assert result.completed is True
+        drafts = [step for step in result.steps if step.tool == "assemble_draft" and step.ok]
+        assert len(drafts) == 2
+        assert "no documents checked" not in result.state.draft["provenance"]
+
+    def test_a_stale_draft_blocks_the_handover(self, state: AgentState) -> None:
+        """Without the rebuild the run must not be allowed to finish."""
+        result = run(
+            state,
+            planner=ScriptedPlanner(
+                [
+                    "check_eligibility",
+                    "list_missing_documents",
+                    "suggest_courses",
+                    "assemble_draft",
+                    "read_evidence",
+                    "verify_evidence",
+                    "build_review_worklist",
+                    "stop_and_confirm",  # refused: the draft predates all of that
+                ]
+            ),
+        )
+        refusal = next(step for step in result.steps if step.tool == "stop_and_confirm")
+        assert refusal.ok is False
+        assert "assemble_draft" in refusal.observation
 
     def test_a_tool_called_before_its_inputs_is_refused(self, state: AgentState) -> None:
         """assemble_draft needs eligibility and packet; neither exists yet."""

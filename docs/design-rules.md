@@ -135,6 +135,18 @@ confirmation**. State is explicit, not a transcript.
 Evaluation is **task-level**: completion rate, tool-call correctness, step count on held-out
 scenarios. Not output fluency.
 
+**A run may not finish while applicable work is outstanding.** The loop refuses
+`stop_and_confirm` while any tool is ready, applicable and unrun, and names what is left.
+Without this a planner can reach a draft by skipping a step — a 3B model did exactly that
+on 28 August, handing over a nomination assembled without reading the student's uploaded
+documents, and scoring 100% completion for it. Legality was enforced; sufficiency was not.
+"Applicable" is distinct from "runnable": `read_evidence` can always run, but with no
+uploads it is a no-op and must not block a correct handover.
+
+**Completion rate alone is not the measure.** It scored that run a success. The `correct`
+metric — every required tool reached, nothing forbidden touched — is what caught it, which
+is why both are reported and why neither is dropped for being redundant.
+
 ---
 
 ## 4. Method selection

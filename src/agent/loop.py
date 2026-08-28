@@ -12,6 +12,13 @@ Three refusals are enforced here rather than requested in a prompt:
 * A tool that has already run is refused, which is what stops a small model
   looping on the step it is most confident about.
 * A reply with no tool name in it is refused, and the available tools are listed.
+* **Finishing with applicable work outstanding is refused**, naming what is left.
+  A 3B planner reached ``stop_and_confirm`` in five steps on 28 August by never
+  calling ``read_evidence`` - it handed over a draft assembled without reading the
+  student's documents, and the completion rate scored that run a success. Only the
+  task-level ``correct`` metric caught it. Nothing in the loop had required a run
+  to be *sufficient*, only legal, and that is now enforced here rather than asked
+  for in a prompt.
 
 Every refusal costs a step and is reported back, which is the point: a weaker planner
 degrades into more steps rather than into a wrong action, and it gets told enough to
@@ -41,21 +48,37 @@ MAX_CONSECUTIVE_FAILURES = 2
 
 
 def ready_tools(state: AgentState) -> list[Tool]:
-    """Tools whose inputs exist and which have not already run.
+    """Tools whose inputs exist and which still have something to contribute.
 
     Excluding what has already succeeded is what keeps a planner from repeating a
     step: the tool is simply not offered again.
+
+    The one exception is a summarising tool that has been overtaken - a draft
+    assembled before the evidence was verified. It is offered again because it is
+    also outstanding, and a tool that blocks the handover while never being
+    offered would deadlock the run.
     """
     done = set(state.succeeded)
     ready = []
     for tool in TOOLS:
-        if tool.name in done:
+        if tool.name in done and not tool.is_outstanding(state):
             continue
         satisfied, _ = tool.is_ready(state)
         if satisfied:
             ready.append(tool)
     return ready
 
+
+
+def outstanding_work(state: AgentState) -> list[Tool]:
+    """Tools that still have real work to do before a run may finish.
+
+    Ready, applicable, and not yet run. Applicability is what keeps this honest on
+    a nomination with no uploads: ``read_evidence`` can always run, but with
+    nothing to read it is not work left undone, and blocking the handover on it
+    would refuse a correct run.
+    """
+    return [tool for tool in TOOLS if tool.is_outstanding(state)]
 
 
 def _stuck_reason(failures: int, state: AgentState) -> str:
@@ -154,12 +177,40 @@ def run(
                 break
             continue
 
-        if tool.name in set(state.succeeded):
+        # A stale summariser is the one thing worth running twice, so the repeat
+        # refusal does not apply to it.
+        if tool.name in set(state.succeeded) and not tool.is_outstanding(state):
             state.steps.append(
                 Step(
                     number=step_number,
                     tool=tool.name,
                     observation=f"{tool.name} has already run. Choose a different step.",
+                    ok=False,
+                    chosen_by=planner.name,
+                )
+            )
+            consecutive_failures += 1
+            if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+                state.stopped_reason = _stuck_reason(consecutive_failures, state)
+                break
+            continue
+
+        # A run may not finish while something applicable has not been done. The
+        # refusal names what is left, so a planner that reached here by skipping a
+        # step is told exactly which one and can recover on the next turn.
+        if tool.terminal and (pending := outstanding_work(state)):
+            names = ", ".join(item.name for item in pending)
+            plural = len(pending) > 1
+            state.steps.append(
+                Step(
+                    number=step_number,
+                    tool=tool.name,
+                    observation=(
+                        f"Cannot hand over yet: {names} still "
+                        f"{'have' if plural else 'has'} work to do on this nomination. "
+                        f"A draft assembled without {'them' if plural else 'it'} is "
+                        f"incomplete."
+                    ),
                     ok=False,
                     chosen_by=planner.name,
                 )

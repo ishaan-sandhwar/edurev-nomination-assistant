@@ -1,0 +1,54 @@
+{
+  "name": "planners",
+  "seed": 42,
+  "data_provenance": "synthetic_fixture",
+  "config": {
+    "scenarios": [
+      "mooc",
+      "internship",
+      "revenue-with-a-gap"
+    ],
+    "models_requested": [
+      "Qwen/Qwen2.5-3B-Instruct"
+    ],
+    "models_loaded": [
+      "Qwen/Qwen2.5-3B-Instruct"
+    ],
+    "corpus": "tests\\fixtures\\courses_synthetic.json",
+    "retriever": "tfidf"
+  },
+  "metrics": {
+    "deterministic_completion": 1.0,
+    "deterministic_correctness": 1.0,
+    "deterministic_tool_call_precision": 1.0,
+    "deterministic_mean_steps": 7.333333333333333,
+    "local_Qwen2.5-3B-Instruct_completion": 0.0,
+    "local_Qwen2.5-3B-Instruct_correctness": 0.0,
+    "local_Qwen2.5-3B-Instruct_tool_call_precision": 0.625,
+    "local_Qwen2.5-3B-Instruct_mean_steps": 10.666666666666666
+  },
+  "baselines": {
+    "deterministic": {
+      "completion": 1.0,
+      "correctness": 1.0,
+      "mean_steps": 7.333333333333333
+    }
+  },
+  "artefacts": {},
+  "notes": "Stage E planner comparison: deterministic baseline against local models.\nplanner                     scenario            done  steps  refused  skipped         \n--------------------------  ------------------  ----  -----  -------  ----------------\ndeterministic               mooc                yes   8      0        -               \ndeterministic               internship          yes   8      0        -               \ndeterministic               revenue-with-a-gap  yes   6      0        -               \nlocal[Qwen2.5-3B-Instruct]  mooc                no    10     3        stop_and_confirm\nlocal[Qwen2.5-3B-Instruct]  internship          no    10     3        stop_and_confirm\nlocal[Qwen2.5-3B-Instruct]  revenue-with-a-gap  no    12     6        stop_and_confirm\nNo model planner beat the deterministic baseline, so the deterministic planner is what ships (design rules \u00a713).",
+  "run_id": "20260828T084246_planners",
+  "started_at": "2026-08-28T08:42:46+00:00",
+  "duration_seconds": 25.95439560000159,
+  "git_sha": "5ad88e2",
+  "git_dirty": true,
+  "device": "cuda",
+  "libraries": {
+    "python": "3.13.7",
+    "numpy": "2.5.2",
+    "torch": "2.13.0+cu130",
+    "sentence_transformers": "6.0.0",
+    "transformers": "5.15.1"
+  },
+  "reportable": false,
+  "caveat": "Measured on synthetic_fixture data, so these figures describe the generator, not the scheme. Not reportable until real data lands (docs/data_gaps.md)."
+}

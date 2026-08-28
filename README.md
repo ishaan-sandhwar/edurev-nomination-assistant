@@ -35,6 +35,7 @@ engine can emit.
 | B | Eligibility determination | rule engine, no ML | **built** |
 | — | Document checklists | published lists + provenance labelling | **built** |
 | C | Course mapping | bi-encoder retrieval, fine-tuned with hard negatives | **built, fine-tuned**; awaiting the catalogue for real numbers |
+| — | Cross-encoder rerank | second stage over the top candidates | built, **off by default** — overfits at this data scale |
 | D | Approval prediction | supervised classification + calibration | contingent on data |
 | E | Agentic orchestration | tool-using agent with explicit state | **built** |
 
@@ -174,7 +175,7 @@ python demo_extraction.py data/raw       # ...or on real documents you supply
 python demo_mapping.py          # Stage C: the three mandatory baselines
 python demo_agent.py            # Stage E: one run, every step traced
 python demo_agent.py --benchmark         # planners compared on the same scenarios
-pytest                          # 752 tests
+pytest                          # 766 tests
 ```
 
 ### Training
@@ -312,8 +313,9 @@ src/
     retrieval.py          random, TF-IDF and zero-shot encoder baselines
     stand_in.py           the generated corpus, and the paraphrase barrier
     finetune.py           hard-negative mining and the contrastive fine-tune
+    rerank.py             the cross-encoder second stage, over the top candidates
     evaluate.py           P@1, Recall@k, MRR, nDCG@k + the reportability gate
-tests/                    752 tests; fixtures/ holds the synthetic corpus and labels
+tests/                    766 tests; fixtures/ holds the synthetic corpus and labels
 docs/design-rules.md      the constraints this system is built to; code cites these
 docs/data_gaps.md         what the guide does not publish, and what has been requested
 demo_eligibility.py       Stage B worked scenarios
@@ -453,6 +455,27 @@ What the number says: the pipeline can learn to bridge a vocabulary gap over a k
 topic structure. What it does not say: that the mapping is academically right. That is
 the Head of School's judgement and its ground truth is the UMS mapping table. Running
 this against a real catalogue with these invented labels is refused outright.
+
+### The second stage exists, and does not ship
+
+`--rerank` trains a cross-encoder over the bi-encoder's top ten. It is off by default
+because it was measured and it loses:
+
+| queries | mean positive | mean negative | separation |
+|---|---|---|---|
+| trained on (90) | 0.869 | 0.211 | **+0.658** |
+| held out (30) | 0.304 | 0.341 | **-0.037** |
+
+It learns the training queries almost perfectly and transfers nothing — held-out P@1
+drops from 0.600 to 0.200. Ninety distinct queries is not a training set for a
+cross-encoder. design rules §3 says a stage that does not beat the simpler method is a
+negative result to report and the simpler method is what to recommend, so the
+bi-encoder alone ships and the code stays for the day the UMS mapping table supplies
+real pairs.
+
+Recall@10 is 1.000 with and without it, which is the check that the pipeline is wired
+correctly: reranking reorders a fixed candidate set, so recall at the window depth
+cannot move. `tests/test_rerank.py` asserts that rather than trusting it.
 
 ## Stage A: the cheapest route that works
 

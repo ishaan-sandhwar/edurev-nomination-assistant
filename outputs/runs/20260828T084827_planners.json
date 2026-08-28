@@ -1,0 +1,50 @@
+{
+  "name": "planners",
+  "seed": 42,
+  "data_provenance": "synthetic_fixture",
+  "config": {
+    "scenarios": [
+      "mooc",
+      "internship",
+      "revenue-with-a-gap"
+    ],
+    "models_requested": [
+      "Qwen/Qwen2.5-1.5B-Instruct",
+      "Qwen/Qwen2.5-3B-Instruct",
+      "HuggingFaceTB/SmolLM2-1.7B-Instruct"
+    ],
+    "models_loaded": [],
+    "corpus": "tests\\fixtures\\courses_synthetic.json",
+    "retriever": "tfidf"
+  },
+  "metrics": {
+    "deterministic_completion": 1.0,
+    "deterministic_correctness": 1.0,
+    "deterministic_tool_call_precision": 1.0,
+    "deterministic_mean_steps": 7.333333333333333
+  },
+  "baselines": {
+    "deterministic": {
+      "completion": 1.0,
+      "correctness": 1.0,
+      "mean_steps": 7.333333333333333
+    }
+  },
+  "artefacts": {},
+  "notes": "Stage E planner comparison: deterministic baseline against local models.\nplanner        scenario            done  steps  refused  skipped\n-------------  ------------------  ----  -----  -------  -------\ndeterministic  mooc                yes   8      0        -      \ndeterministic  internship          yes   8      0        -      \ndeterministic  revenue-with-a-gap  yes   6      0        -      ",
+  "run_id": "20260828T084827_planners",
+  "started_at": "2026-08-28T08:48:27+00:00",
+  "duration_seconds": 13.09996669999964,
+  "git_sha": "5ad88e2",
+  "git_dirty": true,
+  "device": "cuda",
+  "libraries": {
+    "python": "3.13.7",
+    "numpy": "2.5.2",
+    "torch": "2.13.0+cu130",
+    "sentence_transformers": "6.0.0",
+    "transformers": "5.15.1"
+  },
+  "reportable": false,
+  "caveat": "Measured on synthetic_fixture data, so these figures describe the generator, not the scheme. Not reportable until real data lands (docs/data_gaps.md)."
+}
