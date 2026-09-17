@@ -401,6 +401,26 @@ def build_verification_points(
     return points
 
 
+def name_point(compared: int, is_consistent: bool) -> list[CheckPoint]:
+    """The one point for the packet's holder names, when there are any to compare.
+
+    A single point rather than one per document: the reviewer is settling whether
+    the packet is about one person, which is a question about the packet. It is
+    offered whenever two or more names were read, agreeing or not - confirming
+    that they agree is work the Committee does today and a tick it should be able
+    to record, and only offering it on a disagreement would turn the point's
+    presence into the accusation the point itself is careful not to make.
+    """
+    if compared < 2:
+        return []
+    label = (
+        "Confirm the names printed across this packet are the same person"
+        if is_consistent
+        else "The names printed across this packet are not all the same - confirm whose this is"
+    )
+    return [CheckPoint(code="names:packet", label=label, against="the documents")]
+
+
 def issuer_points(documents: list[dict]) -> list[CheckPoint]:
     """One point per supplied credential that an issuer can be asked about.
 

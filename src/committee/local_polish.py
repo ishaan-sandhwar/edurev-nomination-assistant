@@ -1,0 +1,471 @@
+"""The note rewriter running on this machine, with no provider behind it.
+
+Stage A's cascade tries every free local route before it spends a token (design
+rules §6). The note rewriter had no such route: it went to a company on the first
+call or it did not run. That is the one place in the system where a student's own
+words - often the most personal text in a nomination - left the machine on a path
+with no local alternative, and where a free-tier daily quota could stop the
+feature outright.
+
+This closes that gap. A small instruct model, 4-bit, on the same card Stage C and
+Stage E already share.
+
+**It is not held to a lower standard than a hosted model.** The rewrite goes
+through exactly the same guard in ``polish`` - every web address and every guarded
+number must survive - and a local rewrite that drops one is discarded the same
+way. The only thing that changes is which machine answered.
+
+Model-agnostic for the same reason ``src.agent.planner`` is: the prompt is
+rendered through the tokenizer's own chat template, and the answer is read by the
+same tolerant JSON parser the hosted providers are read with. Nothing here is
+tuned to one model family.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import time
+
+# The same parser the hosted providers are read with, deliberately. A local model
+# fencing its JSON and a hosted one doing it should not be two behaviours.
+from ..extraction.providers import ProviderReply, _loads
+
+logger = logging.getLogger(__name__)
+
+# The same 3B instruct model Stage E defaults to, for the same reason: in 4-bit it
+# sits at roughly 2.2 GB and leaves room for the Stage C encoder on a 4 GB card.
+# Override with POLISH_MODEL where there is more memory.
+DEFAULT_LOCAL_MODEL = "Qwen/Qwen2.5-3B-Instruct"
+
+# A note is capped at MAX_NOTE_CHARS (2000). The English of one is about the same
+# length, the claims list adds a few hundred characters, and JSON punctuation the
+# rest. Truncation here does not produce a short rewrite - it produces an
+# unparseable object, which reads as "the model refused" when it is only "the
+# model ran out of room". Same lesson as MAX_OUTPUT_TOKENS in providers.py.
+MAX_POLISH_TOKENS = 1200
+
+# What one note can actually need, as a multiple of the note's own length: the
+# English runs about as long as the original, and the claims list about half as
+# long again. Doubling covers both with room to spare, and the constant covers the
+# JSON scaffolding, which does not grow with the note.
+#
+# This is a ceiling, not a target. It matters because greedy decoding on a 4 GB
+# card costs real seconds per token, so a budget of 1200 on a fifty-word note is
+# not a safety margin - it is a model free to spend a minute of a student's time
+# writing past the object it already closed.
+_BUDGET_MULTIPLE = 2
+_BUDGET_OVERHEAD = 256
+
+# How many tokens to propose from an n-gram already seen in the sequence.
+#
+# This is prompt-lookup decoding: before each step the generator takes the last
+# few tokens, looks for the same run earlier in the sequence, and proposes what
+# followed it last time. The model then checks the whole proposal in one forward
+# pass, keeping the tokens that match what it would have produced anyway.
+#
+# Two things make it the right lever here rather than a gamble:
+#
+# **It is lossless.** Under greedy decoding a proposed token survives only where
+# it equals the argmax, so the output is what plain greedy would have produced -
+# identical, not merely comparable. `scripts/benchmark_polish.py` asserts that
+# rather than trusting it, and measured identical text in every arm.
+#
+# **A miss is nearly free on this card.** The 1.5B experiment established from
+# the other side that decode here is bound by per-layer dequantisation, not by
+# arithmetic: a smaller model ran *slower*. So a forward pass over ten proposed
+# tokens costs close to what one costs, which is what makes a 30% hit rate worth
+# having.
+#
+# Measured at 12.2 -> 15.7 tok/s on a 895-character note, 25.0s -> 19.4s. Modest
+# rather than dramatic, and the reason is honest: the note is translated, not
+# copied, so only the numbers, addresses and the "claims" array - which restates
+# the English by rule 9 - are actually present earlier to be found. Widths 5, 10
+# and 15 measured within 0.2s of each other on a long note; 10 is the middle of
+# a flat region, not a tuned value.
+_LOOKUP_TOKENS = 10
+
+# How often the stopping check decodes what has been produced so far. Every token
+# would cost more than it saves; every sixteen is a fraction of one token's
+# generation time and overshoots the closing brace by well under a second.
+_STOP_CHECK_EVERY = 16
+
+# One generation on the card at a time. The note rewriter and the claim drafter
+# share the loaded weights, and two requests generating at once on a 4 GB card is
+# how a second one runs out of memory rather than simply waiting its turn.
+_GENERATE = threading.Lock()
+
+# Appended to the shared system prompt. The hosted providers get the schema
+# enforced server-side; a local model gets it as an instruction, because there is
+# no server here to enforce one. The fields are written out as a sentence rather
+# than dumped as JSON Schema: small models follow prose more reliably than a spec.
+SCHEMA_INSTRUCTION = """
+
+Reply with one JSON object and nothing else. No explanation before or after it, no
+markdown fence. The object has exactly these three keys:
+
+  "english"    - a string: the note in clear English.
+  "uncertain"  - an array of strings, possibly empty.
+  "claims"     - an array of strings, one claim each.
+
+Every key must be present."""
+
+
+def configured_model() -> str:
+    """The model name to load, read from the environment at call time.
+
+    Read here rather than into a module constant for the reason ``planner.py``
+    documents: ``src/env.py`` loads the .env file at the entry point, which runs
+    after this module is imported. A constant would fix the value before .env was
+    ever read, so POLISH_MODEL would be documented, set, and silently ignored.
+    """
+    return os.environ.get("POLISH_MODEL", "").strip() or DEFAULT_LOCAL_MODEL
+
+
+def warm_at_startup() -> bool:
+    """Whether to load the weights when the server starts rather than on first use.
+
+    Off by default, and the default is the right one for a server: pulling 2 GB
+    into VRAM for a request that may never come is a cost with no matching
+    benefit, which is why ``LocalPolisher`` loads lazily at all.
+
+    It is worth turning on for exactly one situation, which is why it exists.
+    Loading the 3B in 4-bit measures at about 20 seconds on a 4 GB card, and left
+    lazy that lands on whoever writes the first note - during a demonstration,
+    that is the person being demonstrated to. Set POLISH_WARM=1 before a demo.
+    """
+    return os.environ.get("POLISH_WARM", "").strip().lower() in {
+        "1",
+        "on",
+        "true",
+        "yes",
+    }
+
+
+def warm() -> bool:
+    """Load the weights now. True when they are resident afterwards.
+
+    Never raises: a warm-up that fails has cost the server nothing it did not
+    already risk, because ``respond`` loads lazily anyway and reports its own
+    failure through the provider loop.
+    """
+    polisher = local_polisher()
+    if polisher is None:
+        return False
+    try:
+        polisher._load()
+    except Exception as error:  # missing weights, no memory, no network
+        logger.warning("Could not warm the local rewriter: %s", error)
+        return False
+    return True
+
+
+def enabled() -> bool:
+    """False when POLISH_LOCAL is set to an off value.
+
+    On by default. The local route costs nothing and answers under no quota, so
+    the case for making it opt-in is weak; the case for being able to turn it off -
+    a machine with no GPU, a demo where the first-call download is unwelcome - is
+    real, and that is what this is for.
+    """
+    return os.environ.get("POLISH_LOCAL", "").strip().lower() not in {
+        "0",
+        "off",
+        "false",
+        "no",
+    }
+
+
+def _object_closed(text: str) -> bool:
+    """Whether ``text`` contains a complete JSON object.
+
+    Depth counting rather than a parse attempt: this runs every few tokens during
+    generation, and json.loads on a growing string is both slower and wrong here -
+    the object is complete the moment its brace balances, whether or not the model
+    has stopped typing.
+    """
+    start = text.find("{")
+    if start < 0:
+        return False
+
+    depth = 0
+    in_string = False
+    escaped = False
+    for character in text[start:]:
+        if escaped:
+            escaped = False
+        elif character == "\\":
+            escaped = True
+        elif character == '"':
+            in_string = not in_string
+        elif in_string:
+            continue
+        elif character == "{":
+            depth += 1
+        elif character == "}":
+            depth -= 1
+            if depth == 0:
+                return True
+    return False
+
+
+class LocalPolisher:
+    """A small instruct model rewriting one note, running on this machine.
+
+    Presents the same three members the hosted providers do - ``name``,
+    ``fast_model()`` and ``respond()`` - so the loop in ``polish`` does not know or
+    care which kind of thing answered it.
+
+    The model is loaded on first use, never at import. The API imports this
+    module; a server that starts should not pull 2 GB into VRAM for a request that
+    may never come.
+    """
+
+    def __init__(self, model_name: str | None = None, four_bit: bool = True) -> None:
+        self.model_name = model_name or configured_model()
+        self.four_bit = four_bit
+        self.name = f"local[{self.model_name.split('/')[-1]}]"
+        self._model = None
+        self._tokenizer = None
+
+    @staticmethod
+    def available() -> bool:
+        """True when transformers is installed. The weights load on first use."""
+        try:
+            import transformers  # noqa: F401
+        except ImportError:
+            return False
+        return True
+
+    def fast_model(self) -> str:
+        """The name of what actually answers, for ``Polished.provider``."""
+        return self.model_name
+
+    def _load(self) -> None:
+        """Load the model and tokenizer once."""
+        if self._model is not None:
+            return
+
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+
+        quantisation = None
+        # 4-bit needs a CUDA device; on CPU it is neither available nor useful.
+        if self.four_bit and not torch.cuda.is_available():
+            logger.info("No CUDA device, so loading in float32 on CPU instead of 4-bit.")
+            self.four_bit = False
+        if self.four_bit:
+            try:
+                from transformers import BitsAndBytesConfig
+
+                quantisation = BitsAndBytesConfig(
+                    load_in_4bit=True,
+                    bnb_4bit_compute_dtype=torch.float16,
+                    bnb_4bit_quant_type="nf4",
+                    bnb_4bit_use_double_quant=True,
+                )
+            except ImportError:
+                logger.warning("bitsandbytes is unavailable; loading in float16 instead.")
+
+        logger.info(
+            "Loading %s for note rewriting (4-bit=%s)",
+            self.model_name,
+            quantisation is not None,
+        )
+        self._tokenizer = AutoTokenizer.from_pretrained(self.model_name)
+        settings = {
+            "quantization_config": quantisation,
+            "dtype": torch.float16 if self.four_bit else torch.float32,
+            "device_map": "cuda" if torch.cuda.is_available() else "cpu",
+        }
+        try:
+            # Scaled dot-product attention is in torch itself and is faster than
+            # the eager path at no cost in output. Not every model class accepts
+            # the argument, so a refusal falls back rather than failing the load.
+            self._model = AutoModelForCausalLM.from_pretrained(
+                self.model_name, attn_implementation="sdpa", **settings
+            )
+        except (ValueError, TypeError) as error:
+            logger.info("%s does not take an SDPA attention: %s", self.model_name, error)
+            self._model = AutoModelForCausalLM.from_pretrained(self.model_name, **settings)
+
+        # Some tokenizers ship no pad token, which generate() needs.
+        if self._tokenizer.pad_token_id is None:
+            self._tokenizer.pad_token = self._tokenizer.eos_token
+
+        self._model.eval()
+
+    def respond(
+        self,
+        system: str,
+        prompt: str,
+        schema: dict,
+        model: str,
+        instruction: str | None = None,
+    ) -> ProviderReply:
+        """Rewrite the note, in the shape a hosted provider would have returned.
+
+        ``schema`` is accepted and unused: the shape is carried to a local model as
+        SCHEMA_INSTRUCTION instead, because there is no server here to enforce one.
+        The parameter stays in the signature so this remains substitutable for a
+        provider without the caller special-casing it. ``instruction`` replaces
+        that sentence for a caller asking for a different object.
+        """
+        with _GENERATE:
+            return self._respond(system, prompt, instruction or SCHEMA_INSTRUCTION)
+
+    def _respond(self, system: str, prompt: str, instruction: str) -> ProviderReply:
+        """The generation itself, called with the card to itself."""
+        try:
+            self._load()
+        except Exception as error:  # missing weights, no memory, no network
+            # Fatal in the sense the loop means it: this route will not start
+            # working on a retry, so move on rather than spend a second attempt.
+            logger.warning("Local rewriter unavailable: %s", error)
+            return ProviderReply(
+                error=f"the local model could not be loaded: {error}", fatal=True
+            )
+
+        import torch
+
+        rendered = self._render(system + instruction, prompt)
+        inputs = self._tokenizer(rendered, return_tensors="pt").to(self._model.device)
+        prompt_length = int(inputs["input_ids"].shape[-1])
+
+        started = time.perf_counter()
+        with torch.no_grad():
+            generated = self._model.generate(
+                **inputs,
+                max_new_tokens=self._budget_for(prompt),
+                do_sample=False,  # the same note should rewrite the same way twice
+                prompt_lookup_num_tokens=_LOOKUP_TOKENS,
+                pad_token_id=self._tokenizer.eos_token_id,
+                stopping_criteria=self._stop_at_one_object(prompt_length),
+            )
+
+        completion = generated[0][prompt_length:]
+        logger.info(
+            "Local model answered: %d tokens produced in %.1fs.",
+            int(completion.shape[-1]),
+            time.perf_counter() - started,
+        )
+        reply = self._tokenizer.decode(completion, skip_special_tokens=True)
+        # Prompt and completion both, so the figure means what it means everywhere
+        # else: what this rewrite cost. It is not billed, but it is measured.
+        tokens = int(inputs["input_ids"].shape[-1]) + int(completion.shape[-1])
+
+        parsed = _loads(reply)
+        if parsed is None:
+            # Transient by the loop's definition, and genuinely so: a small model
+            # that ran past its budget, or opened with a sentence before the object,
+            # produces this - and the same request often parses on a second attempt.
+            return ProviderReply(tokens=tokens, error="the reply did not match the schema")
+        return ProviderReply(payload=parsed, tokens=tokens)
+
+    def _budget_for(self, prompt: str) -> int:
+        """How many tokens this particular note could need, never more than the cap.
+
+        Measured on the user message rather than the whole rendered prompt: the
+        system prompt is a fixed cost that says nothing about how long the answer
+        has to be, and including it would hand a long-instruction model a budget
+        it never needs.
+        """
+        note_tokens = len(self._tokenizer(prompt).input_ids)
+        return min(MAX_POLISH_TOKENS, note_tokens * _BUDGET_MULTIPLE + _BUDGET_OVERHEAD)
+
+    def _stop_at_one_object(self, prompt_length: int):
+        """Halt once the single JSON object the schema asks for has closed.
+
+        The schema asks for one object and nothing else, so everything after its
+        closing brace is discarded by the parser anyway - generating it only costs
+        the student time. Brace depth is tracked outside string literals, because a
+        rewritten note containing a brace would otherwise close the object early.
+        """
+        import torch
+        from transformers import StoppingCriteria, StoppingCriteriaList
+
+        tokenizer = self._tokenizer
+
+        class _Complete(StoppingCriteria):
+            """True once produced text holds one balanced, closed object."""
+
+            def __init__(self) -> None:
+                self._checked = 0
+
+            def __call__(self, input_ids, scores, **kwargs):
+                produced = int(input_ids.shape[-1]) - prompt_length
+                done = False
+                if produced - self._checked >= _STOP_CHECK_EVERY:
+                    self._checked = produced
+                    text = tokenizer.decode(
+                        input_ids[0][prompt_length:], skip_special_tokens=True
+                    )
+                    done = _object_closed(text)
+                return torch.full(
+                    (input_ids.shape[0],), done, dtype=torch.bool, device=input_ids.device
+                )
+
+        return StoppingCriteriaList([_Complete()])
+
+    def _render(self, system: str, prompt: str) -> str:
+        """Format the prompt the way this particular model expects."""
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ]
+        try:
+            return self._tokenizer.apply_chat_template(
+                messages, tokenize=False, add_generation_prompt=True
+            )
+        except (ValueError, AttributeError, TypeError):
+            logger.info("%s ships no chat template; using a plain prompt.", self.model_name)
+            return f"{system}\n\n{prompt}\n"
+
+    def unload(self) -> None:
+        """Release the model. Worth calling on a 4 GB card before Stage C runs."""
+        self._model = None
+        self._tokenizer = None
+        try:
+            import torch
+
+            torch.cuda.empty_cache()
+        except ImportError:  # pragma: no cover - torch is a declared dependency
+            pass
+
+
+# One instance, so loaded weights survive across notes rather than being paged in
+# per request. Mirrors REGISTRY in providers.py.
+_POLISHER: LocalPolisher | None = None
+
+
+def local_polisher() -> LocalPolisher | None:
+    """The local rewriter, or None when it is switched off or unavailable."""
+    global _POLISHER
+    if not enabled() or not LocalPolisher.available():
+        return None
+    if _POLISHER is None or _POLISHER.model_name != configured_model():
+        _POLISHER = LocalPolisher()
+    return _POLISHER
+
+
+def reset() -> None:
+    """Drop the loaded model. For tests, and after a changed environment."""
+    global _POLISHER
+    if _POLISHER is not None:
+        _POLISHER.unload()
+    _POLISHER = None
+
+
+__all__ = [
+    "DEFAULT_LOCAL_MODEL",
+    "LocalPolisher",
+    "MAX_POLISH_TOKENS",
+    "SCHEMA_INSTRUCTION",
+    "configured_model",
+    "enabled",
+    "local_polisher",
+    "reset",
+    "warm",
+    "warm_at_startup",
+]

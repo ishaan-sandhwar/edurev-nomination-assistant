@@ -1,0 +1,228 @@
+"""A title and description for the claim, drafted from what its documents say.
+
+Students typed both from nothing, although the files they had just uploaded
+already carry the course, the issuer and the dates. This drafts the two fields
+from what Stage A read out of those files, on the local model the note rewriter
+already loads, and the student edits them freely. Nothing is stored here: the
+draft fills two form fields, and what is submitted is what the student left in
+them (design rules §2, rule 3).
+
+The trust model is the note rewriter's, pointed the other way:
+
+* Only fields read from the documents go in, and never the holder's name or a
+  credential number. A title does not need them, and a prompt that never holds
+  them cannot leak them.
+* A draft carrying a number or a web address that is not in those fields is
+  discarded for the plain template. The description feeds course suggestion and a
+  reviewer reads it, so an invented duration or amount would travel.
+
+There is no hosted-provider route. The facts come from the student's own
+documents, and the template is good enough that a company's model is not worth
+sending them away for.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass
+
+from src.committee import local_polish
+from src.committee.polish import ungrounded
+from src.eligibility.constants import CATEGORY_LABELS
+from src.schemas import Category
+
+logger = logging.getLogger(__name__)
+
+MAX_TITLE_CHARS = 90
+MAX_DESCRIPTION_CHARS = 500
+MAX_READINGS = 12
+
+# "[Company Name]", "<organisation>", "{date}" - what a small model writes when a fact
+# is missing. A draft carrying one is thrown away: it would reach a reviewer as if
+# the student had forgotten to fill it in.
+_PLACEHOLDER = re.compile(r"[\[\]{}<>]")
+
+# What goes into the prompt, in this order. The holder's name and the
+# verification identifier are left out on purpose - see the module docstring.
+FACT_FIELDS: tuple[str, ...] = (
+    "role",
+    "organization",
+    "issuing_authority",
+    "start_date",
+    "end_date",
+    "duration_months",
+    "stipend_amount_inr",
+)
+
+DOCUMENT_LABELS: dict[str, str] = {
+    "mooc_certificate": "course certificate",
+    "score_card": "score card",
+    "internship_offer_letter": "internship offer letter",
+    "internship_completion": "internship completion certificate",
+    "bank_statement": "bank statement",
+    "income_tax_return": "income tax return",
+    "ngo_certificate": "NGO certificate",
+    "undertaking": "undertaking",
+    "admit_card": "admit card",
+    "publication": "publication record",
+    "patent": "patent document",
+    "geotagged_photo": "geo-tagged photograph",
+}
+
+SYSTEM = """You write the title and description of a student's academic benefit claim, \
+using only facts read from the documents they uploaded.
+
+Rules:
+- Use only the facts given. Do not add topics, skills, course content, results or \
+numbers that are not in the facts.
+- The title names the achievement itself, for example the course or the role and who \
+issued it. At most 12 words.
+- The description is one or two plain sentences saying what the achievement is, who \
+issued it and when, where those facts are given.
+- Never include a person's name.
+- Copy dates, amounts and organisation names exactly as they are printed. Do not reformat a \
+date: 06/01/2026 stays 06/01/2026.
+- If a fact is not given, leave it out. Never write a placeholder such as [Company Name]."""
+
+# Replaces the note rewriter's schema sentence when this module asks the model.
+INSTRUCTION = """
+
+Reply with one JSON object and nothing else. No explanation before or after it, no
+markdown fence. The object has exactly these two keys:
+
+  "title"        - a string.
+  "description"  - a string.
+
+Every key must be present."""
+
+NOTES: dict[str, str] = {
+    "local_model": "Written from your documents on this computer. Check it and change anything.",
+    "template": "Filled in from your documents. Check it and change anything.",
+    "none": "Nothing in your documents named the achievement, so nothing was filled in.",
+}
+
+
+@dataclass(frozen=True)
+class Reading:
+    """What Stage A read from one uploaded file, as the browser holds it."""
+
+    document_type: str
+    fields: dict[str, str]
+
+
+@dataclass(frozen=True)
+class ClaimDraft:
+    """A suggested title and description, and which route wrote them."""
+
+    title: str = ""
+    description: str = ""
+    # "local_model", "template", or "none" when the documents named nothing.
+    source: str = "none"
+
+
+def _field(reading: Reading, name: str) -> str:
+    """One field's text, or "" when it was not read."""
+    return (reading.fields.get(name) or "").strip()
+
+
+def facts(readings: list[Reading]) -> str:
+    """The prompt's fact lines: one per document, fields in a fixed order."""
+    lines = []
+    for reading in readings[:MAX_READINGS]:
+        parts = [f"document: {DOCUMENT_LABELS.get(reading.document_type, 'document')}"]
+        for name in FACT_FIELDS:
+            value = _field(reading, name)
+            if value:
+                parts.append(f"{name.replace('_', ' ')}: {value}")
+        if len(parts) > 1:
+            lines.append("; ".join(parts))
+    return "\n".join(lines)
+
+
+def template(category: Category, readings: list[Reading]) -> ClaimDraft:
+    """The plain draft: the first document that names an achievement, no model."""
+    for reading in readings[:MAX_READINGS]:
+        subject = _field(reading, "role")
+        issuer = _field(reading, "issuing_authority") or _field(reading, "organization")
+        if not subject and not issuer:
+            continue
+        kind = DOCUMENT_LABELS.get(reading.document_type, "document")
+        title = subject or f"{CATEGORY_LABELS.get(category, category.value)} - {issuer}"
+        sentence = kind[0].upper() + kind[1:]
+        if subject:
+            sentence += f" for {subject}"
+        if issuer:
+            sentence += f", issued by {issuer}"
+        start, end = _field(reading, "start_date"), _field(reading, "end_date")
+        if start and end:
+            sentence += f", from {start} to {end}"
+        elif end or start:
+            sentence += f", dated {end or start}"
+        return ClaimDraft(
+            title=title[:MAX_TITLE_CHARS],
+            description=(sentence + ".")[:MAX_DESCRIPTION_CHARS],
+            source="template",
+        )
+    return ClaimDraft()
+
+
+def draft_claim(category: Category, readings: list[Reading]) -> ClaimDraft:
+    """Draft on the local model when it is available, otherwise the plain template."""
+    fallback = template(category, readings)
+    known = facts(readings)
+    if not known:
+        return fallback
+    polisher = local_polish.local_polisher()
+    if polisher is None:
+        return fallback
+
+    prompt = f"Category: {CATEGORY_LABELS.get(category, category.value)}\nFacts:\n{known}"
+    try:
+        reply = polisher.respond(
+            SYSTEM, prompt, {}, polisher.fast_model(), instruction=INSTRUCTION
+        )
+    except Exception as error:  # out of memory, a broken install - the template stands
+        logger.warning("Local claim draft failed: %s", error)
+        return fallback
+
+    payload = reply.payload if isinstance(reply.payload, dict) else None
+    if payload is None:
+        return fallback
+    title = str(payload.get("title") or "").strip()
+    description = str(payload.get("description") or "").strip()
+    if (
+        not title
+        or not description
+        or len(title) > MAX_TITLE_CHARS
+        or len(description) > MAX_DESCRIPTION_CHARS
+    ):
+        return fallback
+    if _PLACEHOLDER.search(title) or _PLACEHOLDER.search(description):
+        logger.info("Discarded a drafted title and description carrying a placeholder.")
+        return fallback
+    if ungrounded((title, description), prompt):
+        logger.info("Discarded a drafted title and description with facts not in the documents.")
+        return fallback
+    return ClaimDraft(title=title, description=description, source="local_model")
+
+
+def to_json(draft: ClaimDraft) -> dict[str, str]:
+    """The response body, with the sentence the student is shown beside it."""
+    return {
+        "title": draft.title,
+        "description": draft.description,
+        "source": draft.source,
+        "note": NOTES[draft.source],
+    }
+
+
+__all__ = [
+    "ClaimDraft",
+    "INSTRUCTION",
+    "Reading",
+    "draft_claim",
+    "facts",
+    "template",
+    "to_json",
+]
