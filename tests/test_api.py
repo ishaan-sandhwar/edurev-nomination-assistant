@@ -297,6 +297,14 @@ class TestHardRules:
         # transcribes. Idempotent, and it invents nothing: the three categories
         # with no published criteria stay empty.
         ("post", "/api/admin/seed"),
+        # The discovery agent (src/discovery/). A run researches one unknown
+        # issuer's verification portal and records what it found in this
+        # system's own store as a candidate; it confirms no certificate and
+        # touches no institutional system. A review records a person's approval
+        # or rejection of that candidate, and refuses without an explicit
+        # confirmation (rule 6). Both require Role.ADMIN on the route.
+        ("post", "/api/admin/discovery/run"),
+        ("post", "/api/admin/discovery/{recipe_id}/review"),
     }
 
     def test_every_write_route_is_on_this_system_s_own_resources(

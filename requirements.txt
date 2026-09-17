@@ -78,3 +78,7 @@ pyld>=2.0.4               # canonicalises a signed credential (URDNA2015) so its
 zxing-cpp>=2.2            # reads a QR code's raw bytes. Infosys Springboard prints a
                           # signed record as a ZIP file in its code, and OpenCV hands a
                           # binary payload back as text, which a ZIP does not survive.
+
+langgraph>=1.0            # the discovery agent's StateGraph (src/discovery/graph.py). The
+                          # model it calls is whichever provider .env configures - no
+                          # LangChain chat model is used, so no vendor is baked in.

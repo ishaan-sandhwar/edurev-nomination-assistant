@@ -1,0 +1,251 @@
+/* Verification methods the discovery agent found. Built on the portal's own tokens;
+   the control-run line carries the state colour because it is the fact a reviewer
+   judges the recipe by. */
+
+.disc {
+  margin-top: calc(var(--step) * 10);
+  padding-top: calc(var(--step) * 6);
+  border-top: 2px solid var(--rule);
+  display: grid;
+  gap: calc(var(--step) * 4);
+}
+
+.disc__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: calc(var(--step) * 3);
+}
+
+.disc__title {
+  font-family: var(--display);
+  font-size: 1.4rem;
+  margin: 0;
+}
+
+.disc__sub {
+  margin: calc(var(--step) * 1) 0 0;
+  max-width: 44rem;
+  color: var(--ink-soft);
+}
+
+.disc__capabilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+}
+
+.disc__cap {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  color: var(--ink-soft);
+}
+
+.disc__cap--on {
+  border-color: var(--met);
+  color: var(--met);
+  background: var(--met-wash);
+}
+
+.disc__form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: calc(var(--step) * 3);
+  align-items: end;
+  padding: calc(var(--step) * 4);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 2);
+}
+
+.disc__form label,
+.disc__field {
+  display: grid;
+  gap: calc(var(--step) * 1);
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.disc__form input,
+.disc__field textarea {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 1.5);
+  padding: calc(var(--step) * 2) calc(var(--step) * 2.5);
+  min-width: 0;
+}
+
+.disc__form input:focus-visible,
+.disc__field textarea:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.disc__hint {
+  font-size: 0.75rem;
+  color: var(--ink-faint);
+}
+
+.disc__last {
+  padding: calc(var(--step) * 3) calc(var(--step) * 4);
+  background: var(--surface-2);
+  border-radius: calc(var(--step) * 2);
+  font-size: 0.9rem;
+}
+
+.disc__last ol {
+  margin: calc(var(--step) * 2) 0 0;
+  padding-left: calc(var(--step) * 5);
+  display: grid;
+  gap: calc(var(--step) * 1);
+}
+
+.disc__lastHead {
+  margin: 0;
+  font-weight: 600;
+}
+
+.disc__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: calc(var(--step) * 3);
+}
+
+.disc__card {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 2);
+  padding: calc(var(--step) * 4);
+  display: grid;
+  gap: calc(var(--step) * 3);
+}
+
+.disc__cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: calc(var(--step) * 2);
+}
+
+.disc__issuer {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.disc__where {
+  margin: calc(var(--step) * 1) 0 0;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.disc__status {
+  align-self: flex-start;
+  font-family: var(--mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 2px 8px;
+  border-radius: 3px;
+  background: var(--unknown-wash);
+  color: var(--unknown);
+  white-space: nowrap;
+}
+
+.disc__status--approved {
+  background: var(--met-wash);
+  color: var(--met);
+}
+
+.disc__status--rejected {
+  background: var(--gap-wash);
+  color: var(--gap);
+}
+
+.disc__evidence,
+.disc__notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: calc(var(--step) * 1.5);
+}
+
+.disc__line {
+  padding-left: calc(var(--step) * 3);
+  border-left: 3px solid var(--rule);
+  font-size: 0.92rem;
+}
+
+.disc__line--met {
+  border-left-color: var(--met);
+}
+
+.disc__line--gap {
+  border-left-color: var(--gap);
+  color: var(--gap);
+}
+
+.disc__line--unknown {
+  border-left-color: var(--unknown);
+}
+
+.disc__notes {
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.disc__recipe summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.disc__recipe dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: calc(var(--step) * 1) calc(var(--step) * 3);
+  margin: calc(var(--step) * 2) 0 0;
+  font-size: 0.85rem;
+}
+
+.disc__recipe dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.disc__why,
+.disc__reviewed {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--ink-faint);
+}
+
+.disc__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+}
+
+.disc__check {
+  display: flex;
+  gap: calc(var(--step) * 2);
+  align-items: flex-start;
+  font-size: 0.9rem;
+  margin: calc(var(--step) * 2) 0;
+}
+
+@media (max-width: 30rem) {
+  .disc__recipe dl {
+    grid-template-columns: 1fr;
+  }
+}

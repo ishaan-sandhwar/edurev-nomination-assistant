@@ -15,6 +15,10 @@
 
 import type {
   AdminCategoryList,
+  DiscoveredRecipe,
+  DiscoveryList,
+  DiscoveryRunInput,
+  DiscoveryRunResult,
   ClaimDraft,
   Benefit,
   BenefitHistory,
@@ -569,4 +573,30 @@ export async function benefitHistory(
 
 export async function seedCatalogue(): Promise<{ seeded: number; note: string }> {
   return request<{ seeded: number; note: string }>("/api/admin/seed", { method: "POST" });
+}
+
+/* -------------------------------------------------------------- discovery */
+
+export function listDiscovered(signal?: AbortSignal): Promise<DiscoveryList> {
+  return request<DiscoveryList>("/api/admin/discovery", { signal });
+}
+
+export function runDiscovery(body: DiscoveryRunInput): Promise<DiscoveryRunResult> {
+  return request<DiscoveryRunResult>("/api/admin/discovery/run", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+/* Sends confirm=true only because the person pressed the confirming button: the
+ * server refuses a review without it. */
+export function reviewDiscovered(
+  recipeId: string,
+  approve: boolean,
+  reason: string,
+): Promise<{ recipe: DiscoveredRecipe }> {
+  return request<{ recipe: DiscoveredRecipe }>(`/api/admin/discovery/${recipeId}/review`, {
+    method: "POST",
+    body: JSON.stringify({ approve, confirm: true, reason }),
+  });
 }

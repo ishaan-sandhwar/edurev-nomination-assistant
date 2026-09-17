@@ -27,6 +27,10 @@ OUTBOUND_GATES = (
     "VERIFICATION_LIVE_CHECK",
     "VERIFICATION_BROWSER_CHECK",
     "VERIFICATION_MAILBOX_CHECK",
+    # The discovery agent searches the web and opens portals; its search key alone
+    # is enough to send a query, so both go.
+    "VERIFICATION_DISCOVERY",
+    "TAVILY_API_KEY",
 )
 
 

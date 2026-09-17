@@ -298,3 +298,102 @@ def seed_catalogue(session: AdminSession) -> dict[str, Any]:
             "holds at least one benefit."
         ),
     }
+
+
+# ---------------------------------------------------------------------------
+# Verification methods found by the discovery agent (src/discovery/)
+#
+# The agent finds how an unknown issuer verifies and tests what it wrote; this is
+# where a person decides whether to trust it. Nothing the agent writes is used to
+# confirm a certificate until a review here approves it, and a review is recorded
+# only with an explicit confirmation (design rules §2, rule 6).
+# ---------------------------------------------------------------------------
+
+
+class DiscoveryRunIn(BaseModel):
+    """What the Internal Team knows about a certificate from an unknown issuer."""
+
+    issuer_name: str = Field(default="", max_length=200)
+    qr_url: str = Field(default="", max_length=500)
+    certificate_id: str = Field(default="", max_length=120)
+    candidate_name: str = Field(default="", max_length=200)
+
+
+class DiscoveryReviewIn(BaseModel):
+    """A person's decision on one discovered recipe."""
+
+    approve: bool
+    confirm: bool = False
+    reason: str = Field(default="", max_length=MAX_REASON)
+
+
+async def run_discovery(
+    issuer_name: str, certificate_id: str, candidate_name: str, qr_url: str | None
+) -> dict[str, Any]:
+    """Run the discovery agent once with its real dependencies."""
+    from src.discovery.graph import discover
+
+    return dict(await discover(issuer_name, certificate_id, candidate_name, qr_url))
+
+
+@router.get("/api/admin/discovery")
+def list_discovered(_: AdminSession) -> dict[str, Any]:
+    """Every recipe the agent recorded, and what the agent has to work with."""
+    from src.discovery import store as discovery_store
+    from src.discovery.search import configured_search
+    from src.extraction import providers
+
+    return {
+        "recipes": [recipe.to_json() for recipe in discovery_store.list_recipes()],
+        "search_configured": configured_search() is not None,
+        "model_configured": bool(providers.configured_providers()),
+        "note": (
+            "A recipe here confirms nothing until it is approved. Approval trusts the "
+            "portal for every later certificate from exactly this issuer."
+        ),
+    }
+
+
+@router.post("/api/admin/discovery/run")
+async def run_discovery_route(body: DiscoveryRunIn, _: AdminSession) -> dict[str, Any]:
+    """Research one unknown issuer now and record what the agent found."""
+    from src.discovery import store as discovery_store
+
+    if not (body.issuer_name.strip() or body.qr_url.strip()):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Give the issuer's name, the address its QR code carries, or both.",
+        )
+    final = await run_discovery(
+        body.issuer_name, body.certificate_id, body.candidate_name, body.qr_url or None
+    )
+    recipe_id = final.get("recipe_id")
+    stored = discovery_store.get(recipe_id) if recipe_id else None
+    return {
+        "status": final.get("status", ""),
+        "entry": "qr" if body.qr_url.strip() else "search",
+        "notes": list(final.get("notes") or []),
+        "recipe": stored.to_json() if stored else None,
+    }
+
+
+@router.post("/api/admin/discovery/{recipe_id}/review")
+def review_discovered(
+    recipe_id: str, body: DiscoveryReviewIn, session: AdminSession
+) -> dict[str, Any]:
+    """Approve or reject one discovered recipe, with an explicit confirmation."""
+    from src.discovery import store as discovery_store
+
+    if not body.confirm:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Approving or rejecting a verification method needs an explicit confirmation.",
+        )
+    try:
+        updated = discovery_store.review(
+            recipe_id, approve=body.approve, reviewer=session.subject_id, reason=body.reason
+        )
+    except discovery_store.ReviewRefused as error:
+        code = status.HTTP_404_NOT_FOUND if "No such" in str(error) else status.HTTP_409_CONFLICT
+        raise HTTPException(status_code=code, detail=str(error)) from error
+    return {"recipe": updated.to_json()}

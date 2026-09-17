@@ -32,7 +32,16 @@ import base64
 import logging
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Response,
+    UploadFile,
+    status,
+)
 
 from src.api.models import (
     ActionRequest,
@@ -57,6 +66,11 @@ from src.committee.names import to_json as names_to_json
 from src.committee.note import note_to_json, read_note
 from src.committee.polish import polish_note, polished_to_json, survives, ungrounded
 from src.committee.review import IDENTITY_POINTS, issuer_points, name_point
+from src.discovery.use import (
+    check_with_approved_recipe,
+    discover_in_background,
+    should_discover,
+)
 from src.eligibility.constants import CATEGORY_LABELS
 from src.extraction.cache import ExtractionCache
 from src.extraction.pipeline import (
@@ -251,6 +265,7 @@ def _printed_text(data: bytes) -> str:
 async def extract_document(
     session: StudentSession,
     file: Annotated[UploadFile, File()],
+    background: BackgroundTasks,
 ) -> dict[str, Any]:
     """Read one uploaded file through the Stage A cascade.
 
@@ -291,6 +306,19 @@ async def extract_document(
         extraction,
         payloads,
     )
+    # An issuer the registry does not know may still have a verification method the
+    # discovery agent found and the Internal Team approved. And where it has none,
+    # the agent can go and look - after this response, so the student waits for none
+    # of it, and at most once a week per issuer. Both are off unless switched on.
+    provenance = await check_with_approved_recipe(provenance, extraction)
+    if should_discover(provenance, extraction):
+        background.add_task(
+            discover_in_background,
+            extraction.value("organization") or "",
+            extraction.value("verification_id") or "",
+            extraction.value("holder_name") or "",
+            codes[0] if codes else None,
+        )
     suggested = suggest_categories(extraction, text)
 
     return {

@@ -1,0 +1,42 @@
+"""What the discovery graph carries from one node to the next."""
+
+from __future__ import annotations
+
+import operator
+from typing import Annotated, Any, TypedDict
+
+
+class DiscoveryState(TypedDict, total=False):
+    """The graph state. Nodes return only the keys they change.
+
+    ``notes`` accumulates across nodes; every other key is replaced. Nothing here
+    is written to the store as-is: the holder's name and the certificate
+    identifier are inputs to the run and never leave it (``store.py``).
+    """
+
+    # Inputs
+    issuer_name: str
+    certificate_id: str
+    candidate_name: str
+    qr_url: str | None
+
+    # Where the portal came from: "qr" when the document printed it, "search" when
+    # the agent found it. Decides whether the real identifier may be sent at all.
+    source: str
+    portal_url: str | None
+    search_results: list[dict[str, Any]]
+
+    dom_snapshot: str | None
+    dom_sha256: str
+    injection_suspected: bool
+
+    synthesized_recipe: dict[str, Any] | None
+    synthesizer: str
+
+    control_result: dict[str, Any] | None
+    positive_result: dict[str, Any] | None
+    sandbox_success: bool
+
+    status: str
+    recipe_id: str | None
+    notes: Annotated[list[str], operator.add]

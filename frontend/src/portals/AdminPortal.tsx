@@ -38,6 +38,7 @@ import {
   seedCatalogue,
   updateBenefit,
 } from "../api/client";
+import { DiscoveryPanel } from "./Discovery";
 import { whenDay } from "./Shared";
 import type {
   AdminCategory,
@@ -414,6 +415,8 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
           </li>
         ))}
       </ul>
+
+      <DiscoveryPanel />
 
       {confirming && (
         <ConfirmDelete

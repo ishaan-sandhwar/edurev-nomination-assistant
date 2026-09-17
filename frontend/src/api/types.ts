@@ -758,3 +758,70 @@ export interface EvidenceList {
   documents: EvidenceDocument[];
   note: string;
 }
+
+/* ------------------------------------------------------------- discovery */
+
+export type DiscoveredStatus = "candidate" | "needs_person" | "approved" | "rejected";
+
+/* One sandbox run, with nothing that identifies the holder: whether the name was
+ * read, whether the identifier was echoed, and where the page ended up. */
+export interface DiscoveryRun {
+  error: string;
+  ended_on: string;
+  on_portal_domain: boolean;
+  names_holder: boolean;
+  echoes_identifier: boolean;
+  text_sha256: string;
+}
+
+export interface DiscoveredRecipeBody {
+  kind: "url" | "form";
+  portal_url: string;
+  url_template: string;
+  input_selector: string;
+  name_selector: string;
+  submit_selector: string;
+  result_selector: string;
+  rationale: string;
+}
+
+export interface DiscoveredRecipe {
+  id: string;
+  issuer_name: string;
+  issuer_slug: string;
+  source: string;
+  portal_url: string;
+  portal_domain: string;
+  recipe: DiscoveredRecipeBody | null;
+  synthesizer: string;
+  control: DiscoveryRun | null;
+  positive: DiscoveryRun | null;
+  sandbox_success: boolean;
+  status: DiscoveredStatus;
+  notes: string[];
+  created_at: string;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
+  review_reason: string;
+}
+
+export interface DiscoveryList {
+  recipes: DiscoveredRecipe[];
+  search_configured: boolean;
+  model_configured: boolean;
+  note: string;
+}
+
+export interface DiscoveryRunInput {
+  issuer_name: string;
+  qr_url: string;
+  certificate_id: string;
+  candidate_name: string;
+}
+
+export interface DiscoveryRunResult {
+  status: string;
+  entry: "qr" | "search";
+  notes: string[];
+  recipe: DiscoveredRecipe | null;
+}
