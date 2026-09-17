@@ -26,6 +26,7 @@
 
 import { useCallback, useState } from "react";
 import { EvidenceViewer } from "../components/EvidenceViewer";
+import { IssuerPages } from "../components/IssuerPages";
 import { NameCheck } from "../components/NameCheck";
 import { PriorClaims } from "../components/PriorClaims";
 import {
@@ -397,6 +398,16 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
                   viewer rather than leaving the previous certificate on screen
                   while the next one loads. */}
               <EvidenceViewer key={open.id} nominationId={open.id} />
+
+              {/* Directly under the pages: what each issuer's own page showed when
+                  this system opened it, from the server's copies. A reviewer reads
+                  the certificate and the issuer's answer about it one above the
+                  other, instead of opening the issuer's site in another tab. */}
+              <IssuerPages
+                key={`captures-${open.id}`}
+                captures={open.issuer_captures ?? []}
+                readings={payload?.evidence ?? []}
+              />
 
               {/* Directly under the pages, because it is a fact about those pages
                   and not about this student: whether any of them already carries

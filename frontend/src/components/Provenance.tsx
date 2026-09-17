@@ -16,6 +16,7 @@
  */
 
 import type { DocumentVerification } from "../api/types";
+import { IssuerPage } from "./IssuerPage";
 import "./Provenance.css";
 
 /* Which token family each tier borrows. Checkable and confirmed both read as
@@ -53,6 +54,12 @@ export function Provenance({ verification }: ProvenanceProps) {
           <span className="prov__instruction">{link.instruction}</span>
         </p>
       )}
+
+      {/* What the reviewer will see for this file: the issuer's page as this system
+          opened it. Shown to the student first because it is their record, and
+          because a name the issuer's page does not carry is worth learning now
+          rather than from a returned nomination (design rules §2, rule 7). */}
+      {verification.capture && <IssuerPage capture={verification.capture} />}
 
       {printedIsElsewhere && printed_link && (
         <p className="prov__printed">

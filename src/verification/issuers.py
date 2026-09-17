@@ -42,6 +42,10 @@ class VerifyMode(str, Enum):
 
     DIRECT_URL = "direct_url"  # the identifier goes into the address; the page is the record
     SEARCH_FORM = "search_form"  # the issuer publishes a form; a person types the identifier
+    # The record lives at the address in the QR code printed on the certificate, and
+    # nothing printed in text builds it: Examly's address carries an encrypted token,
+    # and the identifier on an Unstop certificate is not the one in its address.
+    QR_ONLY = "qr_only"
 
 
 @dataclass(frozen=True)
@@ -56,6 +60,15 @@ class Issuer:
     endpoint_confirmed: bool = False
     aliases: tuple[str, ...] = ()
     note: str = ""
+    # The shape of the path a single certificate's own page has, as a regular
+    # expression. Where it is set, only an address of that shape is read as the
+    # record: the same domain also serves search pages, and a search page that
+    # repeats what it was asked for would show any name it was given.
+    record_path: str = ""
+    # Hosts outside ``domains`` the record page loads pictures, fonts and styles
+    # from - an image CDN, typically. Allowed for those resource types and nothing
+    # else, so nothing on them can put words on the page or take the page elsewhere.
+    asset_hosts: tuple[str, ...] = ()
 
     @property
     def is_fetchable(self) -> bool:
@@ -68,9 +81,25 @@ class Issuer:
 
     def url_for(self, identifier: str) -> str:
         """The address a reviewer should open for this identifier."""
-        if self.mode is VerifyMode.SEARCH_FORM or "{id}" not in self.verify_url:
+        if self.mode is not VerifyMode.DIRECT_URL or "{id}" not in self.verify_url:
             return self.verify_url
         return self.verify_url.replace("{id}", identifier.strip())
+
+    def is_record_address(self, url: str) -> bool:
+        """True when an address on this issuer's domains has a certificate page's shape.
+
+        An issuer that declares no ``record_path`` accepts any path on its domains,
+        which is how every address was treated before the field existed.
+        """
+        if not is_registered_domain(url, self):
+            return False
+        if not self.record_path:
+            return True
+        try:
+            path = urlparse(url.strip()).path
+        except ValueError:
+            return False
+        return re.fullmatch(self.record_path, path) is not None
 
 
 # --------------------------------------------------------------------------
@@ -318,6 +347,56 @@ INCOME_TAX_80G = Issuer(
     ),
 )
 
+# --------------------------------------------------------------------------
+# Issuers known only by the address in their QR code
+#
+# Both were read off real certificates on 2026-09-17, and on both the QR code is
+# the whole route: it opens the issuer's own page for that one certificate, and
+# the page names the holder. Neither page can be built from anything printed in
+# text, so both are VerifyMode.QR_ONLY.
+#
+# ``find`` never returns these by organisation name, for the reason Infosys
+# Springboard is kept out of this file altogether (src/verification/signed_qr.py):
+# matching is by containment, so "Unstoppable Foundation" would resolve to Unstop,
+# and Examly certificates print the institution's name rather than Examly's. They
+# are identified by the domain their QR code points at, which is a fact about the
+# code rather than a guess about the wording.
+# --------------------------------------------------------------------------
+
+UNSTOP = Issuer(
+    key="unstop",
+    name="Unstop",
+    domains=("unstop.com",),
+    verify_url="https://unstop.com",
+    mode=VerifyMode.QR_ONLY,
+    endpoint_confirmed=True,
+    record_path=r"/certificate-preview/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/?",
+    # Unstop's own image CDN: the certificate artwork and the organiser's logo.
+    asset_hosts=("d8it4huxumps7.cloudfront.net",),
+    note=(
+        "Unstop hosts competitions for many organisers. Its page names the organiser "
+        "and the round alongside the holder, and those are worth reading as well."
+    ),
+)
+
+EXAMLY = Issuer(
+    key="examly",
+    name="Examly",
+    # One subdomain per institution - LPU's is lpucolab438.examly.io - plus the API
+    # and image hosts the certificate page reads its record from.
+    domains=("examly.io",),
+    verify_url="https://examly.io",
+    mode=VerifyMode.QR_ONLY,
+    endpoint_confirmed=True,
+    record_path=r"/certificate/[A-Za-z0-9%=_.+-]{8,}/?",
+    # Where Examly keeps each institution's logo.
+    asset_hosts=("prod-users-asset.s3.amazonaws.com",),
+    note=(
+        "Examly runs assessments on behalf of institutions, so its certificate page "
+        "carries the institution's name rather than Examly's."
+    ),
+)
+
 ISSUERS: tuple[Issuer, ...] = (
     COURSERA,
     CREDLY,
@@ -338,6 +417,8 @@ ISSUERS: tuple[Issuer, ...] = (
     SAP,
     IP_INDIA,
     INCOME_TAX_80G,
+    UNSTOP,
+    EXAMLY,
 )
 
 BY_KEY: dict[str, Issuer] = {issuer.key: issuer for issuer in ISSUERS}
@@ -388,6 +469,8 @@ def find(organization: str | None) -> Issuer | None:
     if not needle:
         return None
     for issuer in ISSUERS:
+        if issuer.mode is VerifyMode.QR_ONLY:
+            continue  # known by the domain in their QR code, never by a name
         names = (issuer.key, issuer.name.lower(), *issuer.aliases)
         if any(name in needle or needle in name for name in names if name):
             return issuer
@@ -422,6 +505,13 @@ def domain_of(url: str) -> str:
     except ValueError:
         return ""
     if parsed.scheme not in ("http", "https"):
+        return ""
+    # An authority two URL parsers read differently has no host worth reporting.
+    # Python reads "https://evil.example\@unstop.com/x" as a page on unstop.com; a
+    # browser turns the backslash into a slash and opens evil.example - and a
+    # reviewer's link is followed by the browser. A verification address also
+    # carries no user name or password, so an "@" is refused with it.
+    if any(char in "\\@" or char.isspace() or ord(char) < 32 for char in parsed.netloc):
         return ""
     host = (parsed.hostname or "").lower()
     return host[4:] if host.startswith("www.") else host

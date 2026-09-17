@@ -127,7 +127,14 @@ def verify_extraction(
     organization = extraction.value("organization")
     identifier = (extraction.value("verification_id") or "").strip()
     document_type = extraction.document_type
-    issuer = for_document(organization, document_type)
+    # The printed name first, then the code. A QR code pointing at a registered
+    # issuer's domain names that issuer as surely as the text does, and more surely
+    # than an OCR reading of a logo-heavy page: the Unstop certificate this was
+    # written against reads its organisation as "Ishaan Sandhwar from lovely".
+    issuer = for_document(organization, document_type) or next(
+        (found for url in qr_urls if (found := any_registered_issuer(url)) is not None),
+        None,
+    )
 
     printed = choose_printed_link(find_printed_links(document_text), issuer)
     origin = classify_printed_link(printed, issuer)
@@ -183,6 +190,7 @@ def verify_extraction(
                 issuer_name=issuer.name,
                 is_search_form=False,
                 identifier=identifier,
+                from_qr=True,
             ),
             outcome=CheckOutcome.NOT_ATTEMPTED,
             printed_link_origin=origin,
@@ -191,7 +199,11 @@ def verify_extraction(
             # Fetchable: the address is the issuer's, on a domain the allowlist
             # covers, and it is re-checked before and after any redirect.
             may_fetch=True,
-            identifier_confirmed=bool(identifier),
+            # Confirmed because no characters read off the page go into this
+            # lookup: the address came whole from the code. Holding it back until a
+            # person confirmed an identifier it does not use would stop the one
+            # route that needs no identifier at all.
+            identifier_confirmed=True,
         )
 
     if not identifier:

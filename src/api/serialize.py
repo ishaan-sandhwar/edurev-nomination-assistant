@@ -22,7 +22,8 @@ from src.documents.checklist import ChecklistResult, DocumentRequirement
 from src.eligibility.constants import CATEGORY_LABELS
 from src.schemas import EligibilityResult
 from src.suggest.schema import SuggestionSet
-from src.verification.schema import DocumentVerification
+from src.verification.capture import caption
+from src.verification.schema import DocumentVerification, PageCapture
 
 
 def to_json(value: Any) -> Any:
@@ -142,6 +143,7 @@ def verification_to_json(result: DocumentVerification) -> dict[str, Any]:
                 "url": result.link.url,
                 "instruction": result.link.instruction,
                 "is_search_form": result.link.is_search_form,
+                "from_qr": result.link.from_qr,
             }
             if result.link
             else None
@@ -151,6 +153,43 @@ def verification_to_json(result: DocumentVerification) -> dict[str, Any]:
         "identifier_confirmed": result.identifier_confirmed,
         "needs_attention": result.needs_reviewer_attention,
         "lines": list(result.lines()),
+        # The picture itself is served on its own route to the student who uploaded
+        # the file, and never inlined here: this JSON rides into the draft's payload.
+        "capture": (
+            capture_to_json(
+                result.capture, result.document_id, f"/api/captures/{result.document_id}"
+            )
+            if result.capture
+            else None
+        ),
+    }
+
+
+def capture_to_json(
+    capture: PageCapture,
+    document_id: str,
+    image_url: str,
+    names_student: bool = False,
+) -> dict[str, Any]:
+    """What a portal needs to show one picture of an issuer's page, without the image.
+
+    ``caption`` is phrased on the server for the reason ``lines`` is: the words under
+    the picture say which marks are this system's, and a second copy in the browser
+    is a copy no test reads. The page's own words stay on the server too: the
+    browser is told whether a name appears, not handed the text to search.
+    """
+    return {
+        "document_id": document_id,
+        "issuer": capture.issuer_name,
+        "url": capture.url,
+        "final_url": capture.final_url,
+        "captured_at": capture.captured_at,
+        "name_sought": capture.name_sought,
+        "names_holder": capture.names_holder,
+        "names_student": names_student,
+        "marked": capture.marked,
+        "image_url": image_url,
+        "caption": caption(capture, names_student),
     }
 
 

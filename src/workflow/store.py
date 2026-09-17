@@ -30,11 +30,12 @@ import sqlite3
 import threading
 import uuid
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from src.schemas import Category
+from src.verification.schema import PageCapture
 from src.workflow.identity import StudentIdentity, from_json
 from src.workflow.ledger import ClaimHistory, MatchKind, PriorUse, normalise_credential
 from src.workflow.models import (
@@ -115,6 +116,38 @@ CREATE TABLE IF NOT EXISTS evidence (
     issuer        TEXT NOT NULL DEFAULT '',
     added_at      TEXT NOT NULL,
     PRIMARY KEY (nomination_id, document_id)
+);
+
+-- Pictures of issuers' own pages, taken when this system opened them
+-- (src/verification/capture.py).
+--
+-- A picture is taken when a student uploads a file, before any nomination exists,
+-- so it is first held against the student and the document with an empty
+-- ``nomination_id``. Attaching that document to a nomination copies the row to the
+-- nomination, which is the copy a reviewer sees. Stored here rather than carried in
+-- the draft's payload because the payload passes through the student's browser, and
+-- a picture meant to show the committee what the issuer said must not be one the
+-- student could have swapped.
+--
+-- Retention follows the documents (design rules §5): a nomination's copies are
+-- deleted in the same transaction as its evidence, and a copy never attached is
+-- deleted once it is older than ``STAGED_CAPTURE_HOURS``.
+CREATE TABLE IF NOT EXISTS issuer_captures (
+    student_id    TEXT NOT NULL,
+    document_id   TEXT NOT NULL,
+    nomination_id TEXT NOT NULL DEFAULT '',
+    issuer        TEXT NOT NULL,
+    url           TEXT NOT NULL,
+    final_url     TEXT NOT NULL,
+    captured_at   TEXT NOT NULL,
+    name_sought   INTEGER NOT NULL DEFAULT 0,
+    names_holder  INTEGER NOT NULL DEFAULT 0,
+    marked        INTEGER NOT NULL DEFAULT 0,
+    media_type    TEXT NOT NULL,
+    image         BLOB NOT NULL,
+    -- The page's visible words, for comparing the name a nomination gives.
+    page_text     TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (student_id, document_id, nomination_id)
 );
 
 -- Which document has already backed which nomination.
@@ -240,7 +273,13 @@ CREATE INDEX IF NOT EXISTS idx_benefit_audit_benefit ON benefit_audit(benefit_id
 CREATE INDEX IF NOT EXISTS idx_ledger_hash ON claim_ledger(content_hash);
 CREATE INDEX IF NOT EXISTS idx_ledger_credential ON claim_ledger(credential_id);
 CREATE INDEX IF NOT EXISTS idx_ledger_nomination ON claim_ledger(nomination_id);
+CREATE INDEX IF NOT EXISTS idx_captures_nomination ON issuer_captures(nomination_id);
 """
+
+# How long a picture taken at upload waits to be attached to a nomination before it
+# is deleted. A draft is prepared in one sitting - upload, read, save - so a day is
+# generous, and a picture nobody attached shows a name for no reason.
+STAGED_CAPTURE_HOURS = 24
 
 
 @dataclass(frozen=True)
@@ -297,6 +336,27 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def _hours_ago(hours: int) -> str:
+    """The moment ``hours`` before now, in the same sortable form as ``_now``."""
+    return (datetime.now(UTC) - timedelta(hours=hours)).isoformat(timespec="seconds")
+
+
+def _to_capture(row: sqlite3.Row) -> PageCapture:
+    """One stored picture of an issuer's page, as the verification layer holds it."""
+    return PageCapture(
+        url=row["url"],
+        final_url=row["final_url"],
+        issuer_name=row["issuer"],
+        captured_at=row["captured_at"],
+        image=bytes(row["image"] or b""),
+        name_sought=bool(row["name_sought"]),
+        names_holder=bool(row["names_holder"]),
+        marked=bool(row["marked"]),
+        media_type=row["media_type"],
+        page_text=row["page_text"] or "",
+    )
+
+
 class Store:
     """Every read and write of nomination state goes through one of these.
 
@@ -318,6 +378,9 @@ class Store:
         bootstrap = self._open()
         bootstrap.executescript(SCHEMA)
         self._migrate(bootstrap)
+        # A server that was down past a picture's expiry sweeps it on the way up,
+        # rather than holding it until the next upload happens to.
+        self._sweep_staged_captures(bootstrap)
         bootstrap.commit()
 
     @staticmethod
@@ -350,6 +413,15 @@ class Store:
                 connection.execute(
                     f"ALTER TABLE evidence ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
                 )
+
+        in_captures = {
+            row["name"] for row in connection.execute("PRAGMA table_info(issuer_captures)")
+        }
+        if "page_text" not in in_captures:
+            logger.info("Adding the page_text column to an existing issuer_captures table.")
+            connection.execute(
+                "ALTER TABLE issuer_captures ADD COLUMN page_text TEXT NOT NULL DEFAULT ''"
+            )
 
         in_sessions = {
             row["name"] for row in connection.execute("PRAGMA table_info(sessions)")
@@ -740,6 +812,11 @@ class Store:
             # page, and the approved prior claim is precisely the case a later
             # reviewer has no other way to learn about (docs/data_gaps.md §7).
             if destination in SETTLED_STAGES:
+                # The pictures of issuers' pages go with the pages: each shows the
+                # student's name, and the decision they were kept for is made. That
+                # includes the copy held from the upload, which would otherwise wait
+                # out its day for an attachment that has already happened.
+                self._delete_captures(self._connection, record.student_id, nomination_id)
                 self._connection.execute(
                     "DELETE FROM evidence WHERE nomination_id = ?", (nomination_id,)
                 )
@@ -850,11 +927,172 @@ class Store:
         source pages, only the fields read from them - so the audit trail of what
         was decided remains after the pages themselves are gone.
         """
+        record = self.get(nomination_id)
         with self._connection as connection:
+            if record is not None:
+                self._delete_captures(connection, record.student_id, nomination_id)
             cursor = connection.execute(
                 "DELETE FROM evidence WHERE nomination_id = ?", (nomination_id,)
             )
             return cursor.rowcount
+
+    @staticmethod
+    def _delete_captures(
+        connection: sqlite3.Connection, student_id: str, nomination_id: str
+    ) -> None:
+        """Delete a nomination's pictures, and the student's upload copies of its pages.
+
+        Run before the evidence rows go, because the upload copies are found through
+        them.
+        """
+        connection.execute(
+            """
+            DELETE FROM issuer_captures
+            WHERE nomination_id = ''
+              AND student_id = ?
+              AND document_id IN (SELECT document_id FROM evidence WHERE nomination_id = ?)
+            """,
+            (student_id, nomination_id),
+        )
+        connection.execute(
+            "DELETE FROM issuer_captures WHERE nomination_id = ?", (nomination_id,)
+        )
+
+    @staticmethod
+    def _sweep_staged_captures(connection: sqlite3.Connection) -> None:
+        """Delete upload copies of pictures that were never attached and have expired."""
+        connection.execute(
+            "DELETE FROM issuer_captures WHERE nomination_id = '' AND captured_at < ?",
+            (_hours_ago(STAGED_CAPTURE_HOURS),),
+        )
+
+    # ----------------------------------------------------------------------
+    # Pictures of issuers' pages (src/verification/capture.py)
+    # ----------------------------------------------------------------------
+
+    def stage_capture(self, student_id: str, document_id: str, capture: PageCapture) -> None:
+        """Hold a picture taken at upload until the document joins a nomination.
+
+        Also deletes every held picture older than ``STAGED_CAPTURE_HOURS`` that was
+        never attached, so retention is enforced by the writes that create the need
+        for it - and by start-up, and by a decision on the nomination the file joined -
+        rather than by a job someone has to remember to run.
+        """
+        with self._connection as connection:
+            self._sweep_staged_captures(connection)
+            connection.execute(
+                """
+                INSERT INTO issuer_captures (student_id, document_id, nomination_id, issuer,
+                                             url, final_url, captured_at, name_sought,
+                                             names_holder, marked, media_type, image,
+                                             page_text)
+                VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (student_id, document_id, nomination_id) DO UPDATE SET
+                    issuer       = excluded.issuer,
+                    url          = excluded.url,
+                    final_url    = excluded.final_url,
+                    captured_at  = excluded.captured_at,
+                    name_sought  = excluded.name_sought,
+                    names_holder = excluded.names_holder,
+                    marked       = excluded.marked,
+                    media_type   = excluded.media_type,
+                    image        = excluded.image,
+                    page_text    = excluded.page_text
+                """,
+                (
+                    student_id,
+                    document_id,
+                    capture.issuer_name,
+                    capture.url,
+                    capture.final_url,
+                    capture.captured_at,
+                    int(capture.name_sought),
+                    int(capture.names_holder),
+                    int(capture.marked),
+                    capture.media_type,
+                    capture.image,
+                    capture.page_text,
+                ),
+            )
+
+    def staged_capture(self, student_id: str, document_id: str) -> PageCapture | None:
+        """The picture this student's upload of this document produced, while it is held."""
+        row = self._connection.execute(
+            "SELECT * FROM issuer_captures WHERE student_id = ? AND document_id = ?"
+            " AND nomination_id = '' AND captured_at >= ?",
+            (student_id, document_id, _hours_ago(STAGED_CAPTURE_HOURS)),
+        ).fetchone()
+        return _to_capture(row) if row is not None else None
+
+    def adopt_capture(self, nomination_id: str, student_id: str, document_id: str) -> bool:
+        """Copy a held picture to the nomination its document was attached to.
+
+        Copied rather than moved, so the same file attached to a second draft
+        carries its picture there too. Returns whether there was one to copy.
+        """
+        with self._connection as connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO issuer_captures (student_id, document_id, nomination_id, issuer,
+                                             url, final_url, captured_at, name_sought,
+                                             names_holder, marked, media_type, image,
+                                             page_text)
+                SELECT student_id, document_id, ?, issuer, url, final_url, captured_at,
+                       name_sought, names_holder, marked, media_type, image, page_text
+                FROM issuer_captures
+                WHERE student_id = ? AND document_id = ? AND nomination_id = ''
+                  AND captured_at >= ?
+                ON CONFLICT (student_id, document_id, nomination_id) DO UPDATE SET
+                    issuer       = excluded.issuer,
+                    url          = excluded.url,
+                    final_url    = excluded.final_url,
+                    captured_at  = excluded.captured_at,
+                    name_sought  = excluded.name_sought,
+                    names_holder = excluded.names_holder,
+                    marked       = excluded.marked,
+                    media_type   = excluded.media_type,
+                    image        = excluded.image,
+                    page_text    = excluded.page_text
+                """,
+                (nomination_id, student_id, document_id, _hours_ago(STAGED_CAPTURE_HOURS)),
+            )
+            return cursor.rowcount > 0
+
+    def captures_for(self, nomination_id: str) -> list[tuple[str, PageCapture]]:
+        """Every picture held for one nomination, by document id, without the image.
+
+        Only for documents still held as evidence: a picture is shown beside a page,
+        and a picture of an issuer's answer about a page nobody can open is not.
+        """
+        rows = self._connection.execute(
+            """
+            SELECT captures.student_id, captures.document_id, captures.nomination_id,
+                   captures.issuer, captures.url, captures.final_url,
+                   captures.captured_at, captures.name_sought, captures.names_holder,
+                   captures.marked, captures.media_type, x'' AS image,
+                   captures.page_text
+            FROM issuer_captures AS captures
+            JOIN evidence ON evidence.nomination_id = captures.nomination_id
+                         AND evidence.document_id = captures.document_id
+            WHERE captures.nomination_id = ?
+            ORDER BY evidence.added_at
+            """,
+            (nomination_id,),
+        ).fetchall()
+        return [(row["document_id"], _to_capture(row)) for row in rows]
+
+    def read_capture(self, nomination_id: str, document_id: str) -> PageCapture | None:
+        """One nomination's picture of one document's issuer page, image included."""
+        row = self._connection.execute(
+            """
+            SELECT captures.* FROM issuer_captures AS captures
+            JOIN evidence ON evidence.nomination_id = captures.nomination_id
+                         AND evidence.document_id = captures.document_id
+            WHERE captures.nomination_id = ? AND captures.document_id = ?
+            """,
+            (nomination_id, document_id),
+        ).fetchone()
+        return _to_capture(row) if row is not None else None
 
     # ----------------------------------------------------------------------
     # The claim ledger (docs/data_gaps.md §7)

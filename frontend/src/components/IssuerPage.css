@@ -1,0 +1,85 @@
+/* A picture of an issuer's page, beside the certificate it answers for.
+ *
+ * Collapsed to a screen-height preview by default: the part of a record page that
+ * matters - the name, the event, the issuer's own status line - is at the top, and
+ * a reviewer with sixty nominations should not scroll past footers to reach the
+ * next panel. One click shows the whole page. Colour comes from the shared tokens.
+ */
+
+.shot {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2);
+}
+
+.shot + .shot {
+  margin-top: calc(var(--step) * 5);
+  padding-top: calc(var(--step) * 5);
+  border-top: 1px dashed var(--rule-soft);
+}
+
+.shot__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--step);
+}
+
+.shot__title {
+  font-family: var(--body);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.shot__frame {
+  display: block;
+  width: 100%;
+  max-height: 22rem;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 0.75);
+  background: var(--surface);
+  cursor: zoom-in;
+}
+
+.shot__frame--whole {
+  max-height: none;
+  cursor: zoom-out;
+}
+
+.shot__frame:focus-visible {
+  outline: 2px solid var(--met);
+  outline-offset: 2px;
+}
+
+.shot__img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.shot__caption {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 1);
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.shot__meta {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--ink-faint);
+  overflow-wrap: anywhere;
+}
+
+.shot__meta a {
+  color: var(--met);
+  text-underline-offset: 3px;
+}

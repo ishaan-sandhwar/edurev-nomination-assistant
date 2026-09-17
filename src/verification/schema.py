@@ -23,7 +23,7 @@ honest reading is that nobody has checked yet.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 
 # Words this module must never emit about a document, in any field a human
@@ -202,6 +202,9 @@ class IssuerLink:
     # The issuer's page checks the certificate by reading its QR code rather than
     # by looking an identifier up (src/verification/signed_qr.py).
     scans_qr: bool = False
+    # The address itself was read out of the QR code printed on the certificate,
+    # rather than built here from an identifier.
+    from_qr: bool = False
 
     @property
     def instruction(self) -> str:
@@ -210,6 +213,11 @@ class IssuerLink:
             return (
                 f"{self.issuer_name} checks a certificate by scanning its QR code on "
                 "the page that opens."
+            )
+        if self.from_qr:
+            return (
+                f"Opens {self.issuer_name}'s own page for this certificate, at the "
+                "address in the QR code printed on it."
             )
         if not self.is_search_form:
             return f"Opens {self.issuer_name}'s record for this identifier."
@@ -222,6 +230,39 @@ class IssuerLink:
             f"{self.issuer_name} verifies by search. Enter the identifier "
             "on the page that opens."
         )
+
+
+@dataclass(frozen=True)
+class PageCapture:
+    """A picture of the issuer's own page, taken the moment this system opened it.
+
+    The reason it exists is the committee, not the system. "Issuer-confirmed" on a
+    badge asks a reviewer to take this system's word; a picture of the issuer's page
+    with the holder's name on it lets them read the issuer's answer for themselves,
+    which is the claim design rules §2 rule 2 allows this system to make.
+
+    It is the page as the issuer's own site rendered it. The one thing added is an
+    outline around the holder's name where it was found, and ``marked`` says whether
+    one was drawn, so nobody has to guess which marks are the issuer's.
+
+    It shows a student's name, so it is held exactly as long as the documents are
+    and deleted with them (design rules §5). It never enters a cache.
+    """
+
+    url: str  # the address that was opened
+    final_url: str  # where the page ended up, after any redirect
+    issuer_name: str
+    captured_at: str  # ISO-8601, UTC, to the second
+    image: bytes = field(repr=False)  # PNG; kept out of repr so a log line stays a line
+    # Whether a name had been read off the certificate to look for at all.
+    name_sought: bool = False
+    names_holder: bool = False
+    marked: bool = False
+    media_type: str = "image/png"
+    # The page's visible words, so a reviewer's screen can say whether the name
+    # given in the nomination appears on it when none could be read off the
+    # certificate. Held and deleted with the picture, which shows the same words.
+    page_text: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True)
@@ -265,6 +306,11 @@ class DocumentVerification:
     # names - a signature that does not check against the key held, or one that
     # checks for a name written differently from the page's.
     asks_for_a_person: bool = False
+
+    # The issuer's page as it looked when it was opened, where a browser opened it
+    # (src/verification/capture.py). Never serialised with the rest: the picture is
+    # stored beside the documents and served on its own authorised route.
+    capture: PageCapture | None = None
 
     @property
     def badge(self) -> str:

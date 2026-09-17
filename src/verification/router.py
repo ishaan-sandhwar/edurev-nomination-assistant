@@ -57,6 +57,7 @@ from src.committee import names
 from src.extraction.schema import Extraction
 from src.verification.issuers import (
     Issuer,
+    VerifyMode,
     any_registered_issuer,
     domain_of,
     find,
@@ -294,6 +295,41 @@ def _page_names_the_holder(page_text: str, candidate_name: str) -> bool:
     return bool(re.search(reversed_pattern, haystack))
 
 
+def _address_names_the_holder(url: str, candidate_name: str) -> bool:
+    """True when the address itself carries the holder's name.
+
+    A page opened at such an address may be repeating what it was asked for - a
+    search page printing "no results for Ishaan Sandhwar" carries the name exactly
+    as a record does. Every address opened here comes from a document, so a name
+    in the address is a name the document put there, and a page showing it back
+    proves nothing about the issuer's records.
+    """
+    from urllib.parse import unquote_plus
+
+    return _page_names_the_holder(unquote_plus(url or ""), candidate_name)
+
+
+def reads_as_the_record(url: str, issuer: Issuer, candidate_name: str) -> str:
+    """Why a page at this address may not confirm anything, or "" when it may.
+
+    Two things stop a page carrying the holder's name from standing as the issuer's
+    record, and both are facts about the address rather than about the page: the
+    address has a shape the issuer uses for something other than one certificate,
+    or it carries the holder's name for the page to repeat.
+    """
+    if not issuer.is_record_address(url):
+        return (
+            f"The address is on {issuer.name}'s domain but is not shaped like one of "
+            f"{issuer.name}'s certificate pages, so a name on it is not read as a record."
+        )
+    if _address_names_the_holder(url, candidate_name):
+        return (
+            "The address itself carries the holder's name, so the page could be "
+            "repeating it back. A name on that page is not read as a record."
+        )
+    return ""
+
+
 def handle_public_url(
     credential: ExtractedCredential,
     issuer: Issuer,
@@ -318,6 +354,14 @@ def handle_public_url(
         )
 
     url = _address_for(credential, issuer)
+    if not url and issuer.mode is VerifyMode.QR_ONLY and not credential.qr_url:
+        return _with(
+            result,
+            CheckOutcome.NOT_ATTEMPTED,
+            f"{issuer.name} publishes each certificate's page only at the address in "
+            "its QR code, and no code was read from this file. Scanning the code on "
+            "the certificate opens that page.",
+        )
     if not url:
         return _with(
             result,
@@ -385,6 +429,13 @@ def handle_public_url(
         )
 
     page_text = _visible_text(response.text)
+    # Both ends of the redirect chain: the address the document supplied, and the
+    # one the page was actually served from.
+    refusal = reads_as_the_record(url, issuer, credential.candidate_name) or reads_as_the_record(
+        landed, issuer, credential.candidate_name
+    )
+    if refusal and _page_names_the_holder(page_text, credential.candidate_name):
+        return _with(result, CheckOutcome.ANSWERED, refusal, url=url)
     if _page_names_the_holder(page_text, credential.candidate_name):
         return _with(
             result,
@@ -422,6 +473,8 @@ def _address_for(credential: ExtractedCredential, issuer: Issuer) -> str:
     printed = credential.qr_url.strip()
     if printed and is_registered_domain(printed, issuer):
         return printed
+    if issuer.mode is VerifyMode.QR_ONLY:
+        return ""  # nothing printed in text builds this issuer's address
     return issuer.url_for(credential.certificate_id) if credential.certificate_id else ""
 
 
@@ -802,6 +855,10 @@ class VerificationRouter:
             return Route.NONE
         if issuer.key in ROUTES:
             return ROUTES[issuer.key]
+        if issuer.mode is VerifyMode.QR_ONLY:
+            # The QR code's address is read like any public record page. With no
+            # code there is no address, and the handler says so instead of guessing.
+            return Route.PUBLIC_URL
         return Route.PUBLIC_URL if issuer.is_fetchable else Route.WEB_AUTOMATION
 
     @staticmethod
@@ -902,8 +959,15 @@ def credential_from(
         # handler checks it again before fetching; passing an unrecognised domain
         # this far would mean the check was the only thing standing between a
         # document and an arbitrary address.
+        #
+        # The QR code's address first. It used to be dropped here: this read only
+        # the text layer's link, so a certificate whose address exists only in its
+        # code - every scan, and every Unstop and Examly certificate - reached the
+        # handler with no address at all.
         qr_url=(
-            verification.printed_link
+            verification.link.url
+            if verification.link is not None and verification.link.from_qr
+            else verification.printed_link
             if verification.printed_link_origin is LinkOrigin.ISSUER_DOMAIN
             else ""
         ),
@@ -930,6 +994,13 @@ def check_document(
     # Already settled by the status line. Nothing here overturns a denial, and a
     # confirmation needs no second opinion.
     if verification.outcome in (CheckOutcome.CONFIRMED, CheckOutcome.NO_RECORD):
+        return verification
+
+    # Already opened in a browser, which read the page this fetch would read - after
+    # its script had run - and kept a picture of it (src/verification/capture.py).
+    # A plain fetch adds a second request to the issuer and nothing else, except the
+    # chance of a note saying the page could not be read beside a picture of it.
+    if verification.capture is not None:
         return verification
 
     credential = credential_from(verification, extraction)

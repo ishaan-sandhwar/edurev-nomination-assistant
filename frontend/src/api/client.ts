@@ -481,6 +481,21 @@ export async function openEvidence(
   return URL.createObjectURL(await response.blob());
 }
 
+/* A picture of an issuer's page, from the `image_url` the server named for it.
+ *
+ * Fetched with the session header and handed back as a blob URL, for the reason a
+ * held page is: the route is authorized and an <img src> sends no header. Only a
+ * path this API serves is accepted, so a URL arriving in a payload cannot aim the
+ * session header anywhere else. The caller owns the URL and must revoke it. */
+export async function openCapture(imageUrl: string, signal?: AbortSignal): Promise<string> {
+  if (!/^\/api\/(captures|nominations\/[^/]+\/captures)\/[^/]+$/.test(imageUrl)) {
+    throw new ApiError("That picture is not one this system holds.", 400);
+  }
+  const response = await fetch(`${BASE}${imageUrl}`, { headers: authHeaders(), signal });
+  if (!response.ok) throw await toError(response, imageUrl);
+  return URL.createObjectURL(await response.blob());
+}
+
 /* ------------------------------------------------------ the decision sheet */
 
 /* The workbook a Category Incharge hands to the Examination and Attendance

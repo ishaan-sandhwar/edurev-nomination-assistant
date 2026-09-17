@@ -600,6 +600,9 @@ export interface NominationDetail extends NominationSummary {
   prior_claims: PriorClaimReport;
   /* Absent on a nomination served by an older build, so the panel checks for it. */
   name_check?: NameCheck;
+  /* The issuer pages this system opened for this packet's documents, from the
+     server's own copies. Absent on a nomination served by an older build. */
+  issuer_captures?: IssuerCapture[];
   history: HistoryEntry[];
 }
 
@@ -627,6 +630,32 @@ export interface IssuerLink {
   url: string;
   instruction: string;
   is_search_form: boolean;
+  /* The address was read out of the QR code printed on the certificate. */
+  from_qr?: boolean;
+}
+
+/* A picture of the issuer's own page, taken when this system opened it.
+ *
+ * Metadata only: the image is fetched from `image_url` with the session header,
+ * like a held page. On the student's upload that route serves the student's own
+ * copy; on a nomination it serves the server's copy, which is the one a reviewer
+ * is shown - never anything carried in the draft's payload. `caption` is phrased
+ * on the server and says which marks on the picture this system drew. */
+export interface IssuerCapture {
+  document_id: string;
+  issuer: string;
+  url: string;
+  final_url: string;
+  captured_at: string;
+  name_sought: boolean;
+  names_holder: boolean;
+  /* On a nomination only: the name the nomination gives appears on the page.
+     The student's own statement compared with the issuer's page - never a
+     confirmation of the certificate. */
+  names_student?: boolean;
+  marked: boolean;
+  image_url: string;
+  caption: string;
 }
 
 export interface DocumentVerification {
@@ -635,13 +664,16 @@ export interface DocumentVerification {
   badge: string;
   issuer: string;
   identifier: string;
-  outcome: "confirmed" | "no_record" | "unreachable" | "not_attempted";
+  outcome: "confirmed" | "answered" | "no_record" | "unreachable" | "not_attempted";
   link: IssuerLink | null;
   printed_link: string;
   printed_link_origin: "issuer_domain" | "unrecognised_domain" | "malformed" | "absent";
   identifier_confirmed: boolean;
   needs_attention: boolean;
   lines: string[];
+  /* Absent from a reading saved by an older build, and null where no browser
+     opened the issuer's page. */
+  capture?: IssuerCapture | null;
 }
 
 /* Which categories a document could support.

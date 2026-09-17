@@ -182,9 +182,32 @@ def read_payloads(data: bytes, kind: str) -> tuple[bytes, ...]:
     return _payloads_on(_render(data, kind))
 
 
+def _urls_in_payloads(payloads: tuple[bytes, ...]) -> tuple[str, ...]:
+    """The payloads that are plain http(s) addresses, as text.
+
+    OpenCV and zxing-cpp do not find the same codes. A small code on a busy
+    background - LPU's CodeXtreme certificate, printed through Examly - is read by
+    zxing-cpp and missed by OpenCV entirely, so an address that only zxing-cpp
+    found would otherwise never become a link. The same filter applies as to any
+    decoded address: text, a web scheme, and nothing else.
+    """
+    found: list[str] = []
+    for raw in payloads:
+        try:
+            value = raw.decode("utf-8").strip()
+        except UnicodeDecodeError:
+            continue  # a binary record, such as Springboard's signed ZIP
+        if URL_SCHEME.match(value) and not any(char.isspace() for char in value):
+            found.append(value)
+    return tuple(found)
+
+
 def read_codes(data: bytes, kind: str) -> tuple[tuple[str, ...], tuple[bytes, ...]]:
     """Addresses and raw payloads together, from one rendering of the document."""
     if not (available() or payload_decoder_available()):
         return (), ()
     images = _render(data, kind)
-    return _urls_on(images), _payloads_on(images)
+    payloads = _payloads_on(images)
+    urls = list(_urls_on(images))
+    urls.extend(url for url in _urls_in_payloads(payloads) if url not in urls)
+    return tuple(urls), payloads

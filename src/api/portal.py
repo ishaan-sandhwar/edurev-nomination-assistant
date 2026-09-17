@@ -58,7 +58,12 @@ from src.api.security import (
     WorkflowSession,
     require,
 )
-from src.api.serialize import suggestions_to_json, to_json, verification_to_json
+from src.api.serialize import (
+    capture_to_json,
+    suggestions_to_json,
+    to_json,
+    verification_to_json,
+)
 from src.committee.draft import draft_claim
 from src.committee.draft import to_json as draft_to_json
 from src.committee.names import NameCrossMatch, cross_match
@@ -83,6 +88,7 @@ from src.extraction.qr import read_codes as read_qr_codes
 from src.extraction.security import MAX_IMAGE_PIXELS, validate_upload
 from src.schemas import Category
 from src.suggest.route import suggest as suggest_categories
+from src.verification.capture import capture_enabled, capture_issuer_page, names_the_student
 from src.verification.live import check as check_issuer
 from src.verification.router import check_document as route_check
 from src.verification.signed_qr import check_signed_credential
@@ -290,20 +296,32 @@ async def extract_document(
     codes, payloads = read_qr_codes(
         data, validate_upload(data, file.filename or "").detected_kind
     )
-    # Four stages, each doing what the one before it cannot. `verify_extraction`
-    # decides offline what is checkable and builds the address. `check_issuer`
-    # asks the six issuers that publish a per-record URL and reads the status
-    # line. `route_check` reads the page that status line came from - so an
-    # issuer's own page carrying the holder's name becomes a confirmation - and
-    # takes the routes that are not a fetch at all, such as Oracle's credential
-    # arriving by mail. `check_signed_credential` checks a record the issuer signed
-    # into the QR code itself, offline, against the key the issuer publishes. Each
-    # is gated separately and each returns its input untouched when its gate is off.
+    # Five stages, each doing what the one before it cannot. `verify_extraction`
+    # decides offline what is checkable and builds the address - or takes the one in
+    # the QR code. `check_issuer` asks the issuers that publish a per-record URL and
+    # reads the status line. `capture_issuer_page` opens that record page in a
+    # browser, reads it for the holder's name, and keeps a picture of it for the
+    # committee. `route_check` reads, with a plain fetch, any page the browser did
+    # not, and takes the routes that are not a fetch at all, such as Oracle's
+    # credential arriving by mail. `check_signed_credential` checks a record the
+    # issuer signed into the QR code itself, offline, against the key the issuer
+    # publishes. Each is gated separately and each returns its input untouched when
+    # its gate is off.
+    store = get_store()
+    checked = check_issuer(verify_extraction(extraction, text, qr_urls=codes))
+    earlier = (
+        store.staged_capture(session.subject_id, extraction.document_id)
+        if capture_enabled()
+        else None
+    )
+    checked = await capture_issuer_page(checked, extraction, earlier=earlier)
+    if checked.capture is not None and checked.capture is not earlier:
+        # Held server-side against this student and this file, never handed to the
+        # browser to carry: the reviewer's copy is made from this row when the file
+        # is attached to a nomination.
+        store.stage_capture(session.subject_id, extraction.document_id, checked.capture)
     provenance = check_signed_credential(
-        route_check(
-            check_issuer(verify_extraction(extraction, text, qr_urls=codes)),
-            extraction,
-        ),
+        route_check(checked, extraction),
         extraction,
         payloads,
     )
@@ -799,6 +817,24 @@ def read_nomination(session: WorkflowSession, nomination_id: str) -> dict[str, A
         # stated identity can be edited after the draft was written. Reports a
         # difference and never a finding (see src/committee/names.py).
         "name_check": names_to_json(_name_cross_match(record)),
+        # What each issuer's own page showed when this system opened it, from this
+        # server's copies rather than the draft's payload - which came through the
+        # student's browser. The image is fetched separately, on the route below.
+        #
+        # Where no name could be read off the certificate, the name this nomination
+        # gives is looked for on the page instead - and reported as exactly that,
+        # the student's own statement compared with the issuer's page. Computed on
+        # every read, because the student can correct their stated name on a draft.
+        "issuer_captures": [
+            capture_to_json(
+                capture,
+                document_id,
+                f"/api/nominations/{nomination_id}/captures/{document_id}",
+                names_student=bool(record.identity.is_supplied)
+                and names_the_student(capture, record.identity.full_name),
+            )
+            for document_id, capture in store.captures_for(nomination_id)
+        ],
         "history": [
             {
                 "actor_role": event.actor_role.value,
@@ -1148,6 +1184,10 @@ async def attach_evidence(
         document_type=extraction.document_type.value,
         issuer=extraction.value("organization") or "",
     )
+    # The picture of the issuer's page this file's upload produced, if there was
+    # one, joins the nomination with the file. Taken from this server's own copy,
+    # never from anything the browser sent.
+    store.adopt_capture(nomination_id, session.subject_id, extraction.document_id)
     # Attaching to a nomination already with a reviewer is the one way a page can
     # join a live claim after submission, so the ledger is brought up to date here
     # too. A draft records nothing: a draft is not a submission
@@ -1236,9 +1276,14 @@ def open_evidence(session: WorkflowSession, nomination_id: str, document_id: str
     if held.media_type not in INLINE_MEDIA_TYPES:  # pragma: no cover - write path refuses these
         raise HTTPException(status_code=415, detail="That page cannot be shown inline.")
 
+    return _inline(held.body, held.media_type)
+
+
+def _inline(body: bytes, media_type: str) -> Response:
+    """Held bytes served for reading in place, and for nothing else."""
     return Response(
-        content=held.body,
-        media_type=held.media_type,
+        content=body,
+        media_type=media_type,
         headers={
             "Content-Disposition": "inline",
             # Without this a browser may decide the bytes are something other than
@@ -1260,3 +1305,36 @@ def open_evidence(session: WorkflowSession, nomination_id: str, document_id: str
             "Cache-Control": "private, no-store",
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# Pictures of issuers' pages
+# ---------------------------------------------------------------------------
+
+
+@router.get("/api/captures/{document_id}")
+def open_staged_capture(session: StudentSession, document_id: str) -> Response:
+    """The picture this student's own upload produced, before it joins a nomination.
+
+    Keyed on the signed-in student as well as the document, so a document id is
+    not a way to see a picture of someone else's issuer page.
+    """
+    capture = get_store().staged_capture(session.subject_id, document_id)
+    if capture is None:
+        raise HTTPException(status_code=404, detail="No picture is held for that file.")
+    return _inline(capture.image, capture.media_type)
+
+
+@router.get("/api/nominations/{nomination_id}/captures/{document_id}")
+def open_capture(session: WorkflowSession, nomination_id: str, document_id: str) -> Response:
+    """One picture of an issuer's page, for anyone who may see the nomination."""
+    store = get_store()
+    if not store.can_see(
+        session.role, session.subject_id, nomination_id, session.category
+    ):
+        raise HTTPException(status_code=404, detail="No such nomination.")
+
+    capture = store.read_capture(nomination_id, document_id)
+    if capture is None:
+        raise HTTPException(status_code=404, detail="That picture is no longer held.")
+    return _inline(capture.image, capture.media_type)
