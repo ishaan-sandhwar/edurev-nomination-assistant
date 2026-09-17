@@ -505,7 +505,7 @@
     </p>
     <div class="stamp">
       <span><b>Updated</b> 17 September 2026</span>
-      <span><b>Tests</b> 1,211 passing</span>
+      <span><b>Tests</b> 1,255 passing</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
       <span><b>Issuers</b> 19 of 19 routed, 1 checked by signature</span>
     </div>
@@ -1068,6 +1068,16 @@
               <td><span class="chip chip--unknown">all routed, forms unproven</span></td>
             </tr>
             <tr>
+              <td>Simplilearn &mdash; Accredible credential page</td>
+              <td>Rendered page, controls first; confirmed only with the holder&rsquo;s name and Simplilearn on it</td>
+              <td><span class="chip chip--unknown">controls proven live; printed id not yet confirmed as the Accredible id</span></td>
+            </tr>
+            <tr>
+              <td>Course mapping &mdash; synthetic syllabus</td>
+              <td>Five topics the local model imagines for a bare title, widening the query</td>
+              <td><span class="chip chip--unknown">off by default; not measured against title-only</span></td>
+            </tr>
+            <tr>
               <td>Discovery agent &mdash; unknown issuers</td>
               <td>LangGraph: QR or search &rarr; portal &rarr; recipe &rarr; control run &rarr; candidate for approval</td>
               <td><span class="chip chip--unknown">built and tested; not yet run on a real unknown issuer</span></td>
@@ -1366,6 +1376,27 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">17 Sep 2026</div>
+          <p class="log__what">
+            <b>Simplilearn, RSA signatures, and a synthetic syllabus &mdash; with one requested
+            address that turned out to be wrong.</b>
+            The Simplilearn check was asked for at <code>certificates.simplilearn.com/[id]</code>.
+            Probed first: that host is an Amazon S3 bucket answering 403 for any key it does not
+            hold, so every genuine certificate would have read as missing. Simplilearn&rsquo;s own
+            verification directory is an Accredible embed, and an Accredible credential page
+            returns the same 200 shell for any id &mdash; only the rendered page says it cannot
+            find one. So the recipe renders <code>credential.net</code> pages: the fixed
+            <code>DUMMY_TEST_99999</code> and a shape-matched id first, each of which must show
+            the not-found message and never the name, then the real id, confirmed only when the
+            page names the holder and Simplilearn. Run live with a placeholder: 9.6 s, controls
+            clean. The QR signature check now also takes RsaSignature2018 and PEM keys, with an
+            async file-level entry point that makes no network call. And a bare certificate title
+            can be widened with five topics the local model imagines for it &mdash; labelled
+            synthetic, off by default, and not measured against the title-only query, because the
+            only mapping labels here are synthetic. <b>44 new tests.</b>
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">17 Sep 2026</div>
           <p class="log__what">

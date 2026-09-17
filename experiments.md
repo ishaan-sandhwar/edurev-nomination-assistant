@@ -4,6 +4,47 @@ What was tried, what the numbers were, what it changed. Newest first.
 
 ---
 
+## 2026-09-17 (evening) - three requested modules, and one address pattern that was wrong
+
+**Asked for:** an offline QR signature verifier (Ed25519 or RSA), a Simplilearn recipe at
+`https://certificates.simplilearn.com/[CERT_ID]` with a dummy-id check first, and a
+synthetic 5-topic syllabus from the local model for course mapping.
+
+**The Simplilearn address was probed before anything was built.**
+
+| Address | What it answered |
+|---|---|
+| `certificates.simplilearn.com/DUMMY_TEST_99999` | 403 AccessDenied from Amazon S3 behind CloudFront - a bucket; a missing key and a wrong pattern look identical |
+| `verify.simplilearn.com` | 200, "Master Program, PGP certificates issued after July 15th 2020"; the directory is an Accredible frame calling `api.accredible.com` |
+| `www.credential.net/DUMMY_TEST_99999` and `/48213317` | 200 with the same 26,317-byte page for both - a JavaScript shell |
+| Same, rendered | "Oops! We can't seem to find what you're looking for." - still rendered with every request off `credential.net`/`accredible.com` blocked |
+
+A recipe on the requested address would have reported every genuine certificate as not
+found. It was built on the rendered Accredible page instead: the fixed dummy and a
+shape-matched control first (each must render the not-found message and never the
+name), then the real id, confirmed only when the page names the holder and Simplilearn.
+**Live run with a placeholder id and name: 9.6 s, both controls clean, placeholder
+NOT_FOUND.** Not yet proven: that the id printed on a Simplilearn certificate is the
+Accredible id - so NOT_FOUND maps to an answer for a person, never to "no record".
+
+**QR verifier.** `signed_qr` gained RsaSignature2018 (JWS `PS256`, RSASSA-PSS SHA-256)
+beside Ed25519Signature2018, and keys as PEM or base58; `qr_verifier.verify_certificate_qr`
+is the async file-level entry point returning `verified / signed_name / name_match /
+reason`. The Ed25519 path still checks the issuer's own sample (live script rerun). The
+RSA path is proven only against its own signer. A test fails if any non-loopback
+connection or DNS lookup is attempted; Windows' asyncio connects a loopback pair to wake
+its own loop, which a first version of that guard mistook for a network call.
+
+**Synthetic syllabus.** Query expansion on the certificate side only (HyDE-style), local
+Qwen2.5-3B, greedy, cached per title, off unless `MAPPING_QUERY_EXPANSION` is set. Live,
+"Deep Learning Specialization" in 29.3 s including the model load: Introduction to Neural
+Networks; Convolutional Neural Networks (CNNs); Recurrent Neural Networks (RNNs) and
+Long Short Term Memory (LSTM); Advanced Optimization Techniques in Deep Learning; Transfer
+Learning and Its Applications. **No retrieval figure is claimed:** the only mapping labels
+in the repository are synthetic, so title-only against expanded cannot yet be scored.
+
+**Tests:** 44 new, 1,255 total; ruff clean.
+
 ## 2026-09-17 (later) - a discovery agent, and the attack the one-prompt version falls to
 
 **Goal:** verify issuers the registry has never seen. Prompted by a batch coordinator's

@@ -1,0 +1,395 @@
+<title>Nomination Assistant Brief</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
+
+<style>
+  /* Same palette as the project's runbook and portal, so the brief reads as part
+     of the same system. The accent is chrome only. */
+  :root {
+    color-scheme: light;
+    --paper: #fbf7f1;
+    --surface: #ffffff;
+    --surface-2: #f4ede3;
+    --ink: #1a1713;
+    --ink-soft: #5b5349;
+    --ink-faint: #8c8478;
+    --rule: #e3dacd;
+    --brand: #a54f07;
+    --brand-wash: #fdf1e0;
+    --met: #1f6b5c;
+    --gap: #a03c24;
+    --display: "Source Serif 4", "Iowan Old Style", Georgia, serif;
+    --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+    --step: 4px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --paper: #14110d;
+      --surface: #1c1813;
+      --surface-2: #262019;
+      --ink: #ece6dc;
+      --ink-soft: #a89f92;
+      --ink-faint: #7d7568;
+      --rule: #332c23;
+      --brand: #f0902f;
+      --brand-wash: #2c2015;
+      --met: #56b7a0;
+      --gap: #e28a6b;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --paper: #14110d;
+    --surface: #1c1813;
+    --surface-2: #262019;
+    --ink: #ece6dc;
+    --ink-soft: #a89f92;
+    --ink-faint: #7d7568;
+    --rule: #332c23;
+    --brand: #f0902f;
+    --brand-wash: #2c2015;
+    --met: #56b7a0;
+    --gap: #e28a6b;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 15px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .bar {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 2;
+    background: var(--paper);
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .bar__inner {
+    max-width: 50rem;
+    margin: 0 auto;
+    padding: calc(var(--step) * 3) calc(var(--step) * 5);
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--step) * 3);
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .bar__label {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+  }
+
+  .copy {
+    font: 600 0.9rem var(--body);
+    color: #fff;
+    background: var(--brand);
+    border: 0;
+    border-radius: calc(var(--step) * 2);
+    padding: calc(var(--step) * 2.5) calc(var(--step) * 5);
+    cursor: pointer;
+  }
+
+  :root[data-theme="dark"] .copy,
+  :root:not([data-theme="light"]) .copy { color: var(--paper); }
+
+  .copy:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  .copy__status {
+    font-size: 0.85rem;
+    color: var(--met);
+    min-height: 1.2em;
+  }
+
+  main {
+    max-width: 50rem;
+    margin: 0 auto;
+    padding: calc(var(--step) * 8) calc(var(--step) * 5) calc(var(--step) * 20);
+  }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    margin: 0 0 calc(var(--step) * 2);
+  }
+
+  h1 {
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: clamp(1.9rem, 5vw, 2.6rem);
+    line-height: 1.1;
+    margin: 0 0 calc(var(--step) * 4);
+    text-wrap: balance;
+  }
+
+  h2 {
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: 1.35rem;
+    line-height: 1.25;
+    margin: calc(var(--step) * 10) 0 calc(var(--step) * 3);
+    padding-top: calc(var(--step) * 4);
+    border-top: 1px solid var(--rule);
+    text-wrap: balance;
+  }
+
+  h3 {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: calc(var(--step) * 6) 0 calc(var(--step) * 2);
+  }
+
+  p { margin: 0 0 calc(var(--step) * 3); }
+  ul, ol { margin: 0 0 calc(var(--step) * 3); padding-left: calc(var(--step) * 6); }
+  li { margin-bottom: calc(var(--step) * 1.5); }
+  li > ul { margin-top: calc(var(--step) * 1.5); }
+
+  .ask {
+    background: var(--brand-wash);
+    border-radius: calc(var(--step) * 2.5);
+    padding: calc(var(--step) * 4) calc(var(--step) * 5);
+    margin: calc(var(--step) * 4) 0;
+  }
+
+  .ask p:last-child { margin-bottom: 0; }
+
+  .rules li::marker { color: var(--brand); font-weight: 600; }
+
+  .scroller { overflow-x: auto; margin: 0 0 calc(var(--step) * 4); }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  th, td {
+    text-align: left;
+    vertical-align: top;
+    padding: calc(var(--step) * 2) calc(var(--step) * 3);
+    border-bottom: 1px solid var(--rule);
+  }
+
+  th {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+  }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.85em;
+    background: var(--surface-2);
+    border-radius: 3px;
+    padding: 1px 4px;
+  }
+
+  .small { font-size: 0.88rem; color: var(--ink-soft); }
+</style>
+
+<div class="bar">
+  <div class="bar__inner">
+    <span class="bar__label">Paste into Gemini</span>
+    <span class="copy__status" id="copy-status" role="status" aria-live="polite"></span>
+    <button type="button" class="copy" id="copy-button">Copy for Gemini</button>
+  </div>
+</div>
+
+<main>
+  <article id="brief">
+    <p class="eyebrow">Project summary for an outside review &middot; 17 September 2026</p>
+    <h1>Nomination Assistant Brief</h1>
+
+    <div class="ask">
+      <p><b>What I want from you.</b> Read this summary of my final-year project, then suggest new, concrete ideas the system could add — especially ways to verify certificates and evidence automatically. For every idea, say: what it does; which data source, website or API it needs, and whether that source is really public (please check, do not assume); whether it fits in the next 3 days or later; and which of the hard rules below it might brush against. Do not re-suggest the traps listed near the end — they were already tried and fail.</p>
+    </div>
+
+    <h2>1. The scheme and the problem</h2>
+    <p>Lovely Professional University runs <b>EDU Revolution</b>: a student can turn an achievement — a certification, an internship, a project, revenue they earned, community service — into an academic benefit such as course equivalence, a grade upgrade, CA or mid-term relaxation, attendance benefit or duty leave. There are nine categories with published criteria (Revenue Generation, NPTEL / Proctored MOOC, Projects, Internship Beyond Curriculum, Recognition of Prior Learning, Grade Upgradation, Community Service, 10% Attendance Benefit, Duty Leave) and three on the portal with no published criteria.</p>
+    <p>Three frictions today:</p>
+    <ol>
+      <li><b>Manual evidence review.</b> The Standing Committee reads every certificate, offer letter, stipend proof, bank statement, NGO certificate and photo by hand, per nomination.</li>
+      <li><b>Course mapping is a judgement call.</b> Which course a benefit counts for is decided case by case; outside the NPTEL courses UMS already maps, there is no list a student can check.</li>
+      <li><b>Outcome uncertainty.</b> Two approval desks (Standing Committee, then one Category Incharge per category), no published timeline, no appeal — so students often do not apply.</li>
+    </ol>
+
+    <h2>2. What the system does</h2>
+    <p>It prepares a nomination end to end and then stops. The student uploads evidence; the system reads it, checks eligibility against the published rules, suggests course mappings, verifies what can be verified with the issuers themselves, and prepares a clean packet for the reviewers. Humans make every decision.</p>
+
+    <h2>3. Hard rules (any idea must respect these)</h2>
+    <ol class="rules">
+      <li>The system never approves or rejects anything.</li>
+      <li>It never issues a verdict on document authenticity — it may flag inconsistencies for a person, never say "fake" or "forged".</li>
+      <li>It never submits a nomination; a person confirms and submits.</li>
+      <li>It never writes to UMS (the university ERP) or any institutional system.</li>
+      <li>It never collects, stores or uses UMS credentials, and never logs into UMS.</li>
+      <li>Every terminal action needs explicit human confirmation.</li>
+      <li>Predictions are remediation guidance ("adding X helps"), never "do not apply".</li>
+      <li>Flags attach to documents, never to named students.</li>
+    </ol>
+
+    <h2>4. How it works: five stages</h2>
+    <div class="scroller">
+      <table>
+        <thead><tr><th>Stage</th><th>What it does</th><th>State</th></tr></thead>
+        <tbody>
+          <tr><td>A — Document understanding</td><td>Cascade, cheapest first: known certificate layouts and text-layer patterns → local OCR (RapidOCR) for scans → a vision model only when neither can read the page. Output is a closed field schema (organisation, role, dates, duration, stipend, holder name, verification id…). One upload per checklist row; no merged PDF.</td><td>Working</td></tr>
+          <tr><td>A1 — Page typing</td><td>13-class page classifier (scikit-learn) that abstains below a confidence floor. Evaluated by holding out whole templates: 1.000 with a random split versus 0.639 grouped — which is why grouped evaluation is mandatory.</td><td>Working</td></tr>
+          <tr><td>B — Eligibility</td><td>Rule engine, deliberately no ML: every published criterion is met, unmet with a stated reason, or unknown; blank inputs report "more information needed", never "ineligible"; contradictory published slabs are flagged, not silently resolved.</td><td>Working</td></tr>
+          <tr><td>C — Course mapping</td><td>Fine-tuned sentence-transformers bi-encoder (hard negatives mined from its own errors): P@1 0.600, MRR 0.755, Recall@10 1.000 on held-out queries. An added cross-encoder reranker <i>dropped</i> P@1 to 0.200 — it memorised its training queries — and is reported as a negative result. The corpus is 7 real courses with titles only (0% have syllabus text, floor 80%), so results are gated as not reportable.</td><td>Runs, not reportable</td></tr>
+          <tr><td>D — Approval prediction</td><td>Designed as a calibrated classifier; no historical outcomes were supplied by the declared cutoff, so it moved to future scope. A learning corpus is now written at each real decision, gated until 30 / 12 examples.</td><td>No data</td></tr>
+          <tr><td>E — Agentic orchestration</td><td>Tool-using planner with explicit state assembles the nomination. A deterministic planner scores 100% completion and 100% on a second metric (every required tool reached, nothing forbidden touched). A local 3B model planner scored 100% completion while never reading the uploaded documents; the second metric caught it at 33%, and the loop now refuses to finish while any applicable tool is unrun.</td><td>Working</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>5. Verification layer</h2>
+    <p>Every document gets a tier — <b>Issuer-confirmed</b>, <b>Checkable at issuer</b>, <b>Cross-document only</b> or <b>Attested only</b> — and "confirmed" only ever means the issuer's own system returned the record with the holder's name, never "this document is genuine".</p>
+    <ul>
+      <li><b>Public per-record pages</b> (Coursera, Udemy, HackerRank, Credly, Accredible, DOI): the page is fetched and read for the holder's name.</li>
+      <li><b>Search-form issuers</b> (NPTEL, SWAYAM, AWS, Cisco, IP India, the 80G register and others — 12 recipes): a headless browser (Playwright) fills the issuer's own form, with every request off the issuer's domains blocked. Recipes are written but not yet run against real credentials.</li>
+      <li><b>Oracle</b>: Oracle verifies to nobody without the holder. The student uses CertView → "Publish Credentials to Third Parties"; Oracle sends a link and, in a separate mail, a password, which the system reads from its own inbox (IMAP, read-only). Oracle's public badge page exists but needs a badge id, not the certificate id printed on the PDF.</li>
+      <li><b>Infosys Springboard</b>: its QR code holds a ZIP with a W3C Verifiable Credential (Sunbird RC, Ed25519Signature2018). The system checks the signature <i>offline</i> against Infosys's published key and compares the signed name with the printed one. Proven on the signed sample the issuer's own verify page ships; not yet on a real certificate.</li>
+      <li><b>Discovery agent</b> (LangGraph) for issuers nobody registered: a QR address goes straight to the portal, otherwise it searches (Tavily); it reads the page, has a model write a recipe (URL template or form selectors), runs it first with a made-up identifier — a portal that shows the holder's name for that just echoes input and is refused — then with the real one where allowed. Results are candidates; the Internal Team approves with a reason before anything is used.</li>
+    </ul>
+    <p>Also in the pipeline: uploads validated by file signature, PDFs scanned for active content, a pixel cap on images, instruction-shaped text in documents flagged (prompt-injection defence), and readings cached by content hash plus schema version.</p>
+
+    <h2>6. What reviewers get</h2>
+    <ul>
+      <li><b>Name cross-match</b> across every document in the packet (case, order and initials normalised), reported as a comparison, never a verdict.</li>
+      <li><b>Claim ledger</b>: a content hash and credential id recorded at submission, so a certificate already used for an accepted nomination is reported (the guide does not say whether reuse is allowed, so it is never ruled out).</li>
+      <li><b>Record match</b>: name, registration number, CGPA and attendance compared against the student record — today an example record per demo handle, not UMS.</li>
+      <li><b>Settled review points</b>: points the system already compared and found in agreement show as settled with no checkbox; settled never means approved.</li>
+      <li><b>Student note in English</b>: a local model (Qwen2.5-3B, 4-bit) rewrites Hinglish notes; any rewrite that loses a URL or a multi-digit number is discarded, and the original stays visible.</li>
+      <li><b>Claim title and description drafted</b> from the uploaded files on the local model; the student edits them.</li>
+      <li><b>Decision sheet (.xlsx)</b> for the Examination and Attendance departments, who act on approvals but do not use the portal.</li>
+    </ul>
+
+    <h2>7. Portals and roles</h2>
+    <p>React + TypeScript web app, mobile-friendly, with server-side role checks. Student; Standing Committee; Category Incharge (one per category — a session sees only its category); Internal Team (benefit catalogue and approval of discovered verification methods). Demo sign-in uses pseudonymous handles; there is no password field, because the only real credential would be UMS's.</p>
+
+    <h2>8. Stack and hardware</h2>
+    <p>Python 3.13, FastAPI, Pydantic, SQLite · sentence-transformers, scikit-learn, PyTorch + transformers (4-bit via bitsandbytes) · RapidOCR, OpenCV, pdfplumber, pypdfium2 · Playwright · LangGraph · pyld + cryptography (signatures) · zxing-cpp (binary QR) · React 19, TypeScript, Vite. Model providers are chosen from environment variables (Anthropic, OpenAI or Gemini — no vendor lock-in; Gemini is configured). Runs on a laptop: RTX 3050 with 4 GB VRAM, 16 GB RAM.</p>
+
+    <h2>9. Evidence</h2>
+    <p>1,211 automated tests, including tests that enforce the hard rules (an allowlist of every write route, no verdict words anywhere a reviewer reads, no institutional writes, confirmation required for every stage change, Incharge scoping, and a suite that cannot reach the network or launch a browser). An experiments log records every measurement, including negative results; a runbook covers the demo.</p>
+
+    <h2>10. Honest limits</h2>
+    <ul>
+      <li>Stage C is not reportable (no syllabus text); Stage D has no data.</li>
+      <li>CGPA and attendance come from an example record, not a real read (planned: read the student's grade-card PDF).</li>
+      <li>PII redaction code exists but is not wired: a scan with no text layer goes to the vision provider as an image, and a note goes to a hosted model as written if the local model cannot rewrite it.</li>
+      <li>Not yet proven live: the 12 browser recipes, the Oracle mail route, Springboard on a real certificate, the discovery agent on a real unknown issuer.</li>
+      <li>The categories with the biggest benefits have the weakest verifiability: bank statements, offer letters, stipend proofs and NGO certificates have no public register.</li>
+      <li>Three categories have no published criteria, and Semester Abroad appears in neither supplied document.</li>
+    </ul>
+
+    <h2>11. Constraints for new ideas</h2>
+    <ul>
+      <li>The eight hard rules above.</li>
+      <li>Local-first where possible (4 GB GPU); free or public data sources preferred; any provider must stay swappable.</li>
+      <li>No access to UMS and no institutional credentials. Student data may go only to an issuer's own, verified domain.</li>
+      <li>Academic evaluators: every metric needs a baseline, and claims must survive a hard question ("100% verified" does not).</li>
+      <li>Faculty demo within 3 days — please tag ideas "now" or "later".</li>
+    </ul>
+
+    <h2>12. Traps already found (do not re-suggest)</h2>
+    <ul>
+      <li>An HTTP 200 is not a confirmation: many issuers serve "no such certificate" with status 200.</li>
+      <li>"The candidate's name appears on the result page" is not a confirmation: portals that echo input show it for records that do not exist. It only counts if a made-up identifier does not show it.</li>
+      <li>An AI "fake document detector" cannot be trained: there are no confirmed forgeries to learn from, and at a ~3% base rate even a 90% sensitive and specific classifier makes about 78% of its flags wrong — each landing on a student.</li>
+      <li>A certificate's printed id is not always its verification id (Oracle's badge page uses a separate badge id).</li>
+      <li>QR codes are not always URLs (Springboard's is a binary ZIP); a URL-only reader misses them.</li>
+      <li>JSON-LD silently drops fields its context does not define, so only values inside the signed canonical form can be trusted.</li>
+      <li>Loose issuer-name matching mixes issuers (an "Infosys" internship letter is not an Infosys Springboard certificate).</li>
+      <li>Sending a student's name and id to a site found by web search, before anyone confirmed the site belongs to the issuer.</li>
+      <li>Hard-coding one AI vendor, or saving a machine-written verification method without human approval.</li>
+    </ul>
+
+    <h2>13. Questions to answer</h2>
+    <ol>
+      <li>Which issuers that Indian engineering students commonly use publish a machine-checkable verification route we are missing — a per-record URL pattern, a QR code format, a signed credential, or an API? (NPTEL / SWAYAM, Coursera, Udemy, Cisco Networking Academy, Microsoft Learn, AWS, Google Cloud, IBM SkillsBuild, Great Learning, Simplilearn, TCS iON, Skill India Digital Hub, AICTE, HackerRank, Credly, Infosys Springboard.) Give the exact pattern and a source for it.</li>
+      <li>DigiLocker and other digitally signed government documents: can a document a student shares be verified offline or through a public route, without any credential and within the hard rules?</li>
+      <li>Internship evidence: how can an offer letter, a stipend or the company's existence be checked from public sources, without contacting the employer on the student's behalf?</li>
+      <li>Revenue Generation evidence (bank statements, invoices, tax returns): what can be checked without handling credentials or overreaching on privacy?</li>
+      <li>Community Service: are there public registers for NGOs or 80G registrations that a certificate can be matched against?</li>
+      <li>Course mapping without syllabus text: a defensible way to make Stage C reportable.</li>
+      <li>Approval prediction without historical outcomes: a design that learns responsibly as real decisions accumulate.</li>
+      <li>What would most convince a faculty panel in a 10-minute demo that this is more than something built "in one prompt"?</li>
+    </ol>
+    <p class="small">Written from the project's own records on 17 September 2026. Figures are as of that date.</p>
+  </article>
+</main>
+
+<script>
+  (function () {
+    const button = document.getElementById("copy-button");
+    const status = document.getElementById("copy-status");
+    const brief = document.getElementById("brief");
+
+    function say(message) {
+      status.textContent = message;
+      window.setTimeout(function () { status.textContent = ""; }, 4000);
+    }
+
+    function fallbackCopy(text) {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      let copied = false;
+      try { copied = document.execCommand("copy"); } catch (error) { copied = false; }
+      document.body.removeChild(area);
+      return copied;
+    }
+
+    button.addEventListener("click", function () {
+      const text = brief.innerText.trim();
+      const done = function () { say("Copied. Paste it into Gemini."); };
+      const manual = function () {
+        if (fallbackCopy(text)) { done(); return; }
+        const range = document.createRange();
+        range.selectNodeContents(brief);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        say("Text selected. Press Ctrl+C to copy.");
+      };
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, manual);
+        } else {
+          manual();
+        }
+      } catch (error) {
+        manual();
+      }
+    });
+  })();
+</script>
