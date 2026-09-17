@@ -52,9 +52,21 @@ pydantic>=2.8
 # Python UI: two half-finished interfaces read worse than one finished one, and
 # Streamlit cannot separate a student session from a reviewer session.
 
+# The decision sheet a Category Incharge hands to the Examination and Attendance
+# departments. Pure Python, no Excel install needed on the server.
+openpyxl>=3.1
+
 # Allocation under per-term caps
 pulp>=2.8
 
 # Development
 pytest>=8.0
 ruff>=0.6
+
+beautifulsoup4>=4.12     # reads the issuer's verification page in src/verification/router.py.
+                         # A name rendered as "Ishaan<span> </span>Sandhwar" is one
+                         # name to a reader and two tokens to a regex.
+
+playwright>=1.45          # Handler D drives the twelve issuers that publish a search
+                          # form and nothing else. Off unless VERIFICATION_BROWSER_CHECK
+                          # is set; needs "playwright install chromium" once.
