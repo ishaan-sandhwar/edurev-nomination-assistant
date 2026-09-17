@@ -2,18 +2,24 @@
 
 One router carries both because they are one process with two audiences, and the
 difference between them is authorization rather than code. A student creates and
-submits; the Standing Committee and the Head of School review. Which nominations
-a caller can even see is decided in ``store.visible_to``, so this layer never
-filters a list it should not have fetched.
+submits; the Standing Committee and the Category Incharge review. Which
+nominations a caller can even see is decided in ``store.visible_to``, so this
+layer never filters a list it should not have fetched.
 
 The chain these routes implement is the one the Division runs:
 
-    student submits -> Standing Committee -> Head of School -> accepted
+    student submits -> Standing Committee -> Category Incharge -> accepted
                              |
                              +-> returned, and it stops there
 
-A nomination the Committee returns never enters the HoD queue. That is asserted
-by the store's query and by a test, not by a conditional in a component.
+Two desks, not three. Heads of School and of Department sit on the Standing
+Committee rather than after it. The desk after it is the Category Incharge, and
+there is one per category, so an Incharge session names the category it holds and
+every route scopes to it.
+
+A nomination the Committee returns never enters an Incharge queue. That is
+asserted by the store's query and by a test, not by a conditional in a
+component.
 
 Nothing here decides anything. Every transition is requested by a signed-in
 person, requires an explicit confirmation, and is recorded with the role that
@@ -31,7 +37,9 @@ from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFil
 from src.api.models import (
     ActionRequest,
     CheckRequest,
+    ClaimDraftRequest,
     NominationRequest,
+    NoteRewriteRequest,
     SessionRequest,
 )
 from src.api.security import (
@@ -42,16 +50,34 @@ from src.api.security import (
     require,
 )
 from src.api.serialize import suggestions_to_json, to_json, verification_to_json
-from src.committee.review import IDENTITY_POINTS, issuer_points
+from src.committee.draft import draft_claim
+from src.committee.draft import to_json as draft_to_json
+from src.committee.names import NameCrossMatch, cross_match
+from src.committee.names import to_json as names_to_json
+from src.committee.note import note_to_json, read_note
+from src.committee.polish import polish_note, polished_to_json, survives, ungrounded
+from src.committee.review import IDENTITY_POINTS, issuer_points, name_point
+from src.eligibility.constants import CATEGORY_LABELS
 from src.extraction.cache import ExtractionCache
-from src.extraction.pipeline import extract, field_rows, read_pdf_text
+from src.extraction.pipeline import (
+    DOCUMENT_TYPE_TO_CHECKLIST_CODES,
+    extract,
+    field_rows,
+    read_pdf_text,
+)
 from src.extraction.qr import read_urls as read_qr_urls
-from src.extraction.security import validate_upload
+from src.extraction.security import MAX_IMAGE_PIXELS, validate_upload
+from src.schemas import Category
 from src.suggest.route import suggest as suggest_categories
 from src.verification.live import check as check_issuer
+from src.verification.router import check_document as route_check
 from src.verification.verify import verify_extraction
 from src.workflow import identity
+from src.workflow.export import decision_rows, filename_for, to_xlsx
 from src.workflow.identity import LABELS, VERIFY_IN_UMS
+from src.workflow.ledger import POLICY_NOTE as CLAIM_POLICY_NOTE
+from src.workflow.ledger import ClaimHistory
+from src.workflow.ledger import to_json as claims_to_json
 from src.workflow.models import (
     OPEN_STAGES,
     ROLE_LABELS,
@@ -62,7 +88,9 @@ from src.workflow.models import (
     TransitionError,
     available_actions,
 )
-from src.workflow.store import Nomination, get_store
+from src.workflow.record_match import match_against_record
+from src.workflow.record_match import to_json as matches_to_json
+from src.workflow.store import NOT_A_DRAFT, Nomination, Session, get_store
 
 logger = logging.getLogger(__name__)
 
@@ -90,18 +118,34 @@ def open_session(request: SessionRequest) -> dict[str, Any]:
     No password is taken, because there is nothing here to authenticate against
     that would not mean holding UMS credentials. What this does provide is the
     control §5 asks for: a token the server checks on every subsequent route.
+
+    A Category Incharge names the category they are holding here, and it is fixed
+    for the life of the token. Holding a different one means signing in again,
+    which keeps the scope of a session a fact established at the door rather than
+    something a later request can argue its way out of.
     """
-    session = get_store().open_session(request.role, request.subject_id)
+    try:
+        session = get_store().open_session(
+            request.role, request.subject_id, request.category
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
     return {
         "token": session.token,
         "role": session.role.value,
         "role_label": ROLE_LABELS[session.role],
         "subject_id": session.subject_id,
+        "category": session.category.value if session.category else None,
+        "category_label": CATEGORY_LABELS[session.category] if session.category else None,
         # An example record for this handle, so the demonstration does not open on
         # somebody typing their own name. It is a fixture in this repository and
         # the portal says so; nothing here was read from any University system
         # (design rules §2, rules 4 and 5).
         "example_identity": identity.example_for(session.subject_id).to_json(),
+        # The standing that goes with it - CGPA, attendance, term. Held apart
+        # from the identity because that record carries no history, and sent
+        # empty for any handle without a fixture.
+        "example_standing": identity.example_standing_for(session.subject_id),
         "note": (
             "This identifies a role inside this portal only. It is not a University "
             "login, and no institutional credential is collected or stored."
@@ -111,12 +155,18 @@ def open_session(request: SessionRequest) -> dict[str, Any]:
 
 @router.get("/api/session")
 def read_session(session: CurrentSession) -> dict[str, Any]:
-    """Who the caller is signed in as."""
+    """Who the caller is signed in as, and for a Category Incharge, what they hold."""
     return {
         "role": session.role.value,
         "role_label": ROLE_LABELS[session.role],
         "subject_id": session.subject_id,
+        "category": session.category.value if session.category else None,
+        "category_label": CATEGORY_LABELS[session.category] if session.category else None,
         "example_identity": identity.example_for(session.subject_id).to_json(),
+        # The standing that goes with it - CGPA, attendance, term. Held apart
+        # from the identity because that record carries no history, and sent
+        # empty for any handle without a fixture.
+        "example_standing": identity.example_standing_for(session.subject_id),
     }
 
 
@@ -124,6 +174,55 @@ def read_session(session: CurrentSession) -> dict[str, Any]:
 def close_session(session: CurrentSession) -> None:
     """End the session."""
     get_store().close_session(session.token)
+
+# ---------------------------------------------------------------------------
+# The decision sheet a Category Incharge hands on
+# ---------------------------------------------------------------------------
+
+
+@router.get("/api/decisions.xlsx")
+def download_decisions(
+    session: Annotated[Session, Depends(require(Role.INCHARGE))],
+) -> Response:
+    """Every settled nomination in the category this Incharge holds, as a workbook.
+
+    An approval is not the end of the work: the Examination department updates a
+    grade, the Attendance department applies an attendance benefit, and neither
+    reads this portal. This is the handover, and it is a record of decisions
+    people already made - producing it moves nothing and decides nothing
+    (design rules §2, rule 1).
+
+    Scoped to the held category by going through the same visibility rule the
+    queue uses, so the file cannot hold a row the screen would not show.
+    """
+    if session.category is None:  # pragma: no cover - open_session forbids it
+        raise HTTPException(
+            status_code=409,
+            detail="This session holds no category, so there is no sheet to build.",
+        )
+
+    rows = decision_rows(get_store(), session.category)
+    body = to_xlsx(rows, session.category)
+    logger.info(
+        "Built a decision sheet for %s: %d settled nominations.",
+        session.category.value,
+        len(rows),
+    )
+    return Response(
+        content=body,
+        media_type=(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ),
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{filename_for(session.category)}"'
+            ),
+            # The count is on the response so the screen can say what it just
+            # handed over without parsing the workbook back.
+            "X-Decision-Count": str(len(rows)),
+        },
+    )
+
 
 
 # ---------------------------------------------------------------------------
@@ -171,7 +270,18 @@ async def extract_document(
     # from us guessing one. Checked against their registered domains before it is
     # used for anything.
     codes = read_qr_urls(data, validate_upload(data, file.filename or "").detected_kind)
-    provenance = check_issuer(verify_extraction(extraction, text, qr_urls=codes))
+    # Three stages, each doing what the one before it cannot. `verify_extraction`
+    # decides offline what is checkable and builds the address. `check_issuer`
+    # asks the six issuers that publish a per-record URL and reads the status
+    # line. `route_check` reads the page that status line came from - so an
+    # issuer's own page carrying the holder's name becomes a confirmation - and
+    # takes the routes that are not a fetch at all, such as Oracle's credential
+    # arriving by mail. Each is gated separately and each returns its input
+    # untouched when its gate is off.
+    provenance = route_check(
+        check_issuer(verify_extraction(extraction, text, qr_urls=codes)),
+        extraction,
+    )
     suggested = suggest_categories(extraction, text)
 
     return {
@@ -179,6 +289,15 @@ async def extract_document(
         "source_label": extraction.source_label,
         "route": extraction.route.value,
         "document_type": extraction.document_type.value,
+        # Which checklist requirements this file can satisfy. Served rather than
+        # derived in the browser: the portal used to uppercase the document type
+        # and hope it matched a checklist code, which it mostly did not -
+        # "mooc_certificate" became "MOOC_CERTIFICATE" and the requirement it
+        # answers is called ACHIEVEMENT_CERTIFICATE, so a read certificate moved
+        # the packet meter by nothing. The mapping has one home, and this is it.
+        "checklist_codes": sorted(
+            DOCUMENT_TYPE_TO_CHECKLIST_CODES.get(extraction.document_type, set())
+        ),
         "fields": field_rows(extraction),
         "flags": to_json(list(extraction.flags)),
         "tokens_used": extraction.tokens_used,
@@ -225,6 +344,12 @@ async def upload_photo(
         from io import BytesIO
 
         from PIL import Image
+
+        # Defence in depth behind the header check in ``validate_upload``. Pillow's
+        # own default is a warning, not a refusal, until twice this figure; setting
+        # it to the same ceiling makes an oversized image raise here rather than
+        # allocate. The except below turns that into a 400.
+        Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
         image = Image.open(BytesIO(data))
         image = image.convert("RGB")
@@ -273,14 +398,107 @@ def _serialise(record: Nomination, role: Role) -> dict[str, Any]:
     }
 
 
+@router.post("/api/claim/draft")
+def draft_claim_text(_: StudentSession, request: ClaimDraftRequest) -> dict[str, Any]:
+    """Suggest a title and description from what the uploaded documents say.
+
+    Behind a student session because it can cost a model run on this machine.
+    Nothing is stored: the answer fills two form fields, and what is submitted is
+    whatever the student leaves in them (design rules §2, rule 3).
+    """
+    readings = [reading.to_domain() for reading in request.readings]
+    return draft_to_json(draft_claim(request.category, readings))
+
+
+@router.post("/api/note/polish")
+def rewrite_note(_: StudentSession, request: NoteRewriteRequest) -> dict[str, Any]:
+    """Rewrite one note into English so the student can check it.
+
+    Behind a student session because it costs a model call, not because the text
+    is sensitive. Nothing here is written or kept: the reply goes to the student,
+    who accepts it or edits it, and only then does it travel with a draft
+    (design rules §2, rule 3).
+    """
+    return polished_to_json(polish_note(request.text))
+
+
+def _confirmed_note(request: NominationRequest) -> tuple[str, str]:
+    """The note rules a draft cannot be saved without, enforced on this side.
+
+    Every nomination reaches a reviewer with a note, written in English, that the
+    student has seen. The browser walks them through that; this is what makes it
+    true whatever the browser did.
+
+    The last check is the rewriter's own fact-survival test applied to the pair
+    that actually arrived, which is what catches a note edited after it was
+    confirmed: the confirmation was for the text that was shown, not for whatever
+    replaced it.
+    """
+    original = request.student_note.strip()
+    english = request.student_note_english.strip()
+
+    if not original:
+        raise HTTPException(
+            status_code=422,
+            detail="Add a note for the committee before saving this nomination.",
+        )
+    if not english or not request.note_confirmed:
+        raise HTTPException(
+            status_code=422,
+            detail="Check the English version of your note and confirm it before saving.",
+        )
+    if survives(original, english):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Your note changed after it was confirmed. Check the English version "
+                "again so the committee reads what you wrote."
+            ),
+        )
+    # Points are an index over the English, so they may not assert anything the
+    # English does not. A reviewer scans them first, and a summary carrying an
+    # amount that appears nowhere in the note is the one thing they could act on
+    # without ever seeing that it was invented.
+    if ungrounded(tuple(request.student_note_claims), english):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "The summary points say something your note does not. Check them "
+                "again before saving."
+            ),
+        )
+    return original, english
+
+
+def _note_into(request: NominationRequest, original: str, english: str) -> dict[str, Any]:
+    """The draft's payload with the confirmed note written into it.
+
+    The reviewer's panel reads the note off the payload, so the confirmed English
+    is put there rather than left in two places that could disagree. Addresses
+    and times are lifted from the English because that is the text being scanned;
+    the original travels alongside so a reviewer can always see what the student
+    actually typed.
+    """
+    payload = dict(request.payload)
+    reading = note_to_json(read_note(english))
+    reading["original"] = original
+    reading["was_rewritten"] = english != original
+    reading["claims"] = list(request.student_note_claims)
+    payload["note"] = reading
+    return payload
+
+
 @router.post("/api/nominations", status_code=status.HTTP_201_CREATED)
 def create_nomination(session: StudentSession, request: NominationRequest) -> dict[str, Any]:
     """Save a prepared draft. A draft is not a submission (design rules §2, rule 3)."""
+    original, english = _confirmed_note(request)
+    payload = _note_into(request, original, english)
+
     record = get_store().create(
         student_id=session.subject_id,
         category=request.category.value,
         title=request.title,
-        payload=request.payload,
+        payload=payload,
         identity=request.identity.to_domain(),
     )
     return _serialise(record, session.role)
@@ -290,30 +508,116 @@ def create_nomination(session: StudentSession, request: NominationRequest) -> di
 def list_nominations(session: WorkflowSession) -> dict[str, Any]:
     """Every nomination this role may see, newest first.
 
-    The filtering happens in the store's query. A Head of School asking for this
+    The filtering happens in the store's query. An Incharge asking for this
     list is not sent returned nominations and then trusted to hide them.
     """
-    records = get_store().visible_to(session.role, session.subject_id)
+    records = get_store().visible_to(
+        session.role, session.subject_id, session.category
+    )
     return {
         "role": session.role.value,
         "nominations": [_serialise(item, session.role) for item in records],
-        "queue_note": _queue_note(session.role),
+        "queue_note": _queue_note(session.role, session.category),
     }
 
 
-def _queue_note(role: Role) -> str:
+def _queue_note(role: Role, category: Category | None = None) -> str:
     """What this queue contains, said plainly on the screen that shows it."""
     if role is Role.STUDENT:
         return "Your nominations, at every stage."
     if role is Role.COMMITTEE:
         return (
             "Nominations awaiting the Standing Committee, and those it has already "
-            "handled. Returning one ends it here; it does not reach the Head of School."
+            "handled. Returning one ends it here; it does not reach the Category Incharge."
         )
+    # An Incharge holds one category, and saying which one on the screen is what
+    # stops a short queue reading as a quiet system rather than as the other
+    # categories being somebody else to see.
+    held = CATEGORY_LABELS[category] if category else "your category"
     return (
-        "Nominations the Standing Committee has passed on. Anything the Committee "
+        f"Nominations the Standing Committee has passed on in {held}. Another "
+        "category belongs to another Incharge, and anything the Committee "
         "returned is not in this queue and never was."
     )
+
+
+# Which reviewer points this system has already settled for itself, and what it
+# compared to settle them. The rule is one line: a point whose comparison has
+# already been made by the system is not work for a person.
+#
+#   record:CGPA_MIN                  the figure this claim gates on, against the record
+#   record:ATTENDANCE_FLOOR_...      the same, for attendance
+#
+# Identity points are settled the same way through `record_match`, and the packet
+# name point through the cross-match that already read every name off every page.
+# Issuer points are settled by the issuer's own answer.
+#
+# Settling a point is never an approval (design rules §2, rule 1). It says two
+# values agreed, and the reviewer can still open the record and disagree.
+RECORD_POINT_FIELDS: dict[str, str] = {
+    "record:CGPA_MIN": "cgpa",
+    "record:ATTENDANCE_FLOOR_DUTY_LEAVE": "attendance",
+}
+
+
+def _settled_points(record) -> dict[str, dict[str, str]]:
+    """Every point the system has already compared, and what it compared.
+
+    Returned as a map from point code to the evidence, so the caller stamps it
+    onto whichever points exist rather than each builder having to know about the
+    others. A point that cannot be settled simply never appears here, and the
+    reviewer's checkbox stands exactly as it did.
+    """
+    settled: dict[str, dict[str, str]] = {}
+
+    matches = _record_match(record)
+    by_field = {item["field"]: item for item in matches["fields"]}
+    for item in matches["fields"]:
+        if item["outcome"] != "matched":
+            continue
+        settled[f"identity:{item['field']}"] = {
+            "by": "the student record",
+            "value": item["on_record"] or item["stated"],
+        }
+
+    for code, field in RECORD_POINT_FIELDS.items():
+        item = by_field.get(field)
+        if item and item["outcome"] == "matched":
+            settled[code] = {
+                "by": "the student record",
+                "value": item["on_record"] or item["stated"],
+            }
+
+    # The packet's names. The cross-match has already read every name off every
+    # page and normalised them, which is the comparison this point asks for -
+    # "ISHAAN SANDHWAR" and "Ishaan Sandhwar" are one name, and it knows that.
+    # Only agreement settles it: a disagreement is precisely what a person is for.
+    cross = _name_cross_match(record)
+    if len(cross.comparable) >= 2 and cross.is_consistent:
+        settled["names:packet"] = {
+            "by": f"the {len(cross.comparable)} names printed in this packet",
+            "value": cross.stated_printed or "",
+        }
+
+    # The issuer's own answer. CONFIRMED means the issuing authority returned a
+    # record for this identifier carrying the holder's name - there is nothing
+    # left for a reviewer to open.
+    payload = record.payload if isinstance(record.payload, dict) else {}
+    documents = payload.get("provenance")
+    if isinstance(documents, list):
+        for document in documents:
+            if not isinstance(document, dict):
+                continue
+            if document.get("outcome") != "confirmed":
+                continue
+            issuer = str(document.get("issuer") or "").strip()
+            code = f"issuer:{document.get('document_id') or issuer}"
+            settled[code] = {
+                "by": issuer or "the issuer",
+                "value": str(document.get("identifier") or ""),
+            }
+
+    return settled
 
 
 def _verification_points(record) -> list[dict[str, str]]:
@@ -324,6 +628,10 @@ def _verification_points(record) -> list[dict[str, str]]:
     attached. Nothing here is a decision and no point asserts anything is wrong -
     each names a value and the source to compare it against (design rules §2,
     rule 2).
+
+    Points the system has already compared are stamped as settled and carry no
+    checkbox in the portal. That is the whole of what this system claims to save a
+    reviewer: not the deciding, which stays theirs, but the looking-up.
     """
     points: list[dict[str, str]] = []
 
@@ -342,14 +650,66 @@ def _verification_points(record) -> list[dict[str, str]]:
     if isinstance(documents, list):
         points.extend(point.to_json() for point in issuer_points(documents))
 
+    # Whether this packet is about one person. Last, because it is the question a
+    # reviewer settles once the individual documents are in front of them.
+    match = _name_cross_match(record)
+    points.extend(
+        point.to_json()
+        for point in name_point(len(match.comparable), match.is_consistent)
+    )
+
+    settled = _settled_points(record)
+    for point in points:
+        found = settled.get(str(point.get("code", "")))
+        if found:
+            point["settled_by"] = found["by"]
+            point["settled_value"] = found["value"]
+
     return points
+
+
+def _name_cross_match(record) -> NameCrossMatch:
+    """Compare the holder name across this packet's readings.
+
+    The student's own stated name joins the comparison as another reading, not as
+    the answer: they typed it and nothing here has checked it against UMS, which
+    this system never reads (design rules §2, rule 4).
+    """
+    payload = record.payload if isinstance(record.payload, dict) else {}
+    documents = payload.get("evidence")
+    return cross_match(
+        documents if isinstance(documents, list) else [],
+        record.identity.full_name,
+    )
+
+
+def _record_match(record) -> dict[str, Any]:
+    """The five UMS items, compared instead of asked about.
+
+    Run when the nomination is read rather than stored with the draft: the record
+    is the moving side. A CGPA recorded this term is not the one recorded when the
+    student prepared the draft, and a comparison held in a payload would quietly
+    age into a claim about a figure nobody had looked at.
+    """
+    payload = record.payload if isinstance(record.payload, dict) else {}
+    standing = payload.get("standing")
+    return matches_to_json(
+        match_against_record(
+            record.identity,
+            standing if isinstance(standing, dict) else {},
+            identity.example_for(record.student_id),
+            identity.example_standing_for(record.student_id),
+        )
+    )
 
 
 @router.get("/api/nominations/{nomination_id}")
 def read_nomination(session: WorkflowSession, nomination_id: str) -> dict[str, Any]:
     """One nomination, its prepared content, and its full history."""
     store = get_store()
-    if not store.can_see(session.role, session.subject_id, nomination_id):
+    if not store.can_see(
+        session.role, session.subject_id, nomination_id, session.category
+    ):
         # Deliberately the same answer as a genuinely absent record: whether a
         # nomination exists is itself something a reviewer should not learn from
         # a portal they have no standing in.
@@ -366,6 +726,12 @@ def read_nomination(session: WorkflowSession, nomination_id: str) -> dict[str, A
             {"field": field, "label": LABELS.get(field, field), "prompt": prompt}
             for field, prompt in VERIFY_IN_UMS
         ],
+        # The same five items, already compared against the record this system
+        # holds. Where a comparison could be made the reviewer reads a result
+        # instead of opening UMS and typing; where none could, `verify_in_ums`
+        # above still stands and the portal shows the prompt it always showed.
+        # A match is a comparison and never an approval (design rules §2, rule 1).
+        "record_match": _record_match(record),
         # The list this reviewer works through, and what has already been ticked
         # on it. Assembled here rather than stored whole: the record points were
         # computed when the draft was prepared, the identity points depend on
@@ -373,9 +739,24 @@ def read_nomination(session: WorkflowSession, nomination_id: str) -> dict[str, A
         # actually uploaded afterwards.
         "verification_points": _verification_points(record),
         # Sent to every role that can see the nomination, because the point of
-        # recording a tick is that the Head of School reads the Committee's work
+        # recording a tick is that the Category Incharge reads the Committee work
         # rather than repeating it.
         "checks": store.checks_for(nomination_id),
+        # What each document in this packet has already been claimed for. A
+        # record, not a rule: the guide does not say whether one achievement may
+        # support more than one benefit, so this reports the earlier nomination
+        # and leaves the question to the desk that holds it
+        # (docs/data_gaps.md §7).
+        "prior_claims": {
+            "documents": claims_to_json(store.claim_history(nomination_id)),
+            "note": CLAIM_POLICY_NOTE,
+        },
+        # The holder name printed on each document, compared. Computed here
+        # rather than stored with the draft, because a packet saved before this
+        # existed still has the names in its readings - and because the student's
+        # stated identity can be edited after the draft was written. Reports a
+        # difference and never a finding (see src/committee/names.py).
+        "name_check": names_to_json(_name_cross_match(record)),
         "history": [
             {
                 "actor_role": event.actor_role.value,
@@ -404,14 +785,16 @@ def set_check(
     This records that a person looked, and nothing more. It moves no nomination,
     grants no benefit, and is not a decision - the stage still changes only
     through ``/actions`` with an explicit confirmation (design rules §2, rules 1
-    and 6). It exists so the Head of School can see what the Standing Committee
+    and 6). It exists so the Category Incharge can see what the Standing Committee
     already verified instead of verifying it a second time.
 
     Reviewers only. A student cannot mark their own claim as checked, which is why
     this route takes a reviewer session rather than any session at all.
     """
     store = get_store()
-    if not store.can_see(session.role, session.subject_id, nomination_id):
+    if not store.can_see(
+        session.role, session.subject_id, nomination_id, session.category
+    ):
         raise HTTPException(status_code=404, detail="No such nomination.")
 
     record = store.get(nomination_id)
@@ -438,13 +821,76 @@ def update_nomination(
     if record is None or record.student_id != session.subject_id:
         raise HTTPException(status_code=404, detail="No such nomination.")
 
+    # Stage before content. Editing a nomination that has already gone to a
+    # reviewer is refused because of where it is, not because of what is in it,
+    # and telling that student to check their English would answer a question
+    # they did not ask.
+    if record.stage is not Stage.DRAFT:
+        raise HTTPException(status_code=409, detail=NOT_A_DRAFT)
+
+    # The same note rule as on create. An edit replaces the whole payload, so
+    # without this a draft saved with a confirmed English note could be re-saved
+    # carrying the raw text from /api/prepare - unconfirmed, and with the
+    # student's original and the scan points dropped on the floor. The rule is
+    # about what a reviewer ends up reading, and that is decided here.
+    original, english = _confirmed_note(request)
+    payload = _note_into(request, original, english)
+
     try:
         updated = store.update_draft(
-            nomination_id, request.payload, request.title, request.identity.to_domain()
+            nomination_id, payload, request.title, request.identity.to_domain()
         )
     except TransitionError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return _serialise(updated, session.role)
+
+
+# What a student is told when a document in the packet already backed an accepted
+# nomination, and what they have to do about it.
+#
+# This stops a submission. It does not decide one, and the difference is the whole
+# design.
+#
+# What is known: the Division has refused a second use. A nomination was rejected
+# with the reason "already one time used", first-hand and dated
+# (docs/data_gaps.md §7). That is real and a student needs to hear it before they
+# spend a submission on it.
+#
+# What is not known: any published rule saying so. It is in neither supplied
+# document, and the project notes §4 is explicit that an unpublished practice is recorded
+# rather than encoded. One account is also one account - it does not establish
+# that every category, or every Incharge, treats reuse the same way.
+#
+# So the warning is specific and the refusal is not final: the student is told
+# what happened to someone else, and may still submit by saying why this case is
+# different. What they write goes into the append-only history the Committee
+# reads. A hard block would be this system ruling the claim disallowed, which is
+# rule 1 and not its call; a silent pass is how the same certificate reached two
+# approvals in the other account behind this feature.
+REUSE_MUST_BE_DECLARED = (
+    "One of these documents already backed a nomination that was accepted. The "
+    "Division has rejected a repeat use before, with the reason \"already one time "
+    "used\" - though no published criterion states the rule, so this is what has "
+    "happened rather than what must happen. Either remove the document, or say why "
+    "this claim is different and submit. What you write goes to the Committee with "
+    "the nomination."
+)
+
+
+def _accepted_prior_uses(nomination_id: str) -> list[str]:
+    """Documents in this packet that already backed an accepted nomination.
+
+    Only accepted ones. A returned or rejected prior nomination granted nothing,
+    so a document coming back from one is an ordinary resubmission and stopping it
+    would be a penalty nobody published.
+    """
+    store = get_store()
+    lines: list[str] = []
+    for history in store.claim_history(nomination_id):
+        for use in history.uses:
+            if use.outcome == Stage.ACCEPTED.value:
+                lines.append(f"{history.label}: {use.describe()}")
+    return lines
 
 
 @router.post("/api/nominations/{nomination_id}/actions")
@@ -458,11 +904,39 @@ def act_on_nomination(
     this stage. The last is ``models.ALLOWED``, which is where the chain lives.
     """
     store = get_store()
-    if not store.can_see(session.role, session.subject_id, nomination_id):
+    if not store.can_see(
+        session.role, session.subject_id, nomination_id, session.category
+    ):
         raise HTTPException(status_code=404, detail="No such nomination.")
 
     if not request.confirm:
         raise HTTPException(status_code=400, detail=CONFIRMATION_REQUIRED)
+
+    # Checked on submission only, and only for the student sending it. A reviewer
+    # acting on the same nomination is not the person being asked to declare
+    # anything, and blocking them would be stopping the desk that is supposed to
+    # decide this.
+    declared = request.reuse_note.strip()
+    if request.action is Action.SUBMIT and session.role is Role.STUDENT and not declared:
+        already = _accepted_prior_uses(nomination_id)
+        if already:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": REUSE_MUST_BE_DECLARED,
+                    "needs": "reuse_note",
+                    "documents": already,
+                },
+            )
+
+    reason = request.reason
+    if declared and request.action is Action.SUBMIT:
+        # Recorded on the transition, so it is in the append-only history the
+        # Committee reads rather than in a field that a later edit could quietly
+        # change.
+        reason = (
+            f"{reason}\n\n" if reason else ""
+        ) + f"Declared reuse of an already-accepted document: {declared}"
 
     try:
         updated = store.apply(
@@ -470,7 +944,7 @@ def act_on_nomination(
             role=session.role,
             actor_id=session.subject_id,
             action=request.action,
-            reason=request.reason,
+            reason=reason,
         )
     except TransitionError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
@@ -490,10 +964,10 @@ def _outcome_note(action: Action, stage: Stage) -> str:
             "Submitted to the Standing Committee. Nothing has been decided, and "
             "nothing has been written to any University system."
         )
-    if action is Action.APPROVE and stage is Stage.HOD_REVIEW:
-        return "Passed to the Head of School."
+    if action is Action.APPROVE and stage is Stage.INCHARGE_REVIEW:
+        return "Passed to the Category Incharge who holds this category."
     if action is Action.APPROVE and stage is Stage.ACCEPTED:
-        return "Accepted by the Head of School."
+        return "Accepted by the Category Incharge."
     if action is Action.RETURN:
         return (
             "Returned to the student with the reason recorded. It does not go "
@@ -510,7 +984,9 @@ def read_history(session: WorkflowSession, nomination_id: str) -> dict[str, Any]
     cannot be quietly rewritten after the fact (design rules §5).
     """
     store = get_store()
-    if not store.can_see(session.role, session.subject_id, nomination_id):
+    if not store.can_see(
+        session.role, session.subject_id, nomination_id, session.category
+    ):
         raise HTTPException(status_code=404, detail="No such nomination.")
     return {
         "nomination_id": nomination_id,
@@ -529,7 +1005,9 @@ def read_history(session: WorkflowSession, nomination_id: str) -> dict[str, Any]
 # Kept out of the student and reviewer paths: it exists so tests and the console
 # can assert the chain, not because a portal screen needs it.
 @router.get("/api/workflow")
-def describe_workflow(_: Annotated[object, Depends(require(Role.COMMITTEE, Role.HOD))]) -> dict:
+def describe_workflow(
+    _: Annotated[object, Depends(require(Role.COMMITTEE, Role.INCHARGE))],
+) -> dict:
     """The legal moves, as data, for whoever wants to check the chain."""
     from src.workflow.models import ALLOWED
 
@@ -615,18 +1093,53 @@ async def attach_evidence(
         )
 
     extraction = extract(data, filename=file.filename or "", cache=_cache)
+    credential_id = extraction.value("verification_id") or ""
     store.attach_evidence(
         nomination_id=nomination_id,
         document_id=extraction.document_id,
         media_type=media_type,
         label=extraction.source_label,
         body=data,
+        credential_id=credential_id,
+        # Carried so a decision can write the learning corpus without re-reading
+        # the file, at the one moment the page and the decision coexist.
+        document_type=extraction.document_type.value,
+        issuer=extraction.value("organization") or "",
+    )
+    # Attaching to a nomination already with a reviewer is the one way a page can
+    # join a live claim after submission, so the ledger is brought up to date here
+    # too. A draft records nothing: a draft is not a submission
+    # (design rules §2, rule 3).
+    store.record_claims(nomination_id)
+
+    # Told to the student at the moment they attach, not held back for a
+    # reviewer to raise later. It is their own record either way, and knowing a
+    # certificate is already carrying a nomination is remediation, not a warning
+    # about them (design rules §2, rules 7 and 8).
+    prior = store.prior_uses(
+        content_hash=extraction.document_id,
+        credential_id=credential_id,
+        exclude_nomination_id=nomination_id,
+        student_id=session.subject_id,
     )
     return {
         "document_id": extraction.document_id,
         "label": extraction.source_label,
         "media_type": media_type,
         "size": len(data),
+        "prior_claims": {
+            "count": len(prior),
+            "uses": claims_to_json(
+                [
+                    ClaimHistory(
+                        document_id=extraction.document_id,
+                        label=extraction.source_label,
+                        uses=tuple(prior),
+                    )
+                ]
+            )[0],
+            "note": CLAIM_POLICY_NOTE,
+        },
         "note": (
             "Held while this nomination is under review, and deleted when a final "
             "decision is recorded (design rules section 5)."
@@ -638,7 +1151,9 @@ async def attach_evidence(
 def list_evidence(session: WorkflowSession, nomination_id: str) -> dict[str, Any]:
     """What can be opened for this nomination, without the bytes."""
     store = get_store()
-    if not store.can_see(session.role, session.subject_id, nomination_id):
+    if not store.can_see(
+        session.role, session.subject_id, nomination_id, session.category
+    ):
         raise HTTPException(status_code=404, detail="No such nomination.")
 
     held = store.list_evidence(nomination_id)
@@ -667,7 +1182,9 @@ def list_evidence(session: WorkflowSession, nomination_id: str) -> dict[str, Any
 def open_evidence(session: WorkflowSession, nomination_id: str, document_id: str) -> Response:
     """Serve one held page inline, for reading in the browser."""
     store = get_store()
-    if not store.can_see(session.role, session.subject_id, nomination_id):
+    if not store.can_see(
+        session.role, session.subject_id, nomination_id, session.category
+    ):
         raise HTTPException(status_code=404, detail="No such nomination.")
 
     held = store.read_evidence(nomination_id, document_id)
@@ -685,6 +1202,19 @@ def open_evidence(session: WorkflowSession, nomination_id: str, document_id: str
             # Without this a browser may decide the bytes are something other than
             # what they were served as, which is the whole of the risk here.
             "X-Content-Type-Options": "nosniff",
+            # A student's PDF, rendered in a reviewer's browser on this origin.
+            # ``sandbox`` drops it into an opaque origin with scripts, forms,
+            # popups and top-level navigation all off, so a file carrying an
+            # action cannot act - not on this page, and not on the session
+            # holding it. ``default-src 'none'`` stops it fetching anything.
+            #
+            # This is the defence; ``scan_active_content`` is only the warning.
+            # A scan can miss a name inside a compressed stream, and the header
+            # does not care whether anything was found.
+            "Content-Security-Policy": (
+                "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'; "
+                "frame-ancestors 'self'"
+            ),
             "Cache-Control": "private, no-store",
         },
     )

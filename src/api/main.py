@@ -24,6 +24,7 @@ Design notes worth keeping:
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import lru_cache
@@ -37,6 +38,8 @@ from src.api import admin, portal
 from src.api.models import PrepareRequest
 from src.api.security import TOKEN_HEADER
 from src.api.serialize import eligibility_to_json, packet_to_json, review_to_json, to_json
+from src.committee import local_polish
+from src.committee.note import note_to_json, read_note
 from src.committee.review import build_review_checklist, build_verification_points
 from src.documents.checklist import build_checklist, missing_documents
 from src.eligibility.constants import (
@@ -79,8 +82,8 @@ DEV_ORIGIN_PATTERN = (
 
 DISCLAIMER = (
     "This service prepares a draft. It never approves, rejects, submits, or writes "
-    "to any institutional system. Every decision stays with the Standing Committee, "
-    "the Head of School and the Category Incharge."
+    "to any institutional system. Every decision stays with the Standing Committee "
+    "and the Category Incharge."
 )
 
 @asynccontextmanager
@@ -94,6 +97,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
     A failure is not fatal. ``get_retriever`` already falls back to TF-IDF and logs
     why; warming early only moves that decision to startup, where the log is read.
+
+    The note rewriter is warmed only when POLISH_WARM is set. Its weights are far
+    larger than the encoder's and most sessions never write a note, so the default
+    is to leave them until something actually asks - see ``local_polish.warm``.
     """
     corpus, is_catalogue = get_corpus()
     logger.info(
@@ -102,6 +109,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         "the real catalogue" if is_catalogue else "the synthetic fixture",
     )
     get_retriever()
+
+    if local_polish.warm_at_startup():
+        logger.info("POLISH_WARM is set; loading the note rewriter before serving.")
+        started = time.perf_counter()
+        if local_polish.warm():
+            logger.info("Note rewriter ready in %.1fs.", time.perf_counter() - started)
+
     yield
 
 
@@ -118,6 +132,13 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Content-Type", TOKEN_HEADER],
+    # A browser hides every response header but the safelisted six from the page
+    # that fetched it. The decision sheet is served cross-origin in development
+    # (Vite on 5173, this on 8000), and without these two the download lands with
+    # a generic filename and the screen reports a count of zero for a file that
+    # is not empty. Nothing sensitive is exposed: one is the filename, the other
+    # is a row count the page could have derived from its own queue.
+    expose_headers=["Content-Disposition", "X-Decision-Count"],
 )
 
 # Both portals. Authorization lives on the routes themselves, not here.
@@ -214,6 +235,36 @@ def health() -> dict[str, Any]:
     }
 
 
+@app.get("/api/courses")
+def courses() -> dict[str, Any]:
+    """The courses this system holds, so a student picks one instead of typing it.
+
+    Read-only, and it is this system's own corpus rather than a University
+    catalogue: `data/processed/courses.json` is a file drop, and what is in it is
+    what the retriever ranks against. `described` says whether a course carries
+    syllabus text beyond its title, which is the difference between a mapping
+    that means something and a title match.
+
+    The list is a convenience, never a constraint. A student whose course is not
+    in it must still be able to name it, so the field that reads this accepts a
+    typed code as well (design rules §2, rule 7 - the system offers help, it does
+    not narrow what someone is allowed to claim).
+    """
+    corpus, is_catalogue = get_corpus()
+    return {
+        "courses": [
+            {
+                "code": course.code,
+                "title": course.title,
+                "credits": course.credits,
+                "described": course.is_described,
+            }
+            for course in sorted(corpus, key=lambda item: item.code)
+        ],
+        "is_catalogue": is_catalogue,
+    }
+
+
 @app.get("/api/categories")
 def categories() -> dict[str, Any]:
     """Every category the portal offers, and whether criteria are published for it."""
@@ -229,6 +280,32 @@ def categories() -> dict[str, Any]:
         "note": (
             "The portal lists 13 categories. The guide's text says 11 and details 10. "
             "No criteria are invented for the three that publish none."
+        ),
+    }
+
+
+@app.get("/api/grade-upgradation/routes")
+def grade_upgradation_routes() -> dict[str, Any]:
+    """The nine achievement types Grade Upgradation grades, and the levels of each.
+
+    Served rather than hard-coded in the browser for the same reason the checklist
+    is: the table is transcribed once, in ``matrices.py``, and a second copy in
+    TypeScript would drift from it silently the first time a row changed.
+    """
+    from src.eligibility.matrices import GradeUpCategory, grade_up_rows
+
+    return {
+        "routes": [
+            {
+                "value": route.value,
+                "label": route.label,
+                "levels": [row.level for row in grade_up_rows(route)],
+            }
+            for route in GradeUpCategory
+        ],
+        "note": (
+            "Position matters and participation alone earns nothing. A level the table "
+            "does not grade is reported as having no row, never as a refusal."
         ),
     }
 
@@ -258,16 +335,29 @@ def prepare(request: PrepareRequest) -> dict[str, Any]:
     profile = request.profile.to_domain()
     achievement = request.achievement.to_domain()
     supplied = set(request.supplied_document_codes)
+    stated = set(request.stated_document_codes)
 
     results = evaluate_all(profile, achievement)
-    packet = missing_documents(achievement.category, achievement, supplied)
+    packet = missing_documents(
+        achievement.category, achievement, supplied, stated_codes=stated
+    )
     review = build_review_checklist(achievement.category, results, packet)
 
     payload: dict[str, Any] = {
         "claimed_category": achievement.category.value,
+        # The standing the eligibility above was computed from, carried with the
+        # draft so a reviewer compares the figures this nomination actually rests
+        # on rather than whatever the form holds when they open it. Stated by the
+        # student and labelled that way; `record_match` compares it against the
+        # record and the reviewer overrides either.
+        "standing": request.profile.model_dump(exclude_none=True, exclude={"student_id"}),
         "eligibility": [eligibility_to_json(result) for result in results],
         "packet": packet_to_json(packet),
         "review": review_to_json(review),
+        # The student's own note, with its addresses and times lifted out. Always
+        # present, empty text and all, so the browser tests one shape rather than
+        # branching on whether the key exists.
+        "note": note_to_json(read_note(achievement.student_note)),
         # The short list a reviewer ticks, computed here where the domain objects
         # are and stored with the draft, so the reviewer portal reads it rather
         # than re-deriving it from serialised JSON. Identity and issuer points are

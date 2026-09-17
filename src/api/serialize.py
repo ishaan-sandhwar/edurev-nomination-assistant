@@ -61,6 +61,7 @@ def document_to_json(document: DocumentRequirement) -> dict[str, Any]:
     payload = to_json(document)
     payload["is_authoritative"] = document.is_authoritative
     payload["is_upload"] = document.is_upload
+    payload["is_machine_readable"] = document.is_machine_readable
     payload["is_supplyable_now"] = document.is_supplyable_now
     return payload
 
@@ -82,6 +83,25 @@ def packet_to_json(packet: ChecklistResult) -> dict[str, Any]:
         "flags": to_json(packet.flags),
         "completeness_count": packet.completeness_count,
         "completeness_ratio": packet.completeness_ratio,
+        # How each supplied entry was established. `read` is a file Stage A
+        # typed; `stated` is the student's own mark. They are counted the same
+        # and shown apart, because one is a reading and the other is a person's
+        # word - see ``ChecklistResult`` for why conflating them overstates the
+        # second.
+        "read": [document_to_json(item) for item in packet.read],
+        "stated": [document_to_json(item) for item in packet.stated],
+        # The upload meter. Not every applicable requirement can be uploaded, so
+        # the bar counts only those that can - otherwise it cannot reach its end
+        # however much the student does, which reads as "you have done nothing"
+        # (design rules §2, rule 7).
+        "upload_required": [document_to_json(item) for item in packet.upload_required],
+        "upload_supplied": [document_to_json(item) for item in packet.upload_supplied],
+        "upload_ratio": packet.upload_ratio,
+        # Values the University already holds. Listed for the student to see,
+        # never counted in the bar: a CGPA is confirmed against UMS, not uploaded.
+        "on_record_outstanding": [
+            document_to_json(item) for item in packet.on_record_outstanding
+        ],
     }
 
 

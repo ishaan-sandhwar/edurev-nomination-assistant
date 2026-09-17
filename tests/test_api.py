@@ -138,6 +138,70 @@ class TestPayloadShape:
         body = prepare(client, supplied_document_codes=codes[:2])
         assert body["packet"]["completeness_count"] == 2
 
+    def test_packet_carries_what_the_upload_bar_divides_by(self, client: TestClient) -> None:
+        """The bar counts files, not every applicable requirement.
+
+        Dividing by everything put a ceiling under 100 % on every category, which
+        reads to a student as "you have done nothing" - the discouragement design
+        rules §2 rule 7 forbids.
+        """
+        packet = prepare(client)["packet"]
+        assert 0.0 <= packet["upload_ratio"] <= 1.0
+        assert len(packet["upload_supplied"]) <= len(packet["upload_required"])
+        assert all(item["is_upload"] for item in packet["upload_required"])
+        assert all(item["is_supplyable_now"] for item in packet["upload_required"])
+
+    def test_a_stated_requirement_counts_and_is_reported_apart(
+        self, client: TestClient
+    ) -> None:
+        """A student's mark fills the bar; it is never presented as a reading."""
+        body = prepare(
+            client,
+            supplied_document_codes=["ACHIEVEMENT_CERTIFICATE"],
+            stated_document_codes=["COURSE_SYLLABUS"],
+        )
+        packet = body["packet"]
+        assert [item["code"] for item in packet["read"]] == ["ACHIEVEMENT_CERTIFICATE"]
+        assert [item["code"] for item in packet["stated"]] == ["COURSE_SYLLABUS"]
+        assert {item["code"] for item in packet["read"] + packet["stated"]} == {
+            item["code"] for item in packet["supplied"]
+        }
+
+    def test_the_bar_can_be_filled(self, client: TestClient) -> None:
+        """Reachable only because the student can mark what no classifier types."""
+        empty = prepare(client)["packet"]
+        assert empty["upload_ratio"] == 0.0
+        full = prepare(
+            client,
+            supplied_document_codes=[
+                item["code"] for item in empty["upload_required"] if item["is_machine_readable"]
+            ],
+            stated_document_codes=[
+                item["code"]
+                for item in empty["upload_required"]
+                if not item["is_machine_readable"]
+            ],
+        )["packet"]
+        assert full["upload_ratio"] == 1.0
+
+    def test_an_on_record_value_is_listed_and_stays_out_of_the_bar(
+        self, client: TestClient
+    ) -> None:
+        rpl = {
+            "profile": COMPLETE_PROFILE,
+            "achievement": {
+                "category": "recognition_of_prior_learning",
+                "title": "Prior learning in databases",
+            },
+            "supplied_document_codes": [],
+        }
+        response = client.post("/api/prepare", json=rpl)
+        assert response.status_code == 200, response.text
+        packet = response.json()["packet"]
+        outstanding = {item["code"] for item in packet["on_record_outstanding"]}
+        assert "CGPA_RECORD" in outstanding
+        assert "CGPA_RECORD" not in {item["code"] for item in packet["upload_required"]}
+
     def test_review_worklist_traces_every_item_to_an_origin(self, client: TestClient) -> None:
         body = prepare(client)
         assert all(item["origin"] for item in body["review"]["items"])
@@ -145,10 +209,23 @@ class TestPayloadShape:
 
 
 class TestMappingGate:
-    def test_synthetic_corpus_reports_itself_as_not_reportable(self, client: TestClient) -> None:
+    def test_an_unreportable_corpus_carries_its_reason_through_the_api(
+        self, client: TestClient
+    ) -> None:
+        """The gate must reach the client saying why, not only that.
+
+        Which reason appears depends on what is on disk: with no catalogue the app
+        falls back to the fixture and the reason names it synthetic, while a real
+        but undescribed catalogue is blocked for carrying no syllabus text. This
+        test used to assert the first of those, which made it pass or fail on the
+        presence of a gitignored data file. Both wordings are pinned in
+        tests/test_corpus.py, at the layer that produces them; what this test owns
+        is the seam - that a closed gate arrives at the client with its reason.
+        """
         mapping = prepare(client)["mapping"]
         assert mapping["reportable"] is False
-        assert any("synthetic" in reason for reason in mapping["blocking_reasons"])
+        assert mapping["blocking_reasons"]
+        assert all(reason.strip() for reason in mapping["blocking_reasons"])
 
     def test_matches_are_ranked_and_named(self, client: TestClient) -> None:
         matches = prepare(client)["mapping"]["matches"]
@@ -190,10 +267,19 @@ class TestHardRules:
         ("post", "/api/nominations/{nomination_id}/actions"),
         # Records that a reviewer looked at one check point. It moves nothing and
         # grants nothing - the stage still changes only through /actions, with an
-        # explicit confirmation. It is here so the Head of School can read what
+        # explicit confirmation. It is here so the Category Incharge can read what
         # the Standing Committee already verified rather than verify it again.
         ("put", "/api/nominations/{nomination_id}/checks/{item_code}"),
         ("post", "/api/prepare"),
+        # Rewrites one student note into English and hands it back for the
+        # student to check. It stores nothing and decides nothing: the reply
+        # is a draft the student accepts or edits, and it reaches a reviewer
+        # only once it travels with a nomination they confirmed.
+        ("post", "/api/note/polish"),
+        # Suggests a title and description from what the uploaded files say. It
+        # stores nothing and decides nothing: the answer fills two form fields the
+        # student edits, and only what they submit reaches a reviewer.
+        ("post", "/api/claim/draft"),
         # The internal team's benefit catalogue (src/admin/). These write this
         # system's own description of the scheme - what each category offers, and
         # on what criteria - and nothing else. They reach no institutional system
@@ -255,7 +341,18 @@ class TestHardRules:
         headers = {"X-Session-Token": token}
         created = client.post(
             "/api/nominations",
-            json={"category": "nptel_mooc", "title": "t", "payload": {}},
+            json={
+                "category": "nptel_mooc",
+                "title": "t",
+                "payload": {},
+                "student_note": (
+                    "I finished the course in the January 2026 session and scored 78 percent."
+                ),
+                "student_note_english": (
+                    "I finished the course in the January 2026 session and scored 78 percent."
+                ),
+                "note_confirmed": True,
+            },
             headers=headers,
         ).json()
 
@@ -270,13 +367,13 @@ class TestHardRules:
     def test_the_committee_cannot_accept_a_nomination_on_its_own(
         self, client: TestClient
     ) -> None:
-        """No transition grants a benefit: acceptance belongs to the Head of School."""
+        """No transition grants a benefit: acceptance belongs to the Category Incharge."""
         from src.workflow.models import ALLOWED, Role, Stage
 
         granting = [
             item
             for item in ALLOWED
-            if item.destination is Stage.ACCEPTED and item.role is not Role.HOD
+            if item.destination is Stage.ACCEPTED and item.role is not Role.INCHARGE
         ]
         assert granting == []
 
@@ -288,3 +385,204 @@ class TestHardRules:
     def test_every_response_carries_the_disclaimer(self, client: TestClient) -> None:
         assert "never approves" in prepare(client)["disclaimer"]
         assert "never approves" in client.get("/api/health").json()["disclaimer"]
+
+
+class TestGradeUpgradationRoutes:
+    """The nine tabled achievements reach the browser from the transcription.
+
+    The table lives in matrices.py. Serving it keeps the browser from holding a
+    second copy that drifts the first time a row changes - a drift nobody would
+    notice until a student was shown a benefit the University does not grant.
+    """
+
+    def test_every_tabled_route_is_served(self, client: TestClient) -> None:
+        routes = client.get("/api/grade-upgradation/routes").json()["routes"]
+        values = {route["value"] for route in routes}
+        assert {"patent", "proctored_certification", "hackathon", "certification"} <= values
+        assert len(routes) == 9
+
+    def test_each_route_carries_the_levels_the_table_grades(self, client: TestClient) -> None:
+        routes = client.get("/api/grade-upgradation/routes").json()["routes"]
+        hackathon = next(route for route in routes if route["value"] == "hackathon")
+        assert hackathon["levels"]
+        assert not any("particip" in level.lower() for level in hackathon["levels"]), (
+            "participation has no row; offering it as a level would invent one"
+        )
+
+    def test_a_stated_route_returns_the_printed_benefit(self, client: TestClient) -> None:
+        body = prepare(
+            client,
+            achievement={
+                "category": "grade_upgradation",
+                "grade_up_route": "proctored_certification",
+                "grade_up_level": "B+ or above in the mapped course",
+                "final_marksheet_issued": False,
+            },
+        )
+        result = next(
+            item for item in body["eligibility"] if item["category"] == "grade_upgradation"
+        )
+        assert any("credits" in benefit for benefit in result["benefits"])
+
+    def test_an_unstated_route_still_evaluates(self, client: TestClient) -> None:
+        """The fields are optional. Omitting them returns the general answer."""
+        body = prepare(client, achievement={"category": "grade_upgradation"})
+        result = next(
+            item for item in body["eligibility"] if item["category"] == "grade_upgradation"
+        )
+        assert result["benefits"]
+
+
+class TestStudentNote:
+    """The note reaches the reviewer through the prepared payload, unchanged."""
+
+    def test_the_note_travels_with_the_evaluation(self, client: TestClient) -> None:
+        text = "Ran it in Block 38. Recording https://youtu.be/x, my part at 12:34."
+        body = prepare(
+            client,
+            achievement={"category": "revenue_generation", "student_note": text},
+        )
+        assert body["note"]["text"] == text
+        assert body["note"]["links"][0]["host"] == "youtu.be"
+        assert "12:34" in body["note"]["times"]
+
+    def test_no_note_still_returns_the_key(self, client: TestClient) -> None:
+        """One shape for the browser to render rather than a branch on presence."""
+        body = prepare(client, achievement={"category": "revenue_generation"})
+        assert body["note"]["text"] == ""
+        assert body["note"]["has_pointers"] is False
+
+    def test_an_over_long_note_is_refused_at_the_edge(self, client: TestClient) -> None:
+        response = client.post(
+            "/api/prepare",
+            json={
+                "profile": COMPLETE_PROFILE,
+                "achievement": {"category": "revenue_generation", "student_note": "x" * 5000},
+                "supplied_document_codes": [],
+            },
+        )
+        assert response.status_code == 422
+
+
+class TestExtractionCarriesItsChecklistCodes:
+    """A read document must say which requirements it answers.
+
+    The browser used to decide this by uppercasing the document type, which meant
+    "mooc_certificate" was matched against a requirement called
+    ACHIEVEMENT_CERTIFICATE and never met it. Three of ten types lined up by
+    accident; the rest, including every MOOC certificate, moved the packet meter
+    by nothing. The mapping has one home and it travels with the reading.
+    """
+
+    def test_the_map_covers_every_type_the_endpoint_can_return(self) -> None:
+        from src.extraction.pipeline import DOCUMENT_TYPE_TO_CHECKLIST_CODES
+        from src.extraction.schema import DocumentType
+
+        for document_type, codes in DOCUMENT_TYPE_TO_CHECKLIST_CODES.items():
+            assert isinstance(document_type, DocumentType)
+            assert codes, f"{document_type} maps to nothing"
+
+    def test_uppercasing_the_type_would_not_have_worked(self) -> None:
+        """The bug, stated as a test so nobody reintroduces the shortcut."""
+        from src.extraction.pipeline import DOCUMENT_TYPE_TO_CHECKLIST_CODES
+
+        wrong = {
+            document_type
+            for document_type, codes in DOCUMENT_TYPE_TO_CHECKLIST_CODES.items()
+            if document_type.value.upper() not in codes
+        }
+        assert wrong, "if every type now matches its own name, this guard is obsolete"
+
+    def test_every_type_the_classifier_can_emit_has_a_mapping(self) -> None:
+        """The reverse direction, which is the one that was missing.
+
+        The test above checks that everything in the map points at a real
+        requirement. Nothing checked that everything the classifier can *produce*
+        is in the map, and two types were not: PUBLICATION and PATENT. Both are
+        trained labels in ``src/models/doctype/dataset.py``, so a granted patent
+        was typed correctly and then satisfied nothing - Grade Upgradation went on
+        asking for patent proof while holding it. That category could reach 20% of
+        its checklist before this, and 60% after.
+
+        UNRECOGNISED is the one exemption, and mapping to nothing is what it means.
+        """
+        from src.extraction.pipeline import DOCUMENT_TYPE_TO_CHECKLIST_CODES
+        from src.extraction.schema import DocumentType
+
+        unmapped = {
+            document_type
+            for document_type in DocumentType
+            if document_type is not DocumentType.UNRECOGNISED
+            and document_type not in DOCUMENT_TYPE_TO_CHECKLIST_CODES
+        }
+        assert not unmapped, (
+            f"{sorted(t.value for t in unmapped)} can be returned by the endpoint "
+            "and satisfies no requirement, so uploading one moves the meter by nothing"
+        )
+
+    def test_a_patent_answers_the_patent_requirement(self) -> None:
+        """Named separately because this is the pairing Grade Upgradation runs on."""
+        from src.extraction.pipeline import DOCUMENT_TYPE_TO_CHECKLIST_CODES
+        from src.extraction.schema import DocumentType
+
+        assert "PATENT_PROOF" in DOCUMENT_TYPE_TO_CHECKLIST_CODES[DocumentType.PATENT]
+        assert (
+            "PUBLICATION_PROOF"
+            in DOCUMENT_TYPE_TO_CHECKLIST_CODES[DocumentType.PUBLICATION]
+        )
+
+    def test_every_mapped_code_is_a_real_checklist_entry(self) -> None:
+        from src.documents.checklist import CHECKLISTS
+        from src.extraction.pipeline import DOCUMENT_TYPE_TO_CHECKLIST_CODES
+
+        known = {document.code for items in CHECKLISTS.values() for document in items}
+        for document_type, codes in DOCUMENT_TYPE_TO_CHECKLIST_CODES.items():
+            assert codes <= known, f"{document_type} names a requirement nothing asks for"
+
+    def test_a_mooc_certificate_answers_the_certificate_requirement(
+        self, client: TestClient
+    ) -> None:
+        from src.extraction.pipeline import DOCUMENT_TYPE_TO_CHECKLIST_CODES
+        from src.extraction.schema import DocumentType
+
+        codes = DOCUMENT_TYPE_TO_CHECKLIST_CODES[DocumentType.MOOC_CERTIFICATE]
+        body = prepare(
+            client,
+            achievement={"category": "nptel_mooc"},
+            supplied_document_codes=sorted(codes),
+        )
+        assert body["packet"]["completeness_count"] >= 1
+
+
+class TestTheCourseList:
+    """The corpus, offered to the student so a course is chosen rather than spelled.
+
+    It is a convenience and never a constraint: the list holds whatever has been
+    transcribed into `data/processed/courses.json`, and a student whose course is
+    missing must still be able to name it. The interface keeps a typed fallback
+    for exactly that, so nothing here should ever grow into a validation rule.
+    """
+
+    def test_the_list_is_readable(self, client: TestClient) -> None:
+        body = client.get("/api/courses").json()
+        assert body["courses"], "the corpus should not be empty"
+        assert set(body["courses"][0]) == {"code", "title", "credits", "described"}
+
+    def test_courses_come_back_in_code_order(self, client: TestClient) -> None:
+        """A dropdown a student scans, so the order has to be predictable."""
+        codes = [course["code"] for course in client.get("/api/courses").json()["courses"]]
+        assert codes == sorted(codes)
+
+    def test_it_says_whether_a_course_carries_a_syllabus(self, client: TestClient) -> None:
+        """`described` is the difference between a real mapping and a title match.
+
+        Every course in the catalogue is currently undescribed, which is why
+        Stage C is gated as not reportable. The field exists so the interface can
+        say so rather than implying a comparison that did not happen.
+        """
+        body = client.get("/api/courses").json()
+        assert all(isinstance(course["described"], bool) for course in body["courses"])
+
+    def test_reading_the_list_needs_no_session(self, client: TestClient) -> None:
+        """It states what the scheme maps against - nothing about any student."""
+        assert client.get("/api/courses").status_code == 200

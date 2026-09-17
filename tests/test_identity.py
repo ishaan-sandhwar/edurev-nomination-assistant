@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from src.api.main import app
+from src.workflow import identity
 from src.workflow.identity import LABELS, VERIFY_IN_UMS, StudentIdentity, from_json
 from tests.pdf_builder import make_pdf
 
@@ -43,8 +44,14 @@ def client() -> TestClient:
     return TestClient(app)
 
 
-def sign_in(client: TestClient, role: str, subject_id: str) -> dict[str, str]:
-    response = client.post("/api/session", json={"role": role, "subject_id": subject_id})
+def sign_in(
+    client: TestClient, role: str, subject_id: str, category: str = "nptel_mooc"
+) -> dict[str, str]:
+    """A Category Incharge session names the category it holds; nobody else does."""
+    body: dict[str, str] = {"role": role, "subject_id": subject_id}
+    if role == "incharge":
+        body["category"] = category
+    response = client.post("/api/session", json=body)
     assert response.status_code == 201, response.text
     return {"X-Session-Token": response.json()["token"]}
 
@@ -55,6 +62,11 @@ def create(client: TestClient, headers: dict[str, str], **overrides) -> dict:
         "title": "Introduction to Machine Learning",
         "payload": {},
         "identity": IDENTITY,
+        "student_note": "I finished the course in the January 2026 session and scored 78 percent.",
+        "student_note_english": (
+            "I finished the course in the January 2026 session and scored 78 percent."
+        ),
+        "note_confirmed": True,
     }
     body.update(overrides)
     response = client.post("/api/nominations", json=body, headers=headers)
@@ -139,12 +151,12 @@ class TestIdentityIsNotLeaked:
         assert created["id"] not in [item["id"] for item in visible]
         assert client.get(f"/api/nominations/{created['id']}", headers=theirs).status_code == 404
 
-    def test_the_head_of_school_sees_nothing_the_committee_returned(
+    def test_the_category_incharge_sees_nothing_the_committee_returned(
         self, client: TestClient
     ) -> None:
         student = sign_in(client, "student", "anon-id-8")
         committee = sign_in(client, "committee", "sc-id-8")
-        hod = sign_in(client, "hod", "hod-id-8")
+        incharge = sign_in(client, "incharge", "incharge-id-8")
         created = create(client, student)
 
         client.post(
@@ -158,7 +170,7 @@ class TestIdentityIsNotLeaked:
             headers=committee,
         )
 
-        queue = client.get("/api/nominations", headers=hod).json()["nominations"]
+        queue = client.get("/api/nominations", headers=incharge).json()["nominations"]
         assert created["id"] not in [item["id"] for item in queue]
 
     def test_the_audit_log_records_the_role_not_the_name(self, client: TestClient) -> None:
@@ -293,3 +305,26 @@ class TestPhotograph:
         ).json()["note"]
         assert "EXIF" in note
         assert "location" in note.lower()
+
+
+def test_example_standing_is_supplied_for_a_fixture_handle() -> None:
+    """A demonstration handle opens on numbers; the form is not typed from blank."""
+    standing = identity.example_standing_for("anon-0417")
+    assert standing["cgpa"] == 7.6
+    assert standing["current_term_number"] == 6
+    # Only what an academic record would hold. Passport validity is the student's
+    # to supply, so it stays blank and reports as "more information needed".
+    assert "passport_valid_months_beyond_stay" not in standing
+
+
+def test_example_standing_is_empty_for_an_unknown_handle() -> None:
+    """The production path, and the path a refused UMS lookup takes: blank form."""
+    assert identity.example_standing_for("anon-9999") == {}
+    assert identity.example_standing_for("") == {}
+
+
+def test_example_standing_cannot_be_mutated_through_the_seam() -> None:
+    """A caller editing what it got back must not edit the fixture behind it."""
+    first = identity.example_standing_for("anon-0417")
+    first["cgpa"] = 1.0
+    assert identity.example_standing_for("anon-0417")["cgpa"] == 7.6

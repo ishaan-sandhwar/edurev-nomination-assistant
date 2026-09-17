@@ -99,9 +99,18 @@ def http(server: str) -> Iterator[httpx.Client]:
         yield client
 
 
-def headers_for(http: httpx.Client, role: str, subject_id: str) -> dict[str, str]:
-    """Open a session over the wire and return the header every later call needs."""
-    response = http.post("/api/session", json={"role": role, "subject_id": subject_id})
+def headers_for(
+    http: httpx.Client, role: str, subject_id: str, category: str = "nptel_mooc"
+) -> dict[str, str]:
+    """Open a session over the wire and return the header every later call needs.
+
+    An Incharge session carries the category it holds. Sent over the real socket
+    like everything else in this file, so the wire format is what is under test.
+    """
+    body: dict[str, str] = {"role": role, "subject_id": subject_id}
+    if role == "incharge":
+        body["category"] = category
+    response = http.post("/api/session", json=body)
     assert response.status_code == 201, response.text
     return {"X-Session-Token": response.json()["token"]}
 
@@ -111,7 +120,17 @@ def draft(http: httpx.Client, headers: dict[str, str], title: str) -> str:
     response = http.post(
         "/api/nominations",
         headers=headers,
-        json={"category": "nptel_mooc", "title": title},
+        json={
+            "category": "nptel_mooc",
+            "title": title,
+            "student_note": (
+                "I finished the course in the January 2026 session and scored 78 percent."
+            ),
+            "student_note_english": (
+                "I finished the course in the January 2026 session and scored 78 percent."
+            ),
+            "note_confirmed": True,
+        },
     )
     assert response.status_code == 201, response.text
     return str(response.json()["id"])
@@ -141,22 +160,22 @@ def test_a_route_without_a_session_is_refused_over_http(http: httpx.Client) -> N
 
 
 def test_the_chain_runs_end_to_end(http: httpx.Client) -> None:
-    """Student to Committee to Head of School, each move made by the role that owns it."""
+    """Student to Committee to Category Incharge, each move made by the role that owns it."""
     student = headers_for(http, "student", "e2e-student-1")
     committee = headers_for(http, "committee", "e2e-sc")
-    hod = headers_for(http, "hod", "e2e-hod")
+    incharge = headers_for(http, "incharge", "e2e-incharge")
     nomination = draft(http, student, "Introduction to Machine Learning")
 
     assert move(http, student, nomination, action="submit", confirm=True).status_code < 400
     passed = move(http, committee, nomination, action="approve", confirm=True)
     assert passed.status_code < 400, passed.text
-    assert passed.json()["stage"] == "hod_review"
+    assert passed.json()["stage"] == "incharge_review"
 
-    accepted = move(http, hod, nomination, action="approve", confirm=True)
+    accepted = move(http, incharge, nomination, action="approve", confirm=True)
     assert accepted.status_code < 400, accepted.text
     assert accepted.json()["stage"] == "accepted"
 
-    assert move(http, hod, nomination, action="approve", confirm=True).status_code >= 400
+    assert move(http, incharge, nomination, action="approve", confirm=True).status_code >= 400
 
 
 def test_nothing_moves_without_an_explicit_confirmation(http: httpx.Client) -> None:
@@ -168,24 +187,24 @@ def test_nothing_moves_without_an_explicit_confirmation(http: httpx.Client) -> N
     assert http.get(f"/api/nominations/{nomination}", headers=student).json()["stage"] == "draft"
 
 
-def test_the_head_of_school_cannot_be_reached_except_through_the_committee(
+def test_the_category_incharge_cannot_be_reached_except_through_the_committee(
     http: httpx.Client,
 ) -> None:
     """The rule the Division's process turns on, checked once more over the wire."""
     student = headers_for(http, "student", "e2e-student-3")
-    hod = headers_for(http, "hod", "e2e-hod")
+    incharge = headers_for(http, "incharge", "e2e-incharge")
     nomination = draft(http, student, "Computer Networks")
     move(http, student, nomination, action="submit", confirm=True)
 
-    assert move(http, hod, nomination, action="approve", confirm=True).status_code >= 400
-    assert nomination not in queue_ids(http, hod)
+    assert move(http, incharge, nomination, action="approve", confirm=True).status_code >= 400
+    assert nomination not in queue_ids(http, incharge)
 
 
-def test_a_returned_nomination_never_enters_the_hod_queue(http: httpx.Client) -> None:
+def test_a_returned_nomination_never_enters_an_incharge_queue(http: httpx.Client) -> None:
     """A return ends the nomination's journey until the student resubmits it."""
     student = headers_for(http, "student", "e2e-student-4")
     committee = headers_for(http, "committee", "e2e-sc")
-    hod = headers_for(http, "hod", "e2e-hod")
+    incharge = headers_for(http, "incharge", "e2e-incharge")
     nomination = draft(http, student, "Applied Statistics")
     move(http, student, nomination, action="submit", confirm=True)
 
@@ -196,7 +215,7 @@ def test_a_returned_nomination_never_enters_the_hod_queue(http: httpx.Client) ->
     assert returned.status_code < 400, returned.text
     assert returned.json()["stage"] == "returned"
 
-    assert nomination not in queue_ids(http, hod)
+    assert nomination not in queue_ids(http, incharge)
 
 
 def test_a_student_cannot_read_another_student_s_nomination(http: httpx.Client) -> None:

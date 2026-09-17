@@ -1,9 +1,18 @@
 """Shared test setup.
 
-The workflow store is a file. Without this, running the suite would write into
+Two things the suite must not inherit from the machine it runs on.
+
+**The workflow store is a file.** Without this, running the suite would write into
 ``outputs/nominations.sqlite`` and every run would inherit the previous run's
 nominations - which makes a queue test pass or fail depending on what ran before
 it. One temporary database per session, thrown away afterwards.
+
+**The developer's ``.env`` is loaded by the application.** So a gate switched on
+for a live demo - ``VERIFICATION_BROWSER_CHECK`` - was switched on inside the test
+process too, and a test that expected "this route is off" got a cached answer
+from a real browser run. It would have made real requests to real issuers from
+the suite, and on a different machine it would have passed. Every outbound gate
+is forced off here and a test that wants one turns it on for itself.
 """
 
 from __future__ import annotations
@@ -11,6 +20,32 @@ from __future__ import annotations
 import pytest
 
 from src.workflow.store import Store, set_store
+
+# Everything that can open a socket. Forced off for every test; a test that wants
+# one sets it with its own monkeypatch, which runs after this.
+OUTBOUND_GATES = (
+    "VERIFICATION_LIVE_CHECK",
+    "VERIFICATION_BROWSER_CHECK",
+    "VERIFICATION_MAILBOX_CHECK",
+)
+
+
+@pytest.fixture(autouse=True)
+def outbound_gates_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test reaches the network because of what is in someone's .env."""
+    for gate in OUTBOUND_GATES:
+        monkeypatch.delenv(gate, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def isolated_verification_cache(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Issuer answers are cached to disk. Not into the developer's cache."""
+    root = tmp_path_factory.mktemp("verification-cache")
+
+    from src.verification import browser, live
+
+    monkeypatch.setattr(live, "CACHE_DIR", root / "issuers")
+    monkeypatch.setattr(browser, "CACHE_DIR", root / "forms")
 
 
 @pytest.fixture(autouse=True, scope="session")

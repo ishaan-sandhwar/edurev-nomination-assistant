@@ -1,0 +1,186 @@
+"""Drafting a claim's title and description from what its documents say.
+
+The tests that matter feed the drafter a plausible-looking bad answer - a number
+the documents never printed - and assert it falls back to the plain template,
+because the description feeds course suggestion and a reviewer reads it.
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from src.api.main import app
+from src.committee import local_polish
+from src.committee.draft import (
+    INSTRUCTION,
+    ClaimDraft,
+    Reading,
+    draft_claim,
+    facts,
+    template,
+)
+from src.extraction import providers
+from src.schemas import Category
+
+ORACLE = Reading(
+    document_type="mooc_certificate",
+    fields={
+        "holder_name": "Aarav Mehta",
+        "role": "Oracle Data Platform 2025 Certified Foundations Associate",
+        "issuing_authority": "Oracle",
+        "end_date": "2025-08-14",
+        "verification_id": "323475231OCI25DCFA",
+    },
+)
+
+
+class FakeLocal(local_polish.LocalPolisher):
+    """The on-machine model with one canned answer and no weights behind it."""
+
+    def __init__(self, payload: dict | None) -> None:
+        super().__init__(model_name="fake/Local-Test")
+        self.payload = payload
+        self.calls: list[tuple[str, str, str | None]] = []
+
+    def respond(self, system, prompt, schema, model, instruction=None):
+        self.calls.append((system, prompt, instruction))
+        if self.payload is None:
+            return providers.ProviderReply(error="the reply did not match the schema")
+        return providers.ProviderReply(payload=self.payload, tokens=7)
+
+
+@pytest.fixture
+def local(monkeypatch):
+    """Install a fake local model, or none, in place of whatever the machine has."""
+
+    def install(fake: FakeLocal | None) -> FakeLocal | None:
+        monkeypatch.setattr(local_polish, "local_polisher", lambda: fake)
+        return fake
+
+    return install
+
+
+class TestFacts:
+    def test_the_holders_name_and_credential_number_never_reach_the_prompt(self) -> None:
+        text = facts([ORACLE])
+        assert "Aarav" not in text
+        assert "323475231OCI25DCFA" not in text
+        assert "Oracle Data Platform 2025 Certified Foundations Associate" in text
+
+    def test_a_document_that_named_nothing_adds_no_line(self) -> None:
+        assert facts([Reading(document_type="bank_statement", fields={})]) == ""
+
+
+class TestTemplate:
+    def test_the_title_names_the_achievement_and_the_description_its_issuer(self) -> None:
+        draft = template(Category.GRADE_UPGRADATION, [ORACLE])
+        assert draft.title == "Oracle Data Platform 2025 Certified Foundations Associate"
+        assert "issued by Oracle" in draft.description
+        assert draft.source == "template"
+
+    def test_documents_that_name_nothing_fill_nothing(self) -> None:
+        draft = template(Category.NPTEL_MOOC, [Reading(document_type="bank_statement", fields={})])
+        assert draft == ClaimDraft()
+
+
+class TestLocalModel:
+    def test_a_grounded_draft_is_used_and_asked_for_in_its_own_shape(self, local) -> None:
+        fake = local(
+            FakeLocal(
+                {
+                    "title": "Oracle Data Platform 2025 Foundations Associate",
+                    "description": "An Oracle certification, completed in 2025.",
+                }
+            )
+        )
+        draft = draft_claim(Category.GRADE_UPGRADATION, [ORACLE])
+        assert draft.source == "local_model"
+        assert draft.title == "Oracle Data Platform 2025 Foundations Associate"
+        assert fake.calls[0][2] == INSTRUCTION
+
+    def test_a_number_the_documents_never_printed_sends_it_back_to_the_template(
+        self, local
+    ) -> None:
+        local(
+            FakeLocal(
+                {
+                    "title": "Oracle Data Platform Foundations Associate",
+                    "description": "A 12-week Oracle course completed in 2025.",
+                }
+            )
+        )
+        draft = draft_claim(Category.GRADE_UPGRADATION, [ORACLE])
+        assert draft.source == "template"
+        assert "12" not in draft.description
+
+    def test_a_placeholder_for_a_missing_fact_sends_it_back_to_the_template(
+        self, local
+    ) -> None:
+        """Measured on the RTX 3050: the 3B wrote \"from [Company Name]\" for an offer
+        letter whose organisation had not been read."""
+        local(
+            FakeLocal(
+                {
+                    "title": "Oracle Data Platform 2025 Foundations Associate",
+                    "description": "An Oracle certification from [Institute Name] in 2025.",
+                }
+            )
+        )
+        assert draft_claim(Category.GRADE_UPGRADATION, [ORACLE]).source == "template"
+
+    def test_a_reply_missing_a_field_is_discarded(self, local) -> None:
+        local(FakeLocal({"title": "Oracle certification"}))
+        assert draft_claim(Category.GRADE_UPGRADATION, [ORACLE]).source == "template"
+
+    def test_no_local_model_means_the_template(self, local) -> None:
+        local(None)
+        assert draft_claim(Category.GRADE_UPGRADATION, [ORACLE]).source == "template"
+
+    def test_nothing_to_go_on_never_asks_the_model(self, local) -> None:
+        fake = local(FakeLocal({"title": "x", "description": "y"}))
+        draft = draft_claim(Category.NPTEL_MOOC, [Reading(document_type="admit_card", fields={})])
+        assert draft.source == "none"
+        assert fake.calls == []
+
+
+@pytest.fixture(scope="module")
+def client() -> TestClient:
+    return TestClient(app)
+
+
+class TestRoute:
+    @staticmethod
+    def headers(client: TestClient) -> dict[str, str]:
+        token = client.post(
+            "/api/session", json={"role": "student", "subject_id": "anon-draft"}
+        ).json()["token"]
+        return {"X-Session-Token": token}
+
+    BODY = {
+        "category": "grade_upgradation",
+        "readings": [
+            {
+                "document_type": "mooc_certificate",
+                "fields": [
+                    {
+                        "name": "role",
+                        "value": "Oracle Data Platform 2025 Certified Foundations Associate",
+                    },
+                    {"name": "issuing_authority", "value": "Oracle"},
+                ],
+            }
+        ],
+    }
+
+    def test_it_needs_a_student_session(self, client: TestClient) -> None:
+        assert client.post("/api/claim/draft", json=self.BODY).status_code in (401, 403)
+
+    def test_it_returns_a_draft_the_student_can_edit(self, client: TestClient, local) -> None:
+        local(None)
+        response = client.post("/api/claim/draft", json=self.BODY, headers=self.headers(client))
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["title"] == "Oracle Data Platform 2025 Certified Foundations Associate"
+        assert body["source"] == "template"
+        assert "change anything" in body["note"]

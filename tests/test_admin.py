@@ -4,7 +4,7 @@ The interesting assertions here are not that CRUD works. They are the four
 properties that make this panel safe to give an internal team:
 
 * **Authorisation is on the route.** Every admin endpoint refuses a student, a
-  committee member and the Head of School. A screen that declines to draw a
+  committee member and the Category Incharge. A screen that declines to draw a
   button is a courtesy; this is the control (design rules §5).
 * **Delete does not destroy.** A retired benefit is still readable and still
   restorable, because a nomination submitted against it has to keep resolving.
@@ -59,8 +59,15 @@ def client(store) -> TestClient:
 
 
 def _token(client: TestClient, role: str, subject: str) -> dict[str, str]:
-    """Open a session and return the header that carries it."""
-    response = client.post("/api/session", json={"role": role, "subject_id": subject})
+    """Open a session and return the header that carries it.
+
+    An Incharge session must name a category. Which one is immaterial here - the
+    point of these tests is that no workflow role reaches the catalogue at all.
+    """
+    body: dict[str, str] = {"role": role, "subject_id": subject}
+    if role == "incharge":
+        body["category"] = "nptel_mooc"
+    response = client.post("/api/session", json=body)
     assert response.status_code == 201
     return {"X-Session-Token": response.json()["token"]}
 
@@ -339,7 +346,7 @@ class TestRoutes:
         missing = client.get("/api/admin/benefits/ben-gone/history", headers=headers)
         assert missing.status_code == 404
 
-    @pytest.mark.parametrize("role", ["student", "committee", "hod"])
+    @pytest.mark.parametrize("role", ["student", "committee", "incharge"])
     def test_no_other_role_reaches_the_panel(self, client, role):
         """The control is the route, not the screen (design rules §5)."""
         headers = _token(client, role, f"{role}-01")

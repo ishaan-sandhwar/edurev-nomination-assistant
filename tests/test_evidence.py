@@ -181,41 +181,65 @@ class TestWhoMayOpenIt:
         )
 
 
+def unique_certificate(tag: str) -> bytes:
+    """A certificate no other test in the suite holds.
+
+    Every test here used one shared fixture until the reuse check landed. A
+    document that already backed an *accepted* nomination now stops the next
+    submission until the student declares it (``REUSE_MUST_BE_DECLARED``), which is
+    the intended behaviour and which made the second accepting test in this file
+    fail on a nomination that had quietly stayed in draft.
+
+    ``tag`` goes into the roll number, not into an extra line. Changing the bytes
+    is not enough: the reuse check also matches on the credential identifier Stage
+    A lifts, precisely so a re-exported certificate is still recognised - so two
+    pages carrying one roll number are one claim however differently they were
+    saved. Tests that accept a nomination take their own credential.
+    """
+    lines = [
+        line if not line.startswith("Roll No:") else f"Roll No: NPTEL26CS41S{tag}"
+        for line in NPTEL_CERTIFICATE_TEXT
+    ]
+    return make_pdf(lines)
+
+
 class TestRetention:
     """design rules §5. The page lives as long as a decision is outstanding."""
 
     def test_acceptance_purges_the_held_pages(self, client: TestClient) -> None:
         student = sign_in(client, "student", "anon-ev-12")
         nomination_id = create(client, student)
-        document_id = attach(client, student, nomination_id).json()["document_id"]
+        document_id = attach(
+            client, student, nomination_id, unique_certificate("900000012")
+        ).json()["document_id"]
 
         act(client, student, nomination_id, "submit")
         act(client, sign_in(client, "committee", "anon-rev-2"), nomination_id, "approve")
-        hod = sign_in(client, "hod", "anon-hod-1")
-        act(client, hod, nomination_id, "approve")
+        incharge = sign_in(client, "incharge", "anon-incharge-1")
+        act(client, incharge, nomination_id, "approve")
 
         assert (
             client.get(
-                f"/api/nominations/{nomination_id}/evidence/{document_id}", headers=hod
+                f"/api/nominations/{nomination_id}/evidence/{document_id}", headers=incharge
             ).status_code
             == 404
         )
         assert client.get(
-            f"/api/nominations/{nomination_id}/evidence", headers=hod
+            f"/api/nominations/{nomination_id}/evidence", headers=incharge
         ).json()["documents"] == []
 
     def test_the_decision_survives_the_purge(self, client: TestClient) -> None:
         """What was decided remains readable after the pages themselves are gone."""
         student = sign_in(client, "student", "anon-ev-13")
         nomination_id = create(client, student)
-        attach(client, student, nomination_id)
+        attach(client, student, nomination_id, unique_certificate("900000013"))
 
-        act(client, student, nomination_id, "submit")
+        assert act(client, student, nomination_id, "submit").status_code == 200
         act(client, sign_in(client, "committee", "anon-rev-3"), nomination_id, "approve")
-        hod = sign_in(client, "hod", "anon-hod-2")
-        act(client, hod, nomination_id, "approve")
+        incharge = sign_in(client, "incharge", "anon-incharge-2")
+        act(client, incharge, nomination_id, "approve")
 
-        history = client.get(f"/api/nominations/{nomination_id}/history", headers=hod)
+        history = client.get(f"/api/nominations/{nomination_id}/history", headers=incharge)
         assert history.status_code == 200
         assert len(history.json()["entries"]) >= 3
 

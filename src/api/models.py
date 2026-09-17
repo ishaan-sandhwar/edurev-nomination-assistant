@@ -16,6 +16,8 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.committee.draft import MAX_READINGS, Reading
+from src.committee.note import MAX_NOTE_CHARS
 from src.schemas import Achievement, Category, StudentProfile
 from src.workflow.identity import StudentIdentity
 from src.workflow.models import Action, Role
@@ -55,6 +57,7 @@ class AchievementIn(BaseModel):
     category: Category
     title: str = Field(default="", max_length=300)
     description: str = Field(default="", max_length=5000)
+    student_note: str = Field(default="", max_length=MAX_NOTE_CHARS)
 
     revenue_amount_inr: float | None = Field(default=None, ge=0)
     is_family_business_income: bool | None = None
@@ -66,6 +69,12 @@ class AchievementIn(BaseModel):
     seeks_duty_leave: bool = False
 
     seeks_full_course_equivalence: bool = False
+
+    # Grade Upgradation. Free strings, not enums: an achievement type this build
+    # does not know should reach the student as a flag naming the nine that are
+    # graded, not as a 422 that says only "invalid".
+    grade_up_route: str = Field(default="", max_length=64)
+    grade_up_level: str = Field(default="", max_length=120)
 
     community_service_hours: float | None = Field(default=None, ge=0)
     organization_has_80g_registration: bool | None = None
@@ -104,6 +113,12 @@ class PrepareRequest(BaseModel):
     profile: ProfileIn = Field(default_factory=ProfileIn)
     achievement: AchievementIn
     supplied_document_codes: list[str] = Field(default_factory=list, max_length=100)
+    # Requirements the student uploaded a file against, row by row. Most checklist
+    # codes have no document type at all - a syllabus, an hours record, a business
+    # registration - so without this the meter counts gaps no upload could close.
+    # The row a file was attached to is the student's word, reported as such; the
+    # server never treats it as verified.
+    stated_document_codes: list[str] = Field(default_factory=list, max_length=100)
     include_mapping: bool = True
     mapping_top_k: int = Field(default=3, ge=1, le=10)
 
@@ -120,6 +135,12 @@ class SessionRequest(BaseModel):
 
     role: Role
     subject_id: str = Field(default="anon-0000", min_length=1, max_length=64)
+    # Which nomination category a Category Incharge is signing in to hold. There
+    # is one Incharge per category - the person holding Revenue Generation is not
+    # the person holding Grade Upgradation - so an Incharge session is meaningless
+    # without it. The store refuses a session that gets this wrong in either
+    # direction: an Incharge without a category, or anyone else with one.
+    category: Category | None = None
 
 
 class IdentityIn(BaseModel):
@@ -167,6 +188,59 @@ class NominationRequest(BaseModel):
     payload: dict = Field(default_factory=dict)
     identity: IdentityIn = Field(default_factory=lambda: IdentityIn())
 
+    # The note travels as three explicit fields rather than inside `payload`,
+    # because it is the one part of a draft the server refuses on its own terms:
+    # a nomination reaches a reviewer with a note, in English, that the student
+    # has seen. Opaque payload, checked note.
+    student_note: str = Field(default="", max_length=MAX_NOTE_CHARS)
+    student_note_english: str = Field(default="", max_length=MAX_NOTE_CHARS)
+    # The scan points over the English. Optional by design: a short note has
+    # none, and a rewrite that was discarded has none either.
+    student_note_claims: list[str] = Field(default_factory=list, max_length=12)
+    note_confirmed: bool = False
+
+
+class NoteRewriteRequest(BaseModel):
+    """One note on its way to be rewritten into English for the student to check."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(default="", max_length=MAX_NOTE_CHARS)
+
+
+class ReadingFieldIn(BaseModel):
+    """One field Stage A read, as the browser holds it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(max_length=40)
+    value: str | None = Field(default=None, max_length=300)
+
+
+class ReadingIn(BaseModel):
+    """What was read from one uploaded file, sent back to draft a title from."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    document_type: str = Field(default="", max_length=40)
+    fields: list[ReadingFieldIn] = Field(default_factory=list, max_length=20)
+
+    def to_domain(self) -> Reading:
+        """The drafter's own shape: field values by name."""
+        return Reading(
+            document_type=self.document_type,
+            fields={field.name: field.value or "" for field in self.fields},
+        )
+
+
+class ClaimDraftRequest(BaseModel):
+    """The readings of the files attached so far, for a suggested title and description."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    category: Category
+    readings: list[ReadingIn] = Field(default_factory=list, max_length=MAX_READINGS)
+
 
 class CheckRequest(BaseModel):
     """A reviewer marking one check point as looked at, or clearing it.
@@ -194,3 +268,9 @@ class ActionRequest(BaseModel):
     action: Action
     reason: str = Field(default="", max_length=2000)
     confirm: bool = False
+    # Why a document that already backed an accepted nomination is being claimed
+    # again. Empty is the normal case. A submission carrying such a document is
+    # refused until this is filled in, and what is written here goes to the
+    # reviewer - see ``reuse_block`` in portal.py for why it stops the student
+    # rather than deciding against them.
+    reuse_note: str = Field(default="", max_length=2000)

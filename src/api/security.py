@@ -75,10 +75,10 @@ def require(*roles: Role):
 
 
 StudentSession = Annotated[Session, Depends(require(Role.STUDENT))]
-ReviewerSession = Annotated[Session, Depends(require(Role.COMMITTEE, Role.HOD))]
+ReviewerSession = Annotated[Session, Depends(require(Role.COMMITTEE, Role.INCHARGE))]
 
 # The three roles that take part in the nomination workflow at all. Used on routes
 # open to more than one of them, so a role that is merely signed in - the internal
 # team maintaining the benefit catalogue, say - is refused by the route rather than
 # relying on a store query to return nothing for it.
-WorkflowSession = Annotated[Session, Depends(require(Role.STUDENT, Role.COMMITTEE, Role.HOD))]
+WorkflowSession = Annotated[Session, Depends(require(Role.STUDENT, Role.COMMITTEE, Role.INCHARGE))]
