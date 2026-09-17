@@ -456,8 +456,12 @@ Overall Duty Leave range across the framework: **30–150 hours** (benefits tabl
    Policy") but not included.
 4. **Anonymised historical nominations** — blocks Stage D. Contingency deadline
    5 Sep 2026.
-5. **Prescribed forms** — the Undertaking Form and nomination forms are required by
-   several categories and still unseen. The checklist marks them PROVISIONAL.
+5. **Prescribed forms** — the Undertaking Form is named in several categories and its
+   template is still unseen. There is **no nomination form** for any benefit: the
+   author, who has nominated through the portal, reported this on 14 September 2026,
+   and neither document names one. The provisional "completed nomination form" entry
+   that sat in nine checklists was removed that day, and NPTEL now lists the
+   undertaking and the examination registration proof that §4 actually names.
 6. **Semester Abroad** — the project notes §9 carries criteria for it, but **neither
    supplied document mentions it at all**. Either it is out of scope for EDU
    Revolution or its policy is separate. Needs confirmation before the engine keeps

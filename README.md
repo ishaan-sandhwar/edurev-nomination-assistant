@@ -7,8 +7,7 @@ Students convert achievements (certifications, internships, projects, revenue, c
 service) into academic benefits. Preparing a nomination means reading a 36-page guide,
 assembling a document packet, and guessing which course the benefit will map to. This
 system prepares the nomination end to end. **The student confirms and submits; every
-approval decision stays with the Standing Committee, the Head of School and the Category
-Incharge.**
+approval decision stays with the Standing Committee and the Category Incharge.**
 
 ## What it does not do
 
@@ -155,12 +154,12 @@ Sign in three times, in three browser profiles or windows, to walk the chain:
 | Sign in as | You get | You can |
 |---|---|---|
 | Student | Prepare, upload evidence, drafts | Save a draft, confirm and submit, reopen a returned one |
-| Standing Committee | The submitted queue | Pass to the Head of School, or return with a reason |
-| Head of School | Only what the Committee passed on | Accept, or return with a reason |
+| Standing Committee | The submitted queue | Pass to the Category Incharge, or return with a reason |
+| Category Incharge | Only what the Committee passed on, in the one category they hold | Accept, reject, or return with a reason; download the decision sheet |
 | Internal Team | The benefit catalogue | Add, update and remove benefits under any category |
 
-A nomination the Committee returns stops there. It is absent from the Head of
-School's queue, unreachable by id, and refused if requested anyway — enforced by
+A nomination the Committee returns stops there. It is absent from the Category
+Incharge's queue, unreachable by id, and refused if requested anyway — enforced by
 the query and the transition table, not by a screen declining to draw it.
 
 Everything is stored in `outputs/nominations.sqlite`, which is gitignored. Delete

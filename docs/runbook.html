@@ -1,0 +1,1465 @@
+<title>Nomination Assistant Runbook</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap">
+
+<style>
+  /* Palette lifted from the product's own tokens.css so the manual and the thing
+     it documents read as one system. LPU orange is chrome only; the state
+     colours carry every judgement, exactly as in the app. */
+  :root {
+    color-scheme: light;
+    --paper: #fbf7f1;
+    --surface: #ffffff;
+    --surface-2: #f4ede3;
+    --ink: #1a1713;
+    --ink-soft: #5b5349;
+    --ink-faint: #8c8478;
+    --rule: #e3dacd;
+    --rule-soft: #efe8dd;
+    --brand: #a54f07;
+    --brand-wash: #fdf1e0;
+    --met: #1f6b5c;
+    --met-wash: #dce9e4;
+    --gap: #a03c24;
+    --gap-wash: #f5e2db;
+    --unknown: #77590a;
+    --unknown-wash: #f7edd1;
+    --shadow: 0 1px 2px rgb(26 23 19 / 5%), 0 8px 24px -16px rgb(26 23 19 / 22%);
+
+    --display: "Source Serif 4", "Iowan Old Style", Georgia, serif;
+    --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+    --step: 4px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --paper: #14110d;
+      --surface: #1c1813;
+      --surface-2: #262019;
+      --ink: #ece6dc;
+      --ink-soft: #a89f92;
+      --ink-faint: #7d7568;
+      --rule: #332c23;
+      --rule-soft: #272119;
+      --brand: #f0902f;
+      --brand-wash: #2c2015;
+      --met: #56b7a0;
+      --met-wash: #16302c;
+      --gap: #e28a6b;
+      --gap-wash: #331f18;
+      --unknown: #d9b043;
+      --unknown-wash: #302713;
+      --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 30px -18px rgb(0 0 0 / 80%);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --paper: #14110d;
+    --surface: #1c1813;
+    --surface-2: #262019;
+    --ink: #ece6dc;
+    --ink-soft: #a89f92;
+    --ink-faint: #7d7568;
+    --rule: #332c23;
+    --rule-soft: #272119;
+    --brand: #f0902f;
+    --brand-wash: #2c2015;
+    --met: #56b7a0;
+    --met-wash: #16302c;
+    --gap: #e28a6b;
+    --gap-wash: #331f18;
+    --unknown: #d9b043;
+    --unknown-wash: #302713;
+    --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 30px -18px rgb(0 0 0 / 80%);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 15px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .page {
+    max-width: 78rem;
+    margin: 0 auto;
+    padding: calc(var(--step) * 10) calc(var(--step) * 6) calc(var(--step) * 20);
+    display: grid;
+    gap: calc(var(--step) * 10);
+    grid-template-columns: 1fr;
+  }
+
+  @media (min-width: 68rem) {
+    .page {
+      grid-template-columns: 14rem 1fr;
+      align-items: start;
+      gap: calc(var(--step) * 14);
+    }
+    .masthead { grid-column: 1 / -1; }
+    .toc { position: sticky; top: calc(var(--step) * 8); }
+  }
+
+  /* ------------------------------------------------------------- masthead */
+
+  .masthead {
+    border-bottom: 2px solid var(--ink);
+    padding-bottom: calc(var(--step) * 5);
+  }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    margin: 0 0 calc(var(--step) * 3);
+  }
+
+  h1 {
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: clamp(2rem, 6vw, 3rem);
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    margin: 0;
+    text-wrap: balance;
+  }
+
+  .masthead p {
+    margin: calc(var(--step) * 4) 0 0;
+    max-width: 46rem;
+    color: var(--ink-soft);
+  }
+
+  .stamp {
+    margin-top: calc(var(--step) * 5);
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink-faint);
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--step) * 2) calc(var(--step) * 6);
+  }
+
+  .stamp b { color: var(--ink-soft); font-weight: 500; }
+
+  /* ------------------------------------------------------------------ toc */
+
+  .toc ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--step) * 1);
+    border-left: 1px solid var(--rule);
+  }
+
+  .toc a {
+    display: block;
+    padding: calc(var(--step) * 1.5) calc(var(--step) * 3);
+    margin-left: -1px;
+    border-left: 2px solid transparent;
+    color: var(--ink-soft);
+    text-decoration: none;
+    font-size: 0.86rem;
+  }
+
+  .toc a:hover,
+  .toc a:focus-visible {
+    color: var(--brand);
+    border-left-color: var(--brand);
+    outline: none;
+  }
+
+  .toc .toc__num {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-faint);
+    margin-right: calc(var(--step) * 2);
+  }
+
+  /* -------------------------------------------------------------- sections */
+
+  main { display: flex; flex-direction: column; gap: calc(var(--step) * 14); min-width: 0; }
+
+  section { scroll-margin-top: calc(var(--step) * 6); }
+
+  h2 {
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: 1.7rem;
+    line-height: 1.15;
+    margin: 0 0 calc(var(--step) * 4);
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+
+  h2 .num {
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--brand);
+    display: block;
+    letter-spacing: 0.1em;
+    margin-bottom: calc(var(--step) * 1);
+  }
+
+  h3 {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: calc(var(--step) * 8) 0 calc(var(--step) * 3);
+  }
+
+  p { margin: 0 0 calc(var(--step) * 4); max-width: 46rem; }
+
+  a { color: var(--brand); }
+
+  code, kbd {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    background: var(--surface-2);
+    border: 1px solid var(--rule-soft);
+    border-radius: 3px;
+    padding: 1px 5px;
+  }
+
+  /* ------------------------------------------------------------ the script */
+
+  /* Numbered because the demo genuinely is a sequence: each step depends on the
+     state the one before it left the portal in. */
+  .steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+
+  .steps > li {
+    counter-increment: step;
+    position: relative;
+    padding: 0 0 calc(var(--step) * 7) calc(var(--step) * 12);
+    border-left: 2px solid var(--rule);
+  }
+
+  .steps > li:last-child { border-left-color: transparent; padding-bottom: 0; }
+
+  .steps > li::before {
+    content: counter(step);
+    position: absolute;
+    left: calc(var(--step) * -4);
+    top: 0;
+    width: calc(var(--step) * 8);
+    height: calc(var(--step) * 8);
+    border-radius: 50%;
+    background: var(--brand);
+    color: var(--surface);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    display: grid;
+    place-items: center;
+  }
+
+  :root[data-theme="dark"] .steps > li::before,
+  :root:not([data-theme="light"]) .steps > li::before { color: var(--paper); }
+
+  .steps h3 { margin-top: 0; }
+
+  .say {
+    margin: calc(var(--step) * 3) 0 0;
+    padding: calc(var(--step) * 3) calc(var(--step) * 4);
+    background: var(--brand-wash);
+    border-radius: calc(var(--step) * 2);
+    font-family: var(--display);
+    font-size: 1.02rem;
+    line-height: 1.55;
+    color: var(--ink);
+  }
+
+  .say::before {
+    content: "Say";
+    display: block;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--brand);
+    margin-bottom: calc(var(--step) * 1);
+  }
+
+  /* --------------------------------------------------------------- tables */
+
+  .scroller { overflow-x: auto; margin-bottom: calc(var(--step) * 4); }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.88rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  th, td {
+    text-align: left;
+    padding: calc(var(--step) * 2.5) calc(var(--step) * 3);
+    border-bottom: 1px solid var(--rule-soft);
+    vertical-align: top;
+  }
+
+  th {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    border-bottom: 1px solid var(--rule);
+    white-space: nowrap;
+  }
+
+  tbody tr:last-child td { border-bottom: none; }
+
+  /* ---------------------------------------------------------------- chips */
+
+  .chip {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 2px 7px;
+    border-radius: 3px;
+    white-space: nowrap;
+  }
+
+  .chip--met { background: var(--met-wash); color: var(--met); }
+  .chip--gap { background: var(--gap-wash); color: var(--gap); }
+  .chip--unknown { background: var(--unknown-wash); color: var(--unknown); }
+
+  /* -------------------------------------------------------------- cards */
+
+  .cards {
+    display: grid;
+    gap: calc(var(--step) * 4);
+    grid-template-columns: 1fr;
+  }
+
+  @media (min-width: 46rem) {
+    .cards { grid-template-columns: repeat(2, 1fr); }
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: calc(var(--step) * 2.5);
+    padding: calc(var(--step) * 5);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--step) * 2);
+  }
+
+  .card h3 {
+    margin: 0;
+    font-family: var(--display);
+    font-size: 1.12rem;
+    font-weight: 600;
+  }
+
+  .card p { margin: 0; font-size: 0.88rem; color: var(--ink-soft); }
+
+  .card dl {
+    margin: calc(var(--step) * 1) 0 0;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: calc(var(--step) * 1.5) calc(var(--step) * 3);
+    font-size: 0.82rem;
+  }
+
+  .card dt {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    padding-top: 3px;
+  }
+
+  .card dd { margin: 0; color: var(--ink); }
+
+  /* --------------------------------------------------------------- callout */
+
+  .callout {
+    border: 1px solid var(--rule);
+    border-left: 3px solid var(--gap);
+    border-radius: calc(var(--step) * 2);
+    padding: calc(var(--step) * 4) calc(var(--step) * 5);
+    background: var(--surface);
+    margin-bottom: calc(var(--step) * 4);
+  }
+
+  .callout--good { border-left-color: var(--met); }
+  .callout--warn { border-left-color: var(--unknown); }
+  .callout p:last-child { margin-bottom: 0; }
+
+  .callout__label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    margin: 0 0 calc(var(--step) * 2);
+  }
+
+  /* ------------------------------------------------------------------ qa */
+
+  .qa { display: flex; flex-direction: column; gap: calc(var(--step) * 5); }
+
+  .qa__q {
+    font-family: var(--display);
+    font-size: 1.08rem;
+    font-weight: 600;
+    margin: 0 0 calc(var(--step) * 2);
+  }
+
+  .qa__a { margin: 0; color: var(--ink-soft); }
+
+  /* ---------------------------------------------------------------- never */
+
+  .never { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: calc(var(--step) * 3); }
+
+  .never li {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: calc(var(--step) * 3);
+    align-items: baseline;
+    font-size: 0.92rem;
+  }
+
+  .never li::before {
+    content: "\00D7";
+    font-family: var(--mono);
+    color: var(--gap);
+    font-weight: 600;
+  }
+
+  .never b { color: var(--ink); }
+
+  /* ------------------------------------------------------------ changelog */
+
+  .log { display: flex; flex-direction: column; gap: calc(var(--step) * 4); }
+
+  .log__entry {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: calc(var(--step) * 1);
+    padding-bottom: calc(var(--step) * 4);
+    border-bottom: 1px solid var(--rule-soft);
+  }
+
+  @media (min-width: 46rem) {
+    .log__entry { grid-template-columns: 7rem 1fr; gap: calc(var(--step) * 5); }
+  }
+
+  .log__date {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    color: var(--ink-faint);
+    padding-top: 4px;
+  }
+
+  .log__what { margin: 0; font-size: 0.9rem; }
+
+  footer {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--rule);
+    padding-top: calc(var(--step) * 5);
+    font-size: 0.82rem;
+    color: var(--ink-faint);
+  }
+
+  ul.plain { margin: 0 0 calc(var(--step)*4); padding-left: calc(var(--step) * 5); }
+  ul.plain li { margin-bottom: calc(var(--step) * 1.5); }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  }
+</style>
+
+<div class="page">
+
+  <header class="masthead">
+    <p class="eyebrow">EDU Revolution &middot; Division of Academic Affairs</p>
+    <h1>Nomination Assistant Runbook</h1>
+    <p>
+      How to run the demo, what each of the nine categories is for, and what to say
+      where the build is genuinely thin. Read section 5 before you present: the
+      questions that hurt are the ones about the parts that are not finished, and
+      there are good answers for all of them.
+    </p>
+    <div class="stamp">
+      <span><b>Updated</b> 14 September 2026</span>
+      <span><b>Tests</b> 1,088 passing</span>
+      <span><b>Categories</b> 9 with criteria, 3 without</span>
+      <span><b>Prototype milestone</b> 31 August 2026</span>
+    </div>
+  </header>
+
+  <nav class="toc" aria-label="Sections">
+    <ol>
+      <li><a href="#setup"><span class="toc__num">01</span>Before you start</a></li>
+      <li><a href="#opening"><span class="toc__num">02</span>The opening</a></li>
+      <li><a href="#script"><span class="toc__num">03</span>The demo, step by step</a></li>
+      <li><a href="#categories"><span class="toc__num">04</span>The nine categories</a></li>
+      <li><a href="#thin"><span class="toc__num">05</span>Where it is thin</a></li>
+      <li><a href="#questions"><span class="toc__num">06</span>Questions you will get</a></li>
+      <li><a href="#never"><span class="toc__num">07</span>Never say these</a></li>
+      <li><a href="#log"><span class="toc__num">08</span>Changelog</a></li>
+    </ol>
+  </nav>
+
+  <main>
+
+    <!-- ------------------------------------------------------------ setup -->
+    <section id="setup">
+      <h2><span class="num">01</span>Before you start</h2>
+
+      <p>Two servers, in this order. The API loads the retriever before it answers, so give it about 25 seconds.</p>
+
+      <div class="scroller">
+        <table>
+          <thead>
+            <tr><th>What</th><th>Command</th><th>Where it lands</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>API</td>
+              <td><code>python -m uvicorn src.api.main:app --host 0.0.0.0 --port 8000</code></td>
+              <td><code>localhost:8000</code></td>
+            </tr>
+            <tr>
+              <td>Portal</td>
+              <td><code>npm run dev -- --host 0.0.0.0</code> in <code>frontend/</code></td>
+              <td><code>localhost:5173</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        Check <code>localhost:8000/api/health</code> answers before you open the portal.
+        Set <code>POLISH_WARM=1</code> before starting the API: it loads the note-rewriter
+        weights during startup rather than on the first note, moving about twenty seconds
+        off whoever writes one &mdash; during a demonstration, that is the person you are
+        demonstrating to.
+        The <code>--host</code> flag is what lets a phone on the same wifi reach it, which is
+        worth having open as a second screen if anyone asks whether it works on mobile.
+      </p>
+
+      <h3>The four sign-ins</h3>
+
+      <div class="scroller">
+        <table>
+          <thead>
+            <tr><th>Role</th><th>Reference</th><th>What it can do</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Student</td><td><code>anon-0417</code></td><td>Prepare a nomination, attach evidence, save a draft, submit</td></tr>
+            <tr><td>Standing Committee</td><td><code>sc-01</code></td><td>First review; pass on or return with a reason</td></tr>
+            <tr><td>Category Incharge</td><td><code>incharge-01</code> + pick a category</td><td>Final decision on what the Committee passed on, in that one category; download the decision sheet</td></tr>
+            <tr><td>Internal Team</td><td><code>team-01</code></td><td>Maintain the benefit catalogue</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout callout--warn">
+        <p class="callout__label">Have this ready</p>
+        <p>
+          An offer letter, a stipend proof and one certificate, as separate files &mdash; each
+          goes on its own checklist row, so nothing needs merging into one PDF.
+          The demo is much stronger when a real document goes in and real fields come out,
+          rather than a form filled in by hand.
+        </p>
+      </div>
+    </section>
+
+    <!-- ---------------------------------------------------------- opening -->
+    <section id="opening">
+      <h2><span class="num">02</span>The opening</h2>
+
+      <p>Forty seconds, before you click anything. Lead with the problem, not the stack.</p>
+
+      <p class="say">
+        EDU Revolution lets a student turn an internship or a certification or revenue they
+        earned into an academic benefit. Three things make that hard. Every nomination is a
+        merged PDF the Standing Committee reads by hand. A student cannot tell in advance
+        which course the benefit will count for &mdash; the Head of School decides that for
+        each nomination, and outside the NPTEL courses UMS already maps there is no list
+        to check. And there are
+        two approval stages with no published timeline, so the cost is certain and the
+        reward is not. This system prepares the nomination end to end and then stops. It
+        never approves anything, never submits anything, and never touches UMS.
+      </p>
+
+      <p>
+        That last sentence is the one to say slowly. Every design decision in the build
+        follows from it, and it pre-empts the first objection a faculty member reaches for.
+      </p>
+    </section>
+
+    <!-- ----------------------------------------------------------- script -->
+    <section id="script">
+      <h2><span class="num">03</span>The demo, step by step</h2>
+
+      <p>
+        The order matters: each step leaves the portal in the state the next one needs.
+        Budget eight minutes for the whole run.
+      </p>
+
+      <ol class="steps">
+        <li>
+          <h3>Sign in as the student</h3>
+          <p>
+            The sign-in screen draws the approval path as a rail: Student, Standing
+            Committee, Category Incharge. Two desks, not three. Point at the last one and
+            at the category selector that appears under it.
+          </p>
+          <p class="say">
+            Heads of School and of Department sit on the Standing Committee, not after it.
+            The desk after it is the Category Incharge, and there is one per category, so
+            an Incharge signs in holding exactly one and sees only that one.
+          </p>
+        </li>
+
+        <li>
+          <h3>Fill the claim and pick a category</h3>
+          <p>
+            Enter CGPA, attendance, term. Choose <b>Internship Beyond Curriculum</b> for the
+            live run: it has the richest benefit table and the most interesting failure
+            modes. The eligibility panel updates as you type.
+          </p>
+        </li>
+
+        <li>
+          <h3>Upload each document on its own row</h3>
+          <p>
+            This is Stage A. Press <b>Upload</b> on the offer letter row: the file is read
+            there and then into a fixed schema &mdash; organisation, role, dates, duration,
+            stipend, issuing authority &mdash; and the row turns to <code>read</code> when the
+            reading agrees it is an offer letter. <b>Details for this claim</b> below fills
+            in the stipend and the duration, each saying which document it came from, and
+            the title and description are drafted on the local model. Put a bank statement
+            on the completion-certificate row to show the other case: it stays
+            <code>attached</code> and says what it reads like instead.
+          </p>
+          <p class="say">
+            Where the document and the claim disagree, it flags. It never silently corrects
+            the student, and it never says a document is fake — it says a human should look.
+          </p>
+        </li>
+
+        <li>
+          <h3>Read the eligibility panel</h3>
+          <p>
+            Stage B, and it is a rule engine with no model in it. Every criterion is either
+            met, unmet with a stated reason, or unknown. Point at an unmet one and read the
+            reason aloud — that reason is the product.
+          </p>
+          <p class="say">
+            No machine learning here on purpose. The thresholds are published and exact, so a
+            model would only introduce error where none exists.
+          </p>
+        </li>
+
+        <li>
+          <h3>Write the note, then put it into English</h3>
+          <p>
+            Type the note in Hinglish. Press <b>Put it into English</b>. The English version
+            appears beside your own text; you edit it if it is wrong, then confirm. Nothing
+            saves until you confirm.
+          </p>
+          <p class="say">
+            Students write these the way they talk, and a reviewer going through forty of
+            them reads the fluent ones more carefully. That is a fairness problem, so every
+            note is read in English. But the student sees the English before anyone else
+            does, their own words are stored with it, and the committee can open them.
+          </p>
+          <p>
+            If someone asks what stops the model changing a claim: every web address and
+            every multi-digit number in the original has to survive into the English, or the
+            rewrite is thrown away and the student's own words stand. Demonstrate it if you
+            want — a note saying you <em>paid</em> a fee comes back saying you paid it.
+          </p>
+          <p>
+            A note long enough to need them also gets <b>scan points</b> above the text.
+            Say plainly that they are an index and not the claim: the reviewer scans them to
+            know what they are looking at, then reads the sentence to check it. The text is
+            never collapsed behind them.
+          </p>
+          <p class="say">
+            Splitting a paragraph into points is a meaning operation, not a formatting one.
+            &ldquo;Six months, of which only three were paid&rdquo; has to stay one point,
+            because two points that each keep every number can still add up to something the
+            student never said. The model is told that in those words, and a point may not
+            introduce an amount or an address the note does not contain &mdash; if it does,
+            the points are dropped and the prose stands alone.
+          </p>
+        </li>
+
+        <li>
+          <h3>Show the document checklist and the course mapping</h3>
+          <p>
+            The checklist names what is still missing for this category. The mapping panel
+            suggests courses. Be honest here — see <a href="#thin">section 5</a>.
+          </p>
+          <p>
+            Every row carries its own upload. A file the reading confirms is struck through
+            and marked <code>read</code>; a file it cannot confirm &mdash; a syllabus, which
+            no classifier types &mdash; is marked <code>attached</code> in a different
+            colour, and the reviewer sees the same distinction.
+          </p>
+          <p class="say">
+            The bar counts what a file can actually satisfy. Before this it divided by every
+            requirement, so it stopped at 50% on this category however much you attached —
+            and 0% on Recognition of Prior Learning. A bar that cannot be filled tells a
+            student they have done nothing, which is the one thing this system is not
+            allowed to say.
+          </p>
+        </li>
+
+        <li>
+          <h3>Save the draft, then submit it</h3>
+          <p>
+            Saving is not submitting. Submitting asks for an explicit confirmation. Say that
+            the server refuses the move without it, not just the button.
+          </p>
+          <p>
+            If a document in the packet already backed an <em>accepted</em> nomination, the
+            submission stops and a box opens asking why this claim is different. Write a
+            line and submit again — what you write travels to the Committee on the
+            transition, in the history, not in a field anyone can edit later. Worth showing
+            if the seeded demo data has a repeat in it.
+          </p>
+          <p class="say">
+            It stops; it does not refuse. The guide does not say whether one achievement may
+            back two benefits, so the system reports the earlier use and leaves the ruling
+            where it belongs.
+          </p>
+        </li>
+
+        <li>
+          <h3>Sign out, sign in as the Standing Committee</h3>
+          <p>
+            The nomination is in the queue. Show the reviewer's screen: the lifted links and
+            timestamps, the English note with the student's own text underneath, the
+            verification checklist. Tick a point, then <b>return</b> it with a reason.
+          </p>
+          <p>
+            <b>Whose documents these are</b> is the panel to linger on if anyone has
+            asked about fake certificates. It lists the name printed on each page and
+            the name the student typed, and marks any pair that is not the same
+            person. Run it once with <code>fixture_08_name_swap.pdf</code> and
+            <code>fixture_09_identity_swap.pdf</code> attached together and it lights
+            up; before this build those two read at 0.97 confidence and produced
+            nothing at all.
+          </p>
+          <p class="say">
+            It says these two records name different people. It does not say either
+            document is false, and it gives the ordinary reasons a name differs right
+            beside the difference. The Committee does exactly this comparison with
+            paper on a table; this is the same comparison, and the decision is still
+            theirs.
+          </p>
+        </li>
+
+        <li>
+          <h3>Sign in as the Category Incharge</h3>
+          <p>
+            Pick the category the nomination is in. Show that a returned nomination is
+            <em>not</em> in this queue — then sign in again holding a <em>different</em>
+            category and show that the same nomination is not there either. This is the
+            strongest thirty seconds of the demo: two role boundaries that actually hold.
+          </p>
+          <p class="say">
+            The role and the category both come from the session the server issued, and
+            every route re-checks them there. You cannot reach another desk, or another
+            Incharge's category, by editing the URL — the query never selects it.
+          </p>
+        </li>
+
+        <li>
+          <h3>Download the decision sheet</h3>
+          <p>
+            On the Incharge queue, press <b>Download decisions</b>. Open the workbook: every
+            accepted and rejected nomination in that category, with who decided, when, and
+            the reason they wrote.
+          </p>
+          <p class="say">
+            An approval is not the end of the work. The Examination department updates the
+            grade and the Attendance department applies the bonus, and neither reads this
+            portal — so the Incharge hands them this. It records decisions people already
+            made; building it moves nothing.
+          </p>
+        </li>
+
+        <li>
+          <h3>Finish on the history</h3>
+          <p>
+            Open the history on the nomination. Every move, who made it, and the reason they
+            gave. Nothing moved on its own.
+          </p>
+        </li>
+      </ol>
+    </section>
+
+    <!-- ------------------------------------------------------- categories -->
+    <section id="categories">
+      <h2><span class="num">04</span>The nine categories</h2>
+
+      <p>
+        The portal lists thirteen. Nine have published criteria and are encoded; three
+        publish none and are shown as such; Semester Abroad appears on the portal but in
+        neither supplied document, so its rules were withdrawn rather than guessed.
+        Everything below is transcribed in <code>docs/criteria.md</code> and encoded in
+        <code>src/eligibility/constants.py</code>.
+      </p>
+
+      <div class="cards">
+
+        <article class="card">
+          <h3>Revenue Generation</h3>
+          <p>Income the student earned themselves — freelancing, a business, professional or creative work. The "Earn Your Fee" idea.</p>
+          <dl>
+            <dt>CGPA</dt><dd>No minimum</dd>
+            <dt>Gate</dt><dd>≥ 60% attendance for attendance benefits; must still sit the End Term Exam</dd>
+            <dt>Slabs</dt><dd>₹5,000 upward, to complete course equivalence above ₹1,25,000</dd>
+            <dt>Excluded</dt><dd>Family-business income</dd>
+            <dt>Demo note</dt><dd>The published slabs overlap and leave gaps. The engine flags the conflict instead of picking a reading — good thing to show.</dd>
+          </dl>
+        </article>
+
+        <article class="card">
+          <h3>NPTEL / Proctored MOOC</h3>
+          <p>A recognised online course, converted into credit or into partial relief in an existing course.</p>
+          <dl>
+            <dt>CGPA</dt><dd>≥ 7.0 for complete equivalence; none for partial</dd>
+            <dt>Needs</dt><dd>Undertaking form, registration proof, completion proof</dd>
+            <dt>Benefit</dt><dd>One course fully, or partial equivalence up to 40% of courses per UGC</dd>
+            <dt>Demo note</dt><dd>Cleanest category to demonstrate — a single certificate drives the whole flow.</dd>
+          </dl>
+        </article>
+
+        <article class="card">
+          <h3>Projects</h3>
+          <p>Work done outside coursework — industry, government, hackathons, research, startups, prototypes.</p>
+          <dl>
+            <dt>CGPA</dt><dd>≥ 6.0</dd>
+            <dt>Gate</dt><dd>≥ 65% attendance for Duty Leave; in-class-hours projects need prior approval</dd>
+            <dt>Benefit</dt><dd>Up to 2 courses equivalent, or CA equivalence in 3, or 10% attendance / 30 hours Duty Leave</dd>
+            <dt>Evaluated by</dt><dd>ETP neutral panel; viva for CA</dd>
+          </dl>
+        </article>
+
+        <article class="card">
+          <h3>Internship Beyond Curriculum</h3>
+          <p>An internship the student took on top of the curriculum. The richest rules in the scheme.</p>
+          <dl>
+            <dt>CGPA</dt><dd>≥ 6.0, with committee discretion below that for outstanding work</dd>
+            <dt>Benefit</dt><dd>A matrix of stipend × duration × organisation tier — full CA marks up to a grade upgrade on a 8-credit course</dd>
+            <dt>Unsettled</dt><dd>The stipend column says "per month" but a note refers to a total above ₹1,00,000. The engine flags rather than resolves it.</dd>
+            <dt>Demo note</dt><dd>Use this one live. It shows the engine reading a real table.</dd>
+          </dl>
+        </article>
+
+        <article class="card">
+          <h3>Recognition of Prior Learning</h3>
+          <p>Knowledge the student already had — a language certificate, a cloud or security certification, prior industry training.</p>
+          <dl>
+            <dt>CGPA</dt><dd>≥ 5.0; or the CPE path at ≥ 6.5 with a B+ average</dd>
+            <dt>Window</dt><dd>Before the term, or within 2 weeks of classes starting</dd>
+            <dt>Caps</dt><dd>2 applications a term, exemption in 1 course</dd>
+            <dt>Catch</dt><dd>A waiver still means sitting the RPL exam and scoring ≥ B+</dd>
+            <dt>Demo note</dt><dd>The CPE route needs no upload at all — it reads off the academic record. Worth showing as the one path with no document.</dd>
+          </dl>
+        </article>
+
+        <article class="card">
+          <h3>Grade Upgradation</h3>
+          <p>Improving a grade already earned, on the strength of a patent, a paper, a hackathon place or a certification.</p>
+          <dl>
+            <dt>CGPA</dt><dd>≥ 5.0, claimed before the final mark sheet</dd>
+            <dt>Ladder</dt><dd>Granted patent or Q1 Scopus paper → O grade; filed patent or Q3/Q4 → one grade up</dd>
+            <dt>Hackathons</dt><dd>Tiered I / II / III, and only 1st, 2nd or 3rd place counts</dd>
+            <dt>Say this</dt><dd>Participation alone earns nothing. The system says so rather than leaving the student to find out.</dd>
+          </dl>
+        </article>
+
+        <article class="card">
+          <h3>Community Service</h3>
+          <p>Volunteering with a registered organisation, credited against the CDP course.</p>
+          <dl>
+            <dt>Hours</dt><dd>≥ 80 in the term</dd>
+            <dt>Organisation</dt><dd>80G-registered or university-approved</dd>
+            <dt>Needs</dt><dd>Geo-tagged photographs, activity details, NGO certificate</dd>
+            <dt>Benefit</dt><dd>First-year UG: exemption in CDP. Everyone else: one grade up in CDP.</dd>
+          </dl>
+        </article>
+
+        <article class="card">
+          <h3>10% Attendance Benefit</h3>
+          <p>Attendance relief for time spent on a competitive exam or an approved activity.</p>
+          <dl>
+            <dt>CGPA</dt><dd>≥ 7.5 by end of term</dd>
+            <dt>Attendance</dt><dd>≥ 65% excluding bonus</dd>
+            <dt>Also</dt><dd>No indiscipline record; pre-final or final year only</dd>
+            <dt>Say this</dt><dd>It is "up to" 10%, not automatically 10%, and the student cannot choose which course receives it.</dd>
+          </dl>
+        </article>
+
+        <article class="card">
+          <h3>Duty Leave</h3>
+          <p>Leave for exam days, travel, or a national or international event.</p>
+          <dl>
+            <dt>Attendance</dt><dd>≥ 60% excluding bonus and Duty Leave</dd>
+            <dt>Caps</dt><dd>Max 3 days for competitive exams; not for first-year students</dd>
+            <dt>Events</dt><dd>Host must be NIRF-ranked or a leading corporate; formal attire and University ID</dd>
+            <dt>Say this</dt><dd>Applying does not guarantee it. Only the Standing Committee grants it.</dd>
+          </dl>
+        </article>
+
+      </div>
+
+      <h3>The three with no published criteria</h3>
+      <p>
+        Social Media Presence, Co-curricular / Extra-curricular, and Earn Extra Credits are
+        on the portal and detailed nowhere in the supplied documents. They appear in the
+        category list marked as having no criteria, and the engine invents none.
+        If asked why: inventing a threshold would put a number in a student's way that the
+        University never published.
+      </p>
+    </section>
+
+    <!-- -------------------------------------------------------------- thin -->
+    <section id="thin">
+      <h2><span class="num">05</span>Where it is thin</h2>
+
+      <p>
+        Say these before you are asked. A weakness you name first is a design decision; the
+        same weakness found by your examiner is a gap.
+      </p>
+
+      <div class="scroller">
+        <table>
+          <thead>
+            <tr><th>Stage</th><th>What it does</th><th>State</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>A — document understanding</td>
+              <td>Cascade: patterns → OCR → vision model</td>
+              <td><span class="chip chip--met">working</span></td>
+            </tr>
+            <tr>
+              <td>A1 — document typing</td>
+              <td>13-way page classifier that abstains below its confidence floor</td>
+              <td><span class="chip chip--met">working</span></td>
+            </tr>
+            <tr>
+              <td>B — eligibility</td>
+              <td>Rule engine, no ML by design</td>
+              <td><span class="chip chip--met">working</span></td>
+            </tr>
+            <tr>
+              <td>C — course mapping</td>
+              <td>Bi-encoder retrieval, cross-encoder rerank</td>
+              <td><span class="chip chip--unknown">runs, not reportable</span></td>
+            </tr>
+            <tr>
+              <td>D — approval prediction</td>
+              <td>Supervised classification with calibration</td>
+              <td><span class="chip chip--gap">no data</span></td>
+            </tr>
+            <tr>
+              <td>E — agentic orchestration</td>
+              <td>Tool-using planner with explicit state</td>
+              <td><span class="chip chip--met">working</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout callout--warn">
+        <p class="callout__label">Stage C — say this</p>
+        <p>
+          The corpus holds seven real LPU courses, but every record is a title and a credit
+          count with no syllabus text. The share of courses with a description is 0% against
+          a floor of 80%, so the pipeline runs and the figure is gated as not reportable.
+          The gate is deliberate — a retrieval number computed against titles alone would
+          measure string overlap, not course meaning.
+        </p>
+        <p>
+          There is also a genuine negative result, and it is worth volunteering. The
+          fine-tuned bi-encoder reaches P@1 0.600 and MRR 0.755. Adding the cross-encoder
+          reranker <em>drops</em> it to 0.200 and 0.369 on held-out queries: it separated the
+          90 queries it trained on by +0.658 and the 30 it had not seen by −0.037. It
+          learned the training set. Recall@10 stays 1.000 in both, which is how we know the
+          retrieval half is sound and the reranker is the broken half.
+        </p>
+      </div>
+
+      <div class="callout">
+        <p class="callout__label">Stage D — say this</p>
+        <p>
+          No historical nomination outcomes have been supplied, so there is nothing to train
+          on and nothing to calibrate against. The contingency is already written down: if
+          they do not arrive by 5 September 2026, approval prediction moves to future scope
+          and the project delivers on Stages A, B, C and E. Do not improvise a number here.
+        </p>
+      </div>
+
+      <div class="callout callout--good">
+        <p class="callout__label">Stage E — this one is a strength, use it</p>
+        <p>
+          On 28 August a 3-billion-parameter planner scored 100% completion by assembling a
+          nomination without ever reading the student's uploaded documents. Completion rate
+          called it a success. A second metric — every required tool reached, nothing
+          forbidden touched — caught it at 33%. The loop now refuses to hand over while any
+          applicable tool is unrun, and that same planner drops to 0%. The deterministic
+          planner is unchanged at 100% / 100% over 7.3 steps.
+        </p>
+        <p>
+          This is the best story in the project: a metric that lied, a second metric that
+          caught it, and a rule that closed it.
+        </p>
+      </div>
+
+      <div class="callout">
+        <p class="callout__label">One more, if the provider question comes up</p>
+        <p>
+          Three providers are supported and chosen from environment variables only — no
+          network probe to discover which key works. Right now only the Gemini key is
+          populated on this machine, so that is what answers. The seam is real, the other
+          two slots are simply empty.
+        </p>
+      </div>
+    </section>
+
+    <!-- --------------------------------------------------------- questions -->
+    <section id="questions">
+      <h2><span class="num">06</span>Questions you will get</h2>
+
+      <div class="qa">
+        <div>
+          <p class="qa__q">Does it decide who gets the benefit?</p>
+          <p class="qa__a">
+            No, and it cannot. There is no approve path in the code for the system itself.
+            Every stage change needs a role the server checked and an explicit confirmation.
+            The tests assert it — a whole file exists to enumerate every write route and fail
+            if a new one appears without justification.
+          </p>
+        </div>
+
+        <div>
+          <p class="qa__q">Does it detect fake documents?</p>
+          <p class="qa__a">
+            It never issues a verdict on authenticity. It flags where a document and a claim
+            disagree, and a human looks. The words "fake", "fraudulent" and "forged" appear
+            nowhere in any output, and flags attach to documents rather than to students.
+          </p>
+          <p class="qa__a">
+            If pressed on what a check would actually look like: the useful signals are
+            facts rather than predictions &mdash; a PDF whose producer field names an image
+            editor, an embedded Content Credential that names the generator, a date on one
+            page that precedes a date on another, an identifier the issuer&rsquo;s own page
+            has no record of. Each is something a reviewer can confirm in seconds, and each
+            ships with the innocent reading beside it, because most of them have one.
+            A scored classifier is the weaker half and never raises a flag alone: at a 3%
+            base rate, 90% sensitivity and specificity still leaves about
+            <b>78% of flags wrong</b> &mdash; arithmetic, not model quality, and a better
+            model does not fix it.
+          </p>
+          <p class="qa__a">
+            One of those facts is now built, and it is the one to show. Every document
+            in a packet is compared for the name printed on it, and so is the name the
+            student typed. Two certificates built to carry a swapped name used to read
+            at 0.97 confidence with no flag &mdash; because the name was never
+            extracted, so there was nothing to compare. Both are caught now. It still
+            issues no verdict: it says two records name different people, gives the
+            ordinary reasons that happens, and leaves it with the reviewer, who does
+            exactly this comparison by hand today.
+          </p>
+        </div>
+
+        <div>
+          <p class="qa__q">Is this just an API wrapper?</p>
+          <p class="qa__a">
+            The eligibility engine has no model in it at all. The page classifier is trained
+            here, held out by whole template rather than at random — the difference is 1.000
+            against 0.639 on the same model, which is exactly why grouped evaluation is
+            mandatory. The retriever is fine-tuned with hard negatives mined from its own
+            first-round errors. A vision model reads documents; that is one stage of six.
+          </p>
+        </div>
+
+        <div>
+          <p class="qa__q">Why are you tied to one AI company?</p>
+          <p class="qa__a">
+            You are not. Anthropic, OpenAI and Gemini are all supported behind one resolver,
+            selected from environment variables, with fatal failures demoting a provider and
+            transient ones retrying it where it is. Only one key happens to be filled in on
+            this laptop.
+          </p>
+        </div>
+
+        <div>
+          <p class="qa__q">What about the student's data?</p>
+          <p class="qa__a">
+            No UMS credentials are collected — the sign-in has no password field, which is
+            the point. Identifiers are pseudonymous handles. Nothing is written to any
+            institutional system. Uploaded evidence is purged on acceptance.
+          </p>
+        </div>
+
+        <div>
+          <p class="qa__q">What happens if the model rewrites a student's claim wrongly?</p>
+          <p class="qa__a">
+            The rewrite is checked before it is ever offered: every address and every
+            multi-digit number in the original must survive. If one does not, the rewrite is
+            discarded and the student's own words are sent. Then the student sees the English
+            and confirms it. Then the reviewer sees both.
+          </p>
+        </div>
+
+        <div>
+          <p class="qa__q">How much of this is tested?</p>
+          <p class="qa__a">
+            1,088 tests. The interesting ones are not the happy paths — they are the ones that
+            assert a hard rule holds: that no route writes to an institutional system, that
+            nothing moves without confirmation, that a returned nomination cannot reach the
+            Category Incharge, that one Incharge cannot see another's category, that a
+            student cannot tick their own verification points.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ------------------------------------------------------------- never -->
+    <section id="never">
+      <h2><span class="num">07</span>Never say these</h2>
+
+      <p>Each of these contradicts a hard rule the code actually enforces. Saying one aloud invites a question you will lose.</p>
+
+      <ul class="never">
+        <li><span><b>"It approves nominations."</b> It prepares them. The committee approves.</span></li>
+        <li><span><b>"It detects fake certificates."</b> It flags inconsistencies for a human. It never rules on authenticity.</span></li>
+        <li><span><b>"It submits automatically."</b> It drafts. A person confirms and submits.</span></li>
+        <li><span><b>"It logs into UMS."</b> It never signs in to any institutional system and never writes to one.</span></li>
+        <li><span><b>"It predicts your chances."</b> Stage D has no data. Do not imply a number exists.</span></li>
+        <li><span><b>"It tells you not to apply."</b> Output is remediation guidance only — what to add, never discouragement.</span></li>
+        <li><span><b>"Accuracy is 95%."</b> Never quote a metric without the baseline it beat. Several figures here are deliberately gated as not reportable.</span></li>
+      </ul>
+    </section>
+
+    <!-- --------------------------------------------------------------- log -->
+    <section id="log">
+      <h2><span class="num">08</span>Changelog</h2>
+
+      <p>Updated with every change to the build. Newest first.</p>
+
+      <div class="log">
+        <div class="log__entry">
+          <div class="log__date">14 Sep 2026</div>
+          <p class="log__what">
+            <b>No merged PDF: every checklist row takes its own file, and what is read
+            fills the claim.</b>
+            The drop zone for one merged packet is gone &mdash; nobody wants to build that
+            file. Each row has an <b>Upload</b>; the file is read on the spot and the row
+            shows <code>read</code> when the reading agrees with it, <code>attached</code>
+            when it cannot tell, and &ldquo;Reads like &hellip; &mdash; check this is the
+            right file&rdquo; when the file looks like a different row's document. A new
+            <b>Details for this claim</b> panel takes the stipend, duration and the rest
+            off the files, says which document each came from, and stays editable &mdash;
+            the rules had never been able to hear these, because the form never asked.
+            Three reading faults found on the way and fixed: a <em>12-week</em> course was
+            stored as 12 <em>months</em>; &ldquo;position of Backend Intern&rdquo; read as
+            &ldquo;of Backend Intern&rdquo;; and the drafted description wrote
+            &ldquo;[Company Name]&rdquo; and turned 06/01/2026 into &ldquo;June 1&rdquo;. It now
+            copies dates as printed, and a draft carrying a placeholder is thrown away.
+            <b>1,088 tests.</b>
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">14 Sep 2026</div>
+          <p class="log__what">
+            <b>The checklist asks only for what exists, and every row is filled by a
+            file.</b>
+            &ldquo;Completed nomination form&rdquo; sat in nine of the ten checklists as a
+            provisional guess. There is no nomination form for any benefit &mdash; the
+            author, who has nominated through the portal, said so, and neither the Manual
+            nor the Cheat Sheet names one. It is gone, with a test that stops it coming
+            back. NPTEL now lists what the Manual actually names instead: the undertaking
+            form and proof of registration for the proctored examination, shown when
+            complete course equivalence is sought.
+            The <b>I have this</b> tick is gone as well: a tick with no file behind it
+            gave the reviewer nothing to open. A row no classifier can type now carries
+            its own <b>Upload</b>; the file is read like any other, answers that row only,
+            and shows as <code>attached</code>, still kept apart from <code>read</code>.
+            On the Prepare tab the form now opens empty instead of on a worked NPTEL
+            example; Grade Upgradation's achievement type is read off a publication or
+            patent document and asked below the packet only when the documents do not
+            settle it; and after an upload the local model drafts the title and
+            description from the fields read &mdash; never the holder's name or a
+            credential number &mdash; which the student edits freely. A draft carrying a
+            number the documents never printed is thrown away for a plain template.
+            Measured on the RTX 3050: 25.6 s for the first draft including the model
+            load, 13 s warm.
+            Found on the way: <code>redact_pii</code> exists and nothing calls it, so no
+            text is redacted before a hosted provider. Do not claim that it is.
+            <b>1,084 tests.</b>
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">5 Sep 2026</div>
+          <p class="log__what">
+            <b>The packet is now checked for whose documents it holds &mdash; and the
+            reason it never was is worth saying out loud.</b>
+            Two fixtures built to carry a swapped name,
+            <code>fixture_08_name_swap.pdf</code> and
+            <code>fixture_09_identity_swap.pdf</code>, read at <b>0.97 confidence with
+            no flag of any kind</b>. Not because the check was weak: <em>the holder's
+            name was never extracted at all</em>, so there was nothing to compare.
+            <code>holder_name</code> joins the closed schema, and
+            <code>src/committee/names.py</code> compares every name in a packet with
+            every other and with what the student typed. Both fixtures are now caught.
+            The interesting half is what it stays quiet about. Case, spacing,
+            accents, honorifics, surname-first order, an initial standing for a name,
+            and a middle name one issuer omits are all recognised as one person
+            written several ways &mdash; a panel that cries out at
+            &ldquo;SANDHWAR ISHAAN&rdquo; against &ldquo;Ishaan Sandhwar&rdquo; is a
+            panel a reviewer stops reading by the second nomination. Only an outright
+            difference raises anything, and what it raises is a comparison with the
+            ordinary reasons beside it, never a verdict. The flag names the
+            <em>documents</em>; the names themselves sit on the readings, because a
+            warning does not carry a person's name (design rules §2, rule 8).
+            Two things fell out of building it. Oracle prints the holder's name alone
+            on the first line with nothing labelling it, so that had to become layout
+            knowledge rather than a generic pattern &mdash; a name alone on a first
+            line is also what a letterhead looks like. And the extraction cache was
+            keyed on the document alone, so every certificate read before this field
+            existed was served back for ever afterwards without it, looking exactly
+            like a certificate that prints no name. The schema is now part of the
+            cache key.
+            <b>1,071 tests, 59 new.</b>
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">5 Sep 2026</div>
+          <p class="log__what">
+            <b>The packet meter stopped lying, and the reuse block got a box to write in.</b>
+            The bar used to divide by every applicable requirement, which put a ceiling
+            under 100% on every category — measured with every machine-readable document
+            read perfectly: 25% on Projects, 29% on Revenue Generation, 50% on NPTEL, Duty
+            Leave and Internship, 60% on Grade Upgradation and Community Service, and
+            <b>0%</b> on Recognition of Prior Learning, Semester Abroad and the Attendance
+            Benefit. The cause is structural
+            rather than a bug — twenty of the forty-odd checklist codes have no document
+            type at all, <code>NOMINATION_FORM</code> alone appearing in nine of the ten
+            checklists — so no upload could ever tick them. The bar now counts only
+            requirements a file can satisfy, and the student marks the rest themselves with
+            <b>I have this</b>. A mark and a reading are counted the same and rendered
+            apart: <code>read</code> in the met colour and struck through, <code>you say you
+            have this</code> in the unknown colour, and the reviewer's copy is read-only.
+            What is not a file at all — a CGPA, the RPL examination sat after acceptance —
+            is listed under <em>From your record</em> and stays out of the bar entirely;
+            that panel is now mounted on the reviewer's screen too, where it had never
+            appeared.
+            The reuse stop, built on 3 September, had no interface: the server answered a
+            repeat submission with a 409 and the browser showed the student raw JSON. It now
+            opens the declaration box in place, retries with what they wrote, and the
+            wording shown is the server's own sentence rather than a second copy to keep
+            true.
+            <b>1,012 tests, 11 new.</b>
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">3 Sep 2026</div>
+          <p class="log__what">
+            <b>A durable claim ledger, and an upload path that assumes the file is hostile.</b>
+            A first-hand account started this: a friend submitted the same certificate twice
+            and both were approved, while Ishaan's own second nomination was refused with
+            &ldquo;already one time used&rdquo;. Neither is a published rule. The ledger
+            records a content hash, the credential identifier, the nomination, the category
+            and the outcome at submission — durable, because <code>purge_evidence</code>
+            deletes the evidence on decision and the approved prior use is exactly the case
+            that would otherwise leave no row. A hash is not the document, so retention
+            holds. Submitting a document that already backs an accepted nomination stops and
+            asks for a declaration; it never rules the claim out, because
+            <code>data_gaps.md</code> §7 records that the guide does not say whether one
+            achievement may back two benefits.
+            On uploads: <code>scan_active_content</code> reads PDF dictionaries rather than
+            stream bytes — scanning raw bytes false-positived <code>/AA</code> on all three
+            fixtures — a declared pixel count is refused above 64 MP before any decoder
+            runs, and every served page carries
+            <code>Content-Security-Policy: sandbox; default-src 'none'</code>. The CSP is
+            the defence; the scan is only the warning.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">2 Sep 2026</div>
+          <p class="log__what">
+            <b>The note rewrite got about a third faster, and the output did not change.</b>
+            Prompt-lookup decoding on the local model: the generator proposes a
+            continuation it has already seen earlier in the sequence and the model checks
+            the whole proposal in one forward pass. Under greedy decoding a proposal
+            survives only where it matches what the model would have produced anyway, so
+            the English that comes back is <em>identical</em>, token for token &mdash;
+            <code>scripts/benchmark_polish.py</code> asserts that per run rather than
+            assuming it. A long note went from <b>25.0s to 19.4s</b> of decode
+            (12.2 to 15.7 tok/s), measured serialised with nothing else on the card.
+            The gain is a third rather than the two or three times this technique reaches
+            on summarisation, and the reason is honest: the note is translated from
+            Hinglish, not copied, so only the amounts, dates, addresses and the scan
+            points &mdash; which restate the English by design &mdash; are present earlier
+            to be found.
+            Before a demonstration, set <code>POLISH_WARM=1</code>: it moves the ~20
+            second model load into server startup instead of onto whoever writes the
+            first note. That variable, with <code>POLISH_MODEL</code> and
+            <code>POLISH_LOCAL</code>, is now documented in <code>.env.example</code>
+            rather than readable only from source.
+            918 tests.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">1 Sep 2026</div>
+          <p class="log__what">
+            <b>The approval chain had one desk too many, and the last desk got a seat.</b>
+            The supervising faculty corrected the process: Heads of School and of
+            Department sit <em>on</em> the Standing Committee, not after it &mdash; which
+            is what <code>criteria.md</code> &sect;1 meant by &ldquo;constituted by the
+            Head of School&rdquo;, read until now as sequence rather than membership. So
+            the chain is two desks, not three: Student, Standing Committee, Category
+            Incharge. There is one Incharge <em>per category</em>, so an Incharge names
+            the category they hold when signing in, and every query and route scopes to
+            it &mdash; a returned nomination and another Incharge&rsquo;s category are
+            both 404, enforced in the SQL rather than by the screen. Old demo databases
+            are migrated in place, since the desk did not change hands. The Head of School
+            still decides the course mapping; that is a separate fact and is unchanged,
+            so the mapping panel moved to both reviewers.
+            New: <code>GET /api/decisions.xlsx</code> hands an Incharge every settled
+            nomination in their category as a workbook, for the Examination and Attendance
+            departments who act on it and do not read this portal. It records decisions
+            people already made &mdash; a test asserts building it moves nothing.
+            18 new tests, 917 total.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">30 Aug 2026</div>
+          <p class="log__what">
+            <b>The course is picked from a list instead of spelled from memory.</b>
+            Recognition of Prior Learning asks which course the exemption is wanted in;
+            that was a text box with the placeholder &ldquo;Course code&rdquo;, which
+            asked a student to remember <code>INT395</code> exactly and gave them no way
+            to check it. A new read-only <code>/api/courses</code> serves the seven real
+            LPU courses the retriever actually ranks against, and the field is a dropdown
+            of code and title together. It stays open: the last option hands back a text
+            field, because the corpus is a file drop and a shorter list must never become
+            a shorter set of things a student is allowed to claim. Also fixed three
+            checklist lines that read &ldquo;Applies when Applies where&hellip;&rdquo;.
+            882 tests.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">30 Aug 2026</div>
+          <p class="log__what">
+            <b>UI pass across the student, reviewer and internal-team screens.</b>
+            The student portal listed the same four requirements twice, in two formats;
+            the checklist now owns that list and sits directly above the drop zone, so the
+            requirement and the place you satisfy it are adjacent. Suggested courses was a
+            bare fragment with no heading, so its opening sentence read as a caption for
+            the panel above it &mdash; it is a titled panel now, with the
+            not-reportable caveat as a header chip. The standing form went from eight
+            stacked fields to four rows of two. On the reviewer's screen, raw ISO
+            timestamps (<code>2026-08-30 08:59:07+00:00</code>, wrapping onto two lines in
+            a 14rem column) are now readable dates from one shared formatter, replacing
+            three hand-rolled versions; the empty state explains the job instead of
+            showing one grey sentence. And a dead <code>.btn</code> system left in
+            base.css was overriding the internal team's own buttons, painting a quiet
+            action and a primary one identically black &mdash; deleted, so that screen
+            uses brand orange for its primary action like everywhere else.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">30 Aug 2026</div>
+          <p class="log__what">
+            <b>Three fixes found by walking the demo chain against the running API.</b>
+            The edit route (<code>PUT</code>) did not enforce the note rule that the create
+            route did, so re-saving a returned draft would have quietly reverted the note to
+            raw un-rewritten text &mdash; that is the return-and-resubmit step of this
+            script. It now runs the same check, and checks the stage first so a student
+            editing something already with a reviewer is told that rather than asked to fix
+            a note. Separately, roughly one rewrite in three was failing: gemini-3.5-flash
+            spends 665&ndash;1626 tokens <em>thinking</em> inside the same budget as its
+            answer, and a 2048 ceiling truncated the JSON. Budget raised to 8192 and a
+            truncated reply is now retried once on the same provider rather than handed to
+            a different company. 878 tests.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">30 Aug 2026</div>
+          <p class="log__what">
+            <b>Scan points added over the note.</b> A note past 240 characters of English
+            also produces a short list of the distinct claims, shown above the text on both
+            the student's screen and the reviewer's. It is an index, never a replacement:
+            the prose stays fully visible underneath. Points are dropped rather than
+            corrected whenever they fail a check &mdash; fewer than two of them, a note too
+            short to need them, a rewrite that was itself discarded, or a point asserting a
+            number or address the English does not contain. The server re-checks that last
+            one. 16 new tests, 875 total.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">30 Aug 2026</div>
+          <p class="log__what">
+            <b>Student notes are now compulsory and always read in English.</b> Every
+            nomination must carry a note; it is rewritten into English by a provider-agnostic
+            seam, checked so that no address or multi-digit number is lost, shown to the
+            student beside their own words, and confirmed by them before it can be saved. The
+            server enforces all three conditions, not just the browser. The reviewer sees the
+            English with the original underneath. 29 new tests.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">30 Aug 2026</div>
+          <p class="log__what">
+            <b>Sign-in redesigned as the approval path.</b> The four roles are drawn as
+            stations on a rail with Category Incharge as an unselectable terminus, so a first
+            time student learns the route before signing in. Fixed a real defect while there:
+            no <code>color-scheme</code> was declared anywhere, so every native control in the
+            app rendered dark for anyone on a dark-mode machine.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">28 Aug 2026</div>
+          <p class="log__what">
+            <b>The agent loop now refuses to finish work it has not done.</b> A 3B planner had
+            been scoring 100% completion while skipping evidence reading entirely. Cross-encoder
+            second stage added and measured — and reported as a negative result.
+          </p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer>
+    Prepared for the EDU Revolution nomination assistant · Ishaan, Reg. 12416912, B.Tech CSE (AI &amp; ML).
+    Figures in this document are current as of 14 September 2026 and go stale as the build moves.
+  </footer>
+
+</div>

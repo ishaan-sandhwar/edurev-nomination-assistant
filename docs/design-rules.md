@@ -24,8 +24,15 @@ Three frictions suppress participation:
 2. **Course mapping is an unaided judgement.** Benefits are granted in a "mapped course"
    decided case by case by the Head of School. No lookup table exists, so a student cannot
    predict the mapping before applying.
-3. **Outcome uncertainty.** Three sequential approval stages, no published timeline, decisions
-   final and binding, no appeal. Certain cost, uncertain reward, unknown timing.
+3. **Outcome uncertainty.** Two sequential approval stages — Standing Committee, then the
+   Category Incharge for that category — with no published timeline, decisions final and
+   binding, no appeal. Certain cost, uncertain reward, unknown timing.
+
+   Heads of School and of Department sit **on** the Standing Committee, which `criteria.md`
+   §1 records as constituted by the Head of School, so there is no separate head-level desk
+   after it. There is one Category Incharge per nomination category, and an Incharge session
+   is scoped to the single category it holds. Confirmed by the supervising faculty on
+   2026-09-01; the earlier three-stage reading came from the guide's prose.
 
 **The system prepares a nomination end to end. The student confirms and submits.** All
 approval authority stays with the committee.

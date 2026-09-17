@@ -60,6 +60,34 @@ The nomination portal lists **13** categories. The guide's text says **11** and 
 
 ---
 
+### 1.4 Grade Upgradation: the portal offers fewer routes than the guide
+
+`criteria.md` §8 tables **nine** routes to a grade upgradation. The portal's own
+"Select Achievement Type" list for the category (`docs/img/11.png`) offers **seven**:
+
+> Technical Competitions/Hackathons · Recruitment/Eligibility/Competitive Exam ·
+> Patent Filed · Patent Published · Patent Granted · Industry Certifications ·
+> Publications
+
+Two differences, and neither is cosmetic.
+
+- **Copyright / Design** is row 3 of the guide's table and is not on the portal at
+  all. A student whose achievement is a published design has a benefit in the
+  criteria and no way to nominate for it.
+- The guide says **"Certifications"**, qualified as *"as recommended by the
+  school"* (row 5) or, for a proctored certification, *"≥ B+ in the mapped
+  course"* (row 6). The portal says **"Industry Certifications"** — a narrower
+  thing. Whether the narrowing is deliberate or a drafting slip is not stated.
+
+- **System behaviour:** the checklist entry is worded to the guide, and the
+  category suggester ranks Grade Upgradation *below* Recognition of Prior Learning
+  for a plain course completion, with the condition named in the reason rather
+  than the route removed. Nothing is refused.
+- **Needed:** whether Copyright/Design can be nominated at all, and what the
+  school reads "Industry Certification" to mean.
+
+---
+
 ## 2. Categories with no published criteria
 
 | Category | Status |
@@ -136,17 +164,41 @@ rather than encoded as a rule.
 | For a stipend claim the student is **called in person** | The prepared packet has to be readable in a room with the student present, not only in a browser tab. A printable view is a requirement, not a nicety. |
 | The student **shows their transcript** at that meeting | The transcript is the committee's anchor document. The system never reads UMS, so the transcript name is an input the reviewer supplies, not one we extract. |
 | The committee then **checks the certificates against it, name by name** | Name agreement across documents is work a human is already doing by hand. It is the highest-value thing the cross-document tier can surface, and it belongs at the top of the reviewer's view. |
+| An **ordinary platform course completion** - a free Infosys Springboard course was the example given - is treated as prior learning, not as a grade upgradation | Reported by the author on 29 August 2026. It is consistent with the guide, which conditions the certification rows on a school recommendation or a proctored examination, and with the portal's narrower "Industry Certifications" wording. It is recorded as practice because neither document says it outright, and it is expressed as *ranking*, never as a refusal. |
+| The approval chain is **two desks, not three** | Reported by the author on 1 September 2026 from the supervising faculty. Heads of School and of Department sit **on** the Standing Committee rather than after it - consistent with `criteria.md` §1, "Standing Committee — constituted by the Head of School", which had been read as sequence rather than as membership. The desk after the Committee is the Category Incharge. Encoded: `Role.INCHARGE`, `Stage.INCHARGE_REVIEW`, and no head-level stage. The Head of School still decides the course mapping; that is a separate fact and is unchanged. |
+| There is **one Category Incharge per nomination category** | Same source, same date. The person holding Revenue Generation is not the person holding Grade Upgradation. Encoded as session state: an Incharge names the category they hold when signing in, and every query and every route scopes to it. |
+| There is **no nomination form** for any benefit | Reported by the author on 14 September 2026 from nominating through the portal, and consistent with the Manual, which names undertaking, application and consent forms but no nomination form. A provisional "completed nomination form" had been listed in nine checklists; it was removed rather than kept as a guess. |
+
+**Built on 5 September 2026.** `holder_name` joins the closed extraction schema and
+`src/committee/names.py` compares every name in a packet with every other and with
+the name the student stated. Until then the name was **never extracted at all**,
+which is why two fixtures carrying a swapped name read at 0.97 confidence and
+raised nothing: there was no gap in the comparison, there was no comparison.
 
 **What this does not change.** The comparison is reported as a comparison - these
 names agree, these differ - and never as a conclusion about a document or a
 person (design rules §2, rules 2 and 8). A name can differ legitimately: a
 certificate issued before a legal name change, an initial expanded on one document
 and not another, a transliteration. Surfacing the difference helps the reviewer.
-Interpreting it does not.
+Interpreting it does not. Case, spacing, accents, honorifics, surname-first order,
+an initial standing for a name and a middle name one issuer omits are all treated
+as one name written several ways, and only what survives all of that is reported -
+a panel that raises a difference on every spelling variation is one a reviewer
+stops reading.
 
 **Still needed:** whether the in-person step applies to every category or only to
 Revenue Generation and Internship, and whether the committee records an outcome
 from it that a later stage reads.
+
+**Still needed for the decision sheet.** An accepted nomination has to reach the
+department that acts on it — Examination updates a grade, Attendance applies a
+bonus. Which department that is follows from the **benefit granted**, not from the
+nomination category, and no published document maps benefits to departments. The
+export therefore fills that column only for Grade Upgradation (Examination) and
+the 10% Attendance Benefit (Attendance), where the benefit and the category are
+the same thing, and writes "Not published - confirm with the Division" everywhere
+else. Requested; no deadline agreed yet.
+
 
 ---
 
@@ -160,3 +212,93 @@ specificity, about three-quarters of all flags would be false positives. That is
 property of the low base rate, not of model quality, and a better model does not fix it.
 A false accusation lands on a student's disciplinary record; a missed case remains
 catchable by the manual review that already exists. The two errors are not interchangeable.
+
+---
+
+## 7. May one achievement be claimed twice? The guide does not say
+
+Raised 2026-09-02, from a first-hand account: the same certificate was submitted to
+two nominations and approved both times.
+
+**Nothing in the supplied documents forbids it.** The only reuse limits published
+anywhere are per-term application caps, and they exist for exactly one category —
+`criteria.md` §7 item 5, *two RPL applications per term, exemption in only one course
+per term*. No category states that a given certificate, internship or revenue figure
+may back only one benefit, and no category states that it may back several. The guide
+is silent, so the project notes §4 applies: this is recorded as a gap, not resolved by
+assumption.
+
+**Two different things are being confused when this comes up, and they need separating.**
+
+1. *May one achievement map to more than one benefit?* A policy question. It might be
+   deliberate — an activity that earns both a Duty Leave and an attendance benefit is
+   not obviously wrong. Only the Standing Committee can answer it.
+2. *Was the committee told the achievement had been used before?* A record question,
+   and the answer today is no. Nothing surfaces a prior use, so a second approval is
+   granted without anyone knowing there was a first.
+
+The second is answerable without settling the first, and is worth doing on its own:
+a reviewer who is shown the earlier nomination can apply whatever rule they hold.
+A system that decides the reuse is disallowed would be inventing the rule §4 forbids
+inventing.
+
+**What already exists, and the one thing that does not.** `ExtractedDocument.document_id`
+is a SHA-256 content-hash prefix of the file bytes (`src/extraction/cache.py`), and the
+`evidence` table is keyed on `(nomination_id, document_id)` — so the same bytes in two
+live nominations are already a one-line query. What breaks the check is `purge_evidence`:
+evidence rows are deleted the moment a decision is reached (design rules §5), which is
+correct retention behaviour and also means the *approved* prior use — the only case that
+matters here — has left no row to match against.
+
+Closing it needs a small durable ledger written at submission and never purged, holding
+the content hash, any credential identifier lifted by Stage A, and the nomination,
+category, outcome and date it was used in. A hash is not the document, so this keeps
+the §5 retention property intact, and it names a document rather than a person, which
+is what design rules §2 rule 8 requires.
+
+**Built 3 September 2026 — the record half, and only the record half.**
+
+`src/workflow/ledger.py` and a `claim_ledger` table in `src/workflow/store.py`. The
+table is the one thing in that database that outlives a decision: a content hash, the
+credential identifier Stage A lifted, and the nomination, category, outcome and dates
+it was used in. No page, so the §5 retention property is untouched — evidence is still
+deleted the moment a nomination settles, and the approved prior claim now survives that
+deletion as a row.
+
+- **Written at submission**, never before. A draft is not a submission (design rules §2,
+  rule 3), so a document sitting on an unsaved draft is not a claim and is not recorded.
+- **Two equalities, no similarity.** The same bytes, or the same credential identifier
+  printed on a re-exported file — which is the case that a content hash alone misses.
+  Nothing is scored, so the base-rate argument that keeps the integrity flags modest
+  (design rules §8) does not apply to this check at all.
+- **Surfaced to both sides.** `GET /api/nominations/{id}` carries `prior_claims`, and
+  the panel renders for the student as well as the reviewer — before submission, not as
+  a return three weeks later.
+- **It reports and stops.** No transition is blocked, no wording decides the question
+  above, and `tests/test_claim_ledger.py` sweeps every string the feature can put on a
+  screen for verdict language. The panel says whose the earlier nomination was — their
+  own, or someone else's — and never who (design rules §2, rule 8).
+
+**Observed practice, recorded 3 September 2026.** The Division *has* refused a second
+use. A nomination of Ishaan's own was rejected on its second submission with the reason
+**"already one time used"**. First-hand, and it is the second first-hand account in this
+section pointing in opposite directions - the first was a friend whose repeated
+certificate was approved twice.
+
+Both can be true at once, and that is the most useful thing about them. There is one
+Category Incharge per category (the project notes §1) and no published rule either way, so two
+desks reaching two answers is exactly what an unwritten rule looks like from outside.
+
+What the system does with it: the student is **stopped at submission** and told what
+happened, in those words, with the fact that no criterion states it. They may still
+submit by saying why their case is different, and what they write goes into the
+append-only history the Committee reads. It is not encoded as a rule, because
+the project notes §4 says an unpublished practice is recorded rather than invented - and
+because one rejection and one double approval do not establish which desk was right.
+
+**Still open, and still only the committee's to answer:** whether one achievement may
+support more than one benefit, and whether the answer is the Division's or each
+Incharge's. Nothing built here assumes an answer.
+
+**Asked of the faculty:** whether one achievement may support more than one benefit,
+and whether that answer differs within a category and across categories.

@@ -4,6 +4,351 @@ What was tried, what the numbers were, what it changed. Newest first.
 
 ---
 
+## 2026-09-02 (later still) - worked examples, and a measurement that was simply wrong
+
+**Goal:** the Category Incharge demonstration ends on `Download decisions`, and that
+workbook lists only *settled* nominations. On a database where nothing has been
+decided it opens to a header row and nothing else, which is a worse answer than not
+opening it. Ishaan asked for examples in Grade Upgradation, and for more to show on
+the Internal Team's catalogue screen.
+
+### The measurement that was wrong, and why it matters
+
+The first reading of the demo database reported `benefits 0` and was repeated back as
+"the catalogue is empty, press Seed". It held **22 rows**, written at 03:53 that
+morning.
+
+The database runs in WAL mode. `nominations.sqlite` had not been written since
+1 September; everything after that sat in a 589 KB `nominations.sqlite-wal`. A bare
+`sqlite3.connect()` opened against the main file did not recover that journal and
+reported the main file's contents, which were stale by a day. Reading through
+`Store()` - which opens read-write and recovers on open - returns 22.
+
+**Inspect this database through `Store().connection()`, never a bare
+`sqlite3.connect()`.** The bare connection does not error; it returns a confident,
+stale answer, which is the failure mode that actually costs something. The
+`nominations 0` half of that same reading was correct, which is what made the wrong
+half credible.
+
+### Grade Upgradation catalogue: one entry to nine
+
+The seed collapsed the whole 22-row matrix into a single card reading "A 22-row matrix
+over patents, Scopus-indexed publications, copyright and design registrations, and
+Tier-I hackathon placings". Accurate, and useless to a student deciding whether they
+have a claim.
+
+`_grade_upgradation_entries()` now derives one entry per achievement route from
+`GRADE_UPGRADATION_MATRIX`, the same way `_revenue_entries()` derives from
+`REVENUE_SLABS`. Derived rather than retyped, so the catalogue cannot offer a route
+the rule engine does not honour and cannot drift behind it.
+
+Nine entries, not twenty-two: the matrix has 22 rows over 9 routes, and one card per
+row would print "1 grade upgradation, up to A" seven times while burying the
+distinction that matters, which is what the student actually did. The levels within a
+route stay visible one line each in `description`.
+
+`seed_published` is idempotent **per category**, so the old single row had to be
+deleted before the nine would land. Catalogue total 22 → 30.
+
+### Five settled examples
+
+`scripts/seed_demo_nominations.py` writes five Grade Upgradation nominations and
+carries each through `SUBMIT → COMMITTEE approve → INCHARGE decide` - the real route,
+through `Store.apply`, so `next_stage` checks every move and the workbook's
+"decided by" and "reached incharge on" columns are filled by the same code path a
+person would have driven. Three accepted, two rejected.
+
+Both rejections quote a published rule rather than paraphrasing it. One is the
+hackathon-participation rule, which criteria.md §8 states in as many words, and it is
+in the set deliberately: a queue holding only acceptances demonstrates half a system.
+
+**No evidence is attached, and the honest reason is not the obvious one.** A settled
+nomination has its evidence purged the moment it settles (design rules §5, in
+`Store.apply`), so anything attached would be deleted on the way to ACCEPTED and the
+fixture would be pretending to hold documents it does not.
+
+Idempotent by a `demo_seed` marker in the payload; `--clear` removes them.
+
+Verified end to end: `decision_rows` returns 5, `to_xlsx` produces 6,099 bytes as
+`edurev-decisions-grade-upgradation.xlsx`, department Examination, and the section
+sign in the rejection reasons survives the round trip.
+
+920 tests, all passing.
+
+---
+
+## 2026-09-02 (later) - the packet meter was asked about, and it had a real bug under it
+
+**Goal:** Ishaan asked whether multiple files can be uploaded for Revenue Generation -
+bank statement, ITR, business licence together. They can: `Evidence.tsx:133` carries
+`multiple`, `take()` loops the whole `FileList`, and `evidence` is keyed on
+`(nomination_id, document_id)`. The question was worth chasing anyway, because the
+files upload and the meter does not move.
+
+### The measurement
+
+Requirements per category, against what `DOCUMENT_TYPE_TO_CHECKLIST_CODES` can
+actually satisfy:
+
+| Category | Typed by classifier | Nomination form | From the record | Needs a tick | Total |
+|---|---|---|---|---|---|
+| Duty Leave | 3 | 0 | 0 | 4 | 7 |
+| Community Service | 3 | 1 | 0 | 1 | 5 |
+| Revenue Generation | 2 | 1 | 0 | **4** | 7 |
+| Internship Beyond Curriculum | 3 | 1 | 0 | 2 | 6 |
+| NPTEL / MOOC | 2 | 1 | 0 | 1 | 4 |
+| Projects | 2 | 1 | 0 | 2 | 5 |
+| Grade Upgradation | 3 | 1 | 1 | **0** | 5 |
+| Recognition of Prior Learning | 0 | 1 | **3** | 2 | 6 |
+| Semester Abroad | 0 | 1 | 0 | 3 | 4 |
+| 10% Attendance Benefit | 0 | 1 | 0 | 1 | 2 |
+
+### The bug, and it is a real one
+
+`DocumentType.PUBLICATION` and `DocumentType.PATENT` are **trained labels** - they sit
+in `src/models/doctype/dataset.py` with their own phrase sets, including "CERTIFICATE
+OF GRANT OF PATENT" and "THE PATENT OFFICE, GOVERNMENT OF INDIA". The classifier types
+them correctly. Neither appeared in `DOCUMENT_TYPE_TO_CHECKLIST_CODES`.
+
+So a student uploading a granted patent had it read, typed, and then satisfy nothing:
+Grade Upgradation went on asking for patent proof while holding the patent. That
+category is the one built on exactly these two documents - a granted patent or a Q1
+paper is the top of its ladder - so the miss landed where it cost most.
+
+Two entries added. **Grade Upgradation goes from 1 of 5 requirements reachable to 3 of
+5, 20% to 60%.**
+
+**Why the existing tests did not catch it.** `test_the_map_covers_every_type_the_endpoint_can_return`
+and `test_every_mapped_code_is_a_real_checklist_entry` both check the map *forwards* -
+everything in it points at something real. Nothing checked *backwards*, that everything
+the classifier can emit is in the map. That is now
+`test_every_type_the_classifier_can_emit_has_a_mapping`, with UNRECOGNISED as the one
+exemption, because mapping to nothing is what UNRECOGNISED means.
+
+### Three different problems wearing one progress bar
+
+The remaining gap is not one thing, and the checkbox fix on its own would paper over
+the third of them:
+
+1. **A document the classifier can type.** Meter moves by itself. Working.
+2. **A document it cannot type but the student has** - business registration, client
+   invoices, travel proof, work descriptions, and `NOMINATION_FORM`, which appears in
+   **nine of the ten** checklists. There is no training data for these and inventing
+   some would be worse than the gap. A student tick is the honest answer, shown as a
+   *different state* from a document the system read - what the student asserts and
+   what the system verified are not the same claim, and a reviewer must be able to see
+   which is which.
+3. **Not a document at all.** `CGPA_RECORD`, `PREREQUISITE_SUBJECT_MARKS`,
+   `RPL_EXAM_RESULT`, `MAPPED_COURSE_GRADE` live in the academic record. Three of them
+   are why Recognition of Prior Learning reads 0 of 6 - that category's own strength is
+   that the CPE route needs no upload, and the checklist renders that strength as
+   failure. `CGPA_RECORD` is the sharpest case: **the student already typed their CGPA
+   into the form**, so the system holds the answer and asks for it anyway.
+
+A single percentage over all three kinds cannot be honest. Requirements need a *kind*,
+and only the first two belong in an upload meter at all. Grade Upgradation, after this
+fix, is 3 typed + 1 form + 1 record + **0 needing a tick** - it can reach 100% with no
+student assertion whatsoever, which is not true of any other category.
+
+**Loose end noticed, not touched:** Semester Abroad still carries a four-item checklist
+although its rules were withdrawn from the engine on 26 August as belonging to no
+supplied document. One or the other is wrong.
+
+---
+
+## 2026-09-02 - the decode was not the floor after all
+
+**Goal:** the 2026-09-01 entry closed by calling the remaining 6-33 seconds "the
+price of running a 3B locally". That framing assumed the decode rate was a
+property of the card. It is a property of the card *and of plain greedy decoding*,
+and only the first of those is fixed.
+
+**What changed:** prompt-lookup decoding - `prompt_lookup_num_tokens=10` on the
+`generate` call in `local_polish.py`. Before each step the generator takes the
+last few tokens, finds the same run earlier in the sequence, and proposes what
+followed it; the model verifies the whole proposal in one forward pass and keeps
+the prefix that matches its own argmax.
+
+### Measured, serialised, nothing else on the GPU
+
+| | tokens | greedy | lookup=10 | | 
+|---|---|---|---|---|
+| Short note (113 chars) | 91 | 7.7s, 11.8 tok/s | 6.5s, 14.1 tok/s | 1.20x |
+| Long note (895 chars) | 304 | **25.0s, 12.2 tok/s** | **19.4s, 15.7 tok/s** | **1.29x** |
+
+Widths 5, 10 and 15 all landed within 0.2s of each other on the long note
+(20.0s / 19.4s / 19.6s), so 10 is the middle of a flat region rather than a tuned
+value. The greedy column reproduces yesterday's 10.8-12.7 tok/s, which is what
+makes the comparison worth reading at all.
+
+**The output is identical, not comparable.** Under greedy decoding a proposed
+token survives only where it equals the argmax, so the result is exactly what
+plain greedy would have produced. `scripts/benchmark_polish.py` asserts this per
+arm rather than assuming it, and every arm reported `same output`. There is no
+quality trade to weigh, which is the whole reason this lever is worth pulling and
+a smaller model was not.
+
+**Why 1.29x and not the 2-3x this technique gets on summarisation.** The note is
+*translated* from Hinglish, not copied, so most of the `english` field is genuinely
+new text with no earlier n-gram to find. What does hit is the part that must be
+verbatim - amounts, dates, the URL, the identifier, held by rule 3 of the prompt -
+and the `claims` array, which rule 9 requires to restate the English text. Roughly
+a third of the output is recoverable, and roughly a third is what came back.
+
+**Why a miss costs almost nothing here.** This is the 1.5B result read from the
+other side. That experiment showed decode on this card is bound by per-layer
+dequantisation rather than arithmetic - which is why *halving* the parameter count
+halved the throughput instead of doubling it. The same fact means a forward pass
+over ten proposed tokens costs close to what one costs, so a rejected proposal is
+nearly free.
+
+### Where that leaves the feature
+
+With `POLISH_WARM=1` moving the ~20s load into server startup, a long note now
+costs **about 19 seconds** end to end rather than a load plus 33. The remaining
+decode is real and is still the price of keeping a student's own words on this
+machine - but "the decode is the floor" was too strong a claim to have made from
+one decoding strategy.
+
+`POLISH_MODEL`, `POLISH_LOCAL` and `POLISH_WARM` were documented in `.env.example`
+in the same change. All three were readable only from source before, and
+`POLISH_WARM` is the one that matters before a demonstration.
+
+---
+
+## 2026-09-01 (later) - the note rewriter is slow, and the small model is worse
+
+**Goal:** a student reported the note rewrite taking a long time. It runs
+synchronously on `POST /api/note/polish` behind a local Qwen2.5-3B in 4-bit on a
+4 GB RTX 3050, so the question was where the seconds actually go.
+
+### Two costs, and only one of them is the decode
+
+| | 3B 4-bit | 1.5B 4-bit | 1.5B fp16 |
+|---|---|---|---|
+| Load, once | 20.0s | 7.1s | 9.2s |
+| Short note (117 chars) | 82 tok, 6.4s, **12.7 tok/s** | 72 tok, 10.9s, 6.6 tok/s | 85 tok, 52.7s, 1.6 tok/s |
+| Long note (837 chars) | 360 tok, 33.4s, **10.8 tok/s** | 240 tok, 43.3s, 5.5 tok/s | 299 tok, 164.0s, 1.8 tok/s |
+| Fact-survival guard | passes both | **fails the long note** | **fails the long note** |
+
+Warm-up generation discarded before timing, nothing else on the card, same note
+and same greedy decode throughout.
+
+**The smaller model is the wrong trade twice over.** Qwen2.5-1.5B in 4-bit is
+roughly half the throughput of the 3B rather than double it - a 1.5B does not
+saturate the card, so per-layer dequantisation overhead dominates and the smaller
+weight count buys nothing. In fp16 it is worse again: at ~3.1 GB of weights plus
+the KV cache it does not fit a 4 GB card cleanly and the decode falls to under
+2 tok/s, which is the signature of spilling off the device.
+
+And it is not only slower. On the long note the 1.5B **dropped the URL and the
+numbers 12, 28 and 30**; in fp16 it dropped 28. Those are exactly the failures
+`survives()` exists to catch, so the guard discarded the rewrite and the student
+would have got their own text back - correct behaviour, and a rewrite that never
+appears is worse than a slow one. **The default stays at 3B.**
+
+### The change that did not do what it was meant to
+
+The first fix was a length-aware token budget (`_BUDGET_MULTIPLE`) and a stopping
+criterion that halts once the JSON object closes. Measured against a flat 1200,
+both configurations produced **identical token counts** - 82 and 82, 360 and 360.
+The model already emits its stop token right after the object on well-formed
+output, so neither change saves anything in the normal case.
+
+They are kept, because what they actually bound is the tail: a small model that
+opens with a sentence, or keeps writing after the object, previously ran to 1200
+tokens - about two minutes at the measured rate. That is now impossible. But the
+honest framing is *a bound on the worst case*, not a speed-up, and the first draft
+of this entry claimed a 6.4x improvement from a benchmark that had the test suite
+running on the same GPU. Re-run serialised, that number disappeared.
+
+### What actually helps
+
+`POLISH_WARM=1` loads the weights during FastAPI's lifespan instead of on first
+use, moving the measured 20 seconds off whoever writes the first note. Off by
+default - most sessions never write one, and 2 GB of VRAM for a request that may
+never come is the reason the loader was lazy to begin with. On for demonstrations.
+
+The remaining 6-33 seconds is decode, and on this card it is the price of running
+a 3B locally rather than sending a student's own words to a company. That is a
+design rules §6 trade that was made deliberately and still holds.
+
+---
+
+## 2026-09-01 - the approval chain had one desk too many
+
+**What changed, and why it is not a refactor.** The supervising faculty corrected
+the process this system models: there is no separate Head of School approval desk.
+Heads of School and of Department sit **on** the Standing Committee - which
+`docs/criteria.md` §1 already recorded as "constituted by the Head of School", and
+which nobody had read as membership rather than sequence. The desk after the
+Committee is the **Category Incharge**, and there is one per nomination category:
+the person holding Revenue Generation is not the person holding Grade Upgradation.
+
+The old chain was Student -> Committee -> Head of School -> (Category Incharge,
+drawn on the sign-in rail as a terminus with no account). The corrected chain is
+Student -> Committee -> Category Incharge, and that last desk now has a seat.
+
+**Course mapping is a separate fact and did not change.** The Head of School still
+decides which course a benefit maps onto (design rules §2). They simply exercise
+that from the Committee rather than from a desk of their own, so the mapping panel
+moved from the second reviewer to both reviewers.
+
+### What the correction cost
+
+125 references across 31 files. The mechanical part - `Role.HOD` to
+`Role.INCHARGE`, `Stage.HOD_REVIEW` to `Stage.INCHARGE_REVIEW` - was the small
+half. The half that mattered was that a role gained **state**: an Incharge session
+carries the category it holds, so `visible_to` and `can_see` took a third
+parameter, and the store refuses a session that gets it wrong in either direction
+(an Incharge without a category, anyone else with one).
+
+Scoping is enforced in the query, not the screen, the same way the returned-work
+rule already was. Two boundaries now hold instead of one: a returned nomination
+never reaches an Incharge, and neither does another Incharge's category. Both are
+404 rather than 403 - a 403 would confirm the nomination exists, which is not that
+desk's to know.
+
+**A migration, not a fresh database.** A demo database written yesterday holds
+`"hod"` roles and `"hod_review"` stages, which are no longer members of either
+enum, so the first read would have raised. `Store._migrate` rewrites them: the desk
+did not change hands, and a nomination's category - fixed when it is created -
+already says which Incharge now holds it. Old sessions are deleted rather than
+rewritten, because there is no honest way to guess which category a Head of School
+token had been holding.
+
+### The desk that has somewhere to send the result
+
+The Incharge is the last desk, so it is the first one with a downstream. The
+Examination department updates a grade, the Attendance department applies an
+attendance benefit, and neither reads this portal. `GET /api/decisions.xlsx` hands
+the Incharge every settled nomination in the category they hold, as a workbook.
+
+Three things it deliberately is not:
+
+- **Not a decision.** Every row is an outcome already in the audit trail. A test
+  asserts that building the sheet leaves every stage where it was (§2, rule 1).
+- **Not a dossier.** It carries the decision, its author and the reason written -
+  no document flag travels beside a named student (§2, rule 8).
+- **Not the whole queue.** Returned work is excluded: it is back with the student
+  and is not a decision anyone downstream can act on.
+
+The acting-department column is filled for Grade Upgradation and the 10% Attendance
+Benefit and left as "not published" everywhere else. The department follows from
+the benefit granted rather than from the category, and the guide does not publish
+that mapping - so it is a gap, recorded in `docs/data_gaps.md`, not a guess.
+
+**Where the sheet found a bug:** the first version named the worksheet after the
+category label, handling only Excel's 31-character cap. `NPTEL / Proctored MOOC`
+contains a forward slash, which Excel refuses in a sheet name, and every export in
+that category raised on save. Caught by the test that opened the workbook rather
+than by the test that checked the response code - reading the artefact back is
+worth more than asserting a 200.
+
+**18 new tests, 917 total.**
+
+---
+
 ## 2026-08-28 (later, 5) - the reranker learned the training set and nothing else
 
 **Goal:** design rules §3 specifies Stage C as "bi-encoder retrieval, then
@@ -1079,7 +1424,7 @@ processing** - so the page is held exactly as long as a decision is outstanding:
 
 | Stage | Evidence |
 |---|---|
-| Draft, Committee review, HoD review | held |
+| Draft, Committee review, Incharge review | held |
 | **Accepted** | **purged, in the same transaction as the stage change** |
 | Returned | kept - the guide expects a resubmission |
 

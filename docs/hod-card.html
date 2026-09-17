@@ -1,0 +1,894 @@
+<title>HOD Walkthrough Card</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+
+<style>
+  :root {
+    --ground: #f7f8f7;
+    --surface: #ffffff;
+    --surface-sunk: #eef2f0;
+    --ink: #16201e;
+    --ink-soft: #35443f;
+    --muted: #5c6a66;
+    --rule: #dde3e0;
+    --rule-strong: #c3cec9;
+    --accent: #0f5f52;
+    --accent-ink: #0b463c;
+    --accent-soft: #e3f0ec;
+    --warn: #8a5a10;
+    --warn-soft: #f6ecd9;
+    --stop: #8f2f2a;
+    --stop-soft: #f7e6e4;
+
+    --measure: 68ch;
+    --step--1: 0.8125rem;
+    --step-0: 1rem;
+    --step-1: 1.1875rem;
+    --step-2: 1.4375rem;
+    --step-3: 1.875rem;
+    --step-4: 2.5rem;
+    --step-5: 3.25rem;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0e1513;
+      --surface: #151f1c;
+      --surface-sunk: #101917;
+      --ink: #e6edea;
+      --ink-soft: #c6d2ce;
+      --muted: #93a29d;
+      --rule: #26332f;
+      --rule-strong: #3a4a45;
+      --accent: #5fcbb0;
+      --accent-ink: #8fe0ca;
+      --accent-soft: #132a25;
+      --warn: #d9a441;
+      --warn-soft: #2a2214;
+      --stop: #e0857e;
+      --stop-soft: #2c1a18;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ground: #0e1513;
+    --surface: #151f1c;
+    --surface-sunk: #101917;
+    --ink: #e6edea;
+    --ink-soft: #c6d2ce;
+    --muted: #93a29d;
+    --rule: #26332f;
+    --rule-strong: #3a4a45;
+    --accent: #5fcbb0;
+    --accent-ink: #8fe0ca;
+    --accent-soft: #132a25;
+    --warn: #d9a441;
+    --warn-soft: #2a2214;
+    --stop: #e0857e;
+    --stop-soft: #2c1a18;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: "Public Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: var(--step-0);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .page {
+    max-width: 54rem;
+    margin: 0 auto;
+    padding: clamp(1.25rem, 4vw, 3.5rem) clamp(1.1rem, 4vw, 2.5rem) 6rem;
+    display: flex;
+    flex-direction: column;
+    gap: clamp(2.75rem, 5vw, 4rem);
+  }
+
+  /* ---- masthead ---------------------------------------------------- */
+
+  .masthead { display: flex; flex-direction: column; gap: 1.15rem; }
+
+  .stamp {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: var(--step--1);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.15rem;
+  }
+  .stamp b { color: var(--accent-ink); font-weight: 500; }
+
+  h1 {
+    font-family: Newsreader, ui-serif, Georgia, serif;
+    font-weight: 500;
+    font-size: clamp(2.25rem, 6vw, var(--step-5));
+    line-height: 1.05;
+    letter-spacing: -0.015em;
+    margin: 0;
+    text-wrap: balance;
+  }
+
+  .standfirst {
+    font-size: var(--step-1);
+    color: var(--ink-soft);
+    max-width: var(--measure);
+    margin: 0;
+  }
+
+  .rule-heavy { height: 2px; background: var(--ink); opacity: 0.85; }
+
+  /* ---- sections ---------------------------------------------------- */
+
+  section { display: flex; flex-direction: column; gap: 1.25rem; }
+
+  h2 {
+    font-family: Newsreader, ui-serif, Georgia, serif;
+    font-weight: 600;
+    font-size: var(--step-3);
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    margin: 0;
+    text-wrap: balance;
+    display: flex;
+    align-items: baseline;
+    gap: 0.7rem;
+  }
+
+  h2 .tick {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: var(--step--1);
+    font-weight: 500;
+    color: var(--accent);
+    letter-spacing: 0.08em;
+    flex: none;
+    text-transform: uppercase;
+  }
+
+  h3 {
+    font-family: "Public Sans", sans-serif;
+    font-size: var(--step-0);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    margin: 0;
+  }
+
+  p { margin: 0; max-width: var(--measure); }
+  .lede { color: var(--ink-soft); }
+  .fine { font-size: var(--step--1); color: var(--muted); max-width: var(--measure); }
+
+  a { color: var(--accent-ink); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  a:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 2px;
+  }
+
+  code, .mono {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 0.875em;
+  }
+  code {
+    background: var(--surface-sunk);
+    padding: 0.12em 0.36em;
+    border-radius: 3px;
+  }
+
+  /* ---- the spoken line: the page's central device -------------------- */
+  /* Serif, large, set to be read off the screen out loud. Everything that
+     supports it is sans. Anything typed or clicked is mono. */
+
+  .say {
+    border-left: 3px solid var(--accent);
+    padding: 0.15rem 0 0.15rem 1.15rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+  }
+
+  .say p, .say .line {
+    font-family: Newsreader, ui-serif, Georgia, serif;
+    font-size: var(--step-2);
+    line-height: 1.42;
+    color: var(--ink);
+    max-width: 46ch;
+    margin: 0;
+  }
+
+  .say .slow {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 0.25rem var(--accent-soft);
+    border-radius: 1px;
+  }
+
+  .say-note {
+    font-size: var(--step--1);
+    color: var(--muted);
+    max-width: var(--measure);
+    font-family: "Public Sans", sans-serif;
+  }
+
+  /* ---- cards and grids ---------------------------------------------- */
+
+  .cards { display: grid; gap: 0.9rem; }
+  @media (min-width: 46rem) { .cards.two { grid-template-columns: 1fr 1fr; } }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    padding: 1.1rem 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .card p { max-width: none; }
+
+  .label {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* ---- ordered demo rail: numbers because the order is load-bearing --- */
+
+  ol.steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1.6rem;
+    counter-reset: step;
+  }
+
+  ol.steps > li {
+    counter-increment: step;
+    display: grid;
+    grid-template-columns: 2.4rem 1fr;
+    gap: 0 1rem;
+    align-items: start;
+  }
+
+  ol.steps > li::before {
+    content: counter(step, decimal-leading-zero);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: var(--step--1);
+    font-weight: 500;
+    color: var(--accent);
+    padding-top: 0.42rem;
+    border-top: 2px solid var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .step-body { display: flex; flex-direction: column; gap: 0.7rem; padding-top: 0.3rem; }
+
+  .step-do {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: var(--step--1);
+    color: var(--muted);
+    letter-spacing: 0.01em;
+  }
+  .step-do b { color: var(--ink); font-weight: 500; }
+
+  .step-body .say p, .step-body .say .line { font-size: var(--step-1); }
+
+  /* ---- tables -------------------------------------------------------- */
+
+  .scroll { overflow-x: auto; border: 1px solid var(--rule); border-radius: 4px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: var(--step--1); min-width: 34rem; }
+  th, td { text-align: left; padding: 0.6rem 0.85rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  thead th {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 500;
+    background: var(--surface-sunk);
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.mono, td .mono { font-variant-numeric: tabular-nums; }
+
+  /* ---- state chips --------------------------------------------------- */
+
+  .chip {
+    display: inline-block;
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 0.16rem 0.5rem;
+    border-radius: 2px;
+    white-space: nowrap;
+  }
+  .chip.on { background: var(--accent-soft); color: var(--accent-ink); }
+  .chip.gated { background: var(--warn-soft); color: var(--warn); }
+  .chip.no { background: var(--stop-soft); color: var(--stop); }
+
+  /* ---- Q&A ----------------------------------------------------------- */
+
+  details {
+    border-top: 1px solid var(--rule);
+    padding: 0.85rem 0;
+  }
+  details:last-of-type { border-bottom: 1px solid var(--rule); }
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+    list-style: none;
+    display: flex;
+    gap: 0.65rem;
+    align-items: baseline;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::before {
+    content: "+";
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    color: var(--accent);
+    flex: none;
+  }
+  details[open] summary::before { content: "\2212"; }
+  details .answer { padding: 0.8rem 0 0.2rem 1.35rem; display: flex; flex-direction: column; gap: 0.7rem; }
+
+  /* ---- never-say ------------------------------------------------------ */
+
+  .never {
+    background: var(--stop-soft);
+    border: 1px solid var(--rule);
+    border-left: 3px solid var(--stop);
+    border-radius: 4px;
+    padding: 1.1rem 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .never ul { margin: 0; padding-left: 1.15rem; display: flex; flex-direction: column; gap: 0.4rem; }
+  .never li { color: var(--ink-soft); }
+  .never li q { font-family: Newsreader, ui-serif, Georgia, serif; font-size: 1.08em; color: var(--ink); }
+
+  footer {
+    border-top: 1px solid var(--rule);
+    padding-top: 1.25rem;
+    color: var(--muted);
+    font-size: var(--step--1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+
+<div class="page">
+
+  <header class="masthead">
+    <div class="stamp">
+      <span>EDU Revolution &middot; Nomination Assistant</span>
+      <span>Prepared <b>2 September 2026</b></span>
+      <span>Build: <b>918 tests</b>, <b>9 categories</b></span>
+    </div>
+    <h1>HOD Walkthrough Card</h1>
+    <div class="rule-heavy"></div>
+    <p class="standfirst">
+      Ten minutes with the Head of Department. What to say in Hinglish, what it means
+      in English, and the eight clicks that carry the argument. Read the serif lines
+      out loud; everything in grey is for you, not for the room.
+    </p>
+  </header>
+
+  <!-- ============================================================== -->
+  <section>
+    <h2><span class="tick">Before</span> Two servers, then open the tab</h2>
+    <p class="lede">
+      Start these before he sits down. The API loads the retriever before it answers,
+      so give it about 25 seconds. Check <code>localhost:8000/api/health</code> replies
+      before you open the portal.
+    </p>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>What</th><th>Command</th><th>Where</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>API</td>
+            <td><span class="mono">python -m uvicorn src.api.main:app --host 0.0.0.0 --port 8000</span></td>
+            <td class="mono">localhost:8000</td>
+          </tr>
+          <tr>
+            <td>Portal</td>
+            <td><span class="mono">npm run dev -- --host 0.0.0.0</span> in <span class="mono">frontend/</span></td>
+            <td class="mono">localhost:5173</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="fine">
+      Set <code>POLISH_WARM=1</code> in the environment before starting the API. It loads
+      the note-rewriter weights during startup instead of on the first note, which moves
+      about 20 seconds off whoever writes one &mdash; during a demo, that is the person
+      you are demonstrating to. The <code>--host</code> flag is what lets a phone on the
+      same wifi reach it, worth having open as a second screen if he asks about mobile.
+    </p>
+    <div class="cards two">
+      <div class="card">
+        <span class="label">Four sign-ins</span>
+        <p><span class="mono">anon-0417</span> &mdash; Student</p>
+        <p><span class="mono">sc-01</span> &mdash; Standing Committee</p>
+        <p><span class="mono">incharge-01</span> + a category &mdash; Category Incharge</p>
+        <p><span class="mono">team-01</span> &mdash; Internal Team</p>
+      </div>
+      <div class="card">
+        <span class="label">Have this ready</span>
+        <p>
+          A merged PDF with an offer letter and a stipend proof in it, and one certificate.
+          The demo is far stronger when a real document goes in and real fields come out
+          than when a form is filled in by hand.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================== -->
+  <section>
+    <h2><span class="tick">Open</span> Forty seconds, before you click anything</h2>
+    <p class="lede">Lead with the problem, not the stack. He has not asked what you built yet.</p>
+    <div class="say">
+      <p>
+        Sir, EDU Revolution me student apni internship, certification ya revenue ko
+        academic benefit me convert kar sakta hai. Isme teen problem hai.
+      </p>
+      <p>
+        Ek &mdash; har nomination ek merged PDF hoti hai jo Standing Committee haath se
+        padhti hai, har submission ke liye. Participation badhega toh workload seedha
+        badhega.
+      </p>
+      <p>
+        Do &mdash; kaunsa course map hoga vo case by case decide hota hai. Koi lookup
+        table nahi hai, toh student pehle se predict nahi kar sakta.
+      </p>
+      <p>
+        Teen &mdash; do approval stages hai, koi published timeline nahi, aur decision
+        final hai. Cost certain hai, reward nahi.
+      </p>
+      <p>
+        Yeh system nomination end to end <em>taiyaar</em> karta hai, aur phir
+        <span class="slow">ruk jaata hai. Kuch approve nahi karta, kuch submit nahi
+        karta, aur UMS ko chhuta bhi nahi.</span>
+      </p>
+    </div>
+    <p class="say-note">
+      The highlighted sentence is the one to say slowly. Every design decision in the
+      build follows from it, and it answers the first objection a senior person reaches
+      for before they have to raise it.
+    </p>
+  </section>
+
+  <!-- ============================================================== -->
+  <section>
+    <h2><span class="tick">Frame</span> Where the AI actually sits</h2>
+    <p class="lede">
+      If he asks &ldquo;isme AI kahan hai&rdquo;, this table is the answer. Do not claim
+      more than this &mdash; the honest version is more impressive than the inflated one,
+      because Stage B is deliberately not ML and you can say why.
+    </p>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Stage</th><th>What it does</th><th>Method</th><th>ML?</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="mono">A</td>
+            <td>Reads the document</td>
+            <td>Cascade: text layer &rarr; OCR &rarr; vision model</td>
+            <td><span class="chip on">Partial</span></td>
+          </tr>
+          <tr>
+            <td class="mono">A1</td>
+            <td>Types each page</td>
+            <td>Learned classifier, phrase table as baseline</td>
+            <td><span class="chip on">Yes</span></td>
+          </tr>
+          <tr>
+            <td class="mono">A2</td>
+            <td>Evidence integrity</td>
+            <td>Designed, not built &mdash; see the fake-document section</td>
+            <td><span class="chip gated">Future</span></td>
+          </tr>
+          <tr>
+            <td class="mono">B</td>
+            <td>Eligibility</td>
+            <td>Rule engine</td>
+            <td><span class="chip no">No, on purpose</span></td>
+          </tr>
+          <tr>
+            <td class="mono">C</td>
+            <td>Course mapping</td>
+            <td>Bi-encoder retrieval + cross-encoder rerank</td>
+            <td><span class="chip on">Yes</span></td>
+          </tr>
+          <tr>
+            <td class="mono">D</td>
+            <td>Approval prediction</td>
+            <td>Classification + calibration</td>
+            <td><span class="chip gated">No data yet</span></td>
+          </tr>
+          <tr>
+            <td class="mono">E</td>
+            <td>Orchestration</td>
+            <td>Tool-using agent with explicit state</td>
+            <td><span class="chip on">Yes</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="say">
+      <p class="line">
+        Stage B me jaan boojh ke koi model nahi hai sir. Thresholds published hai aur
+        exact hai &mdash; CGPA 7.0, attendance 65 percent. Yahan model lagana sirf error
+        add karta, kam nahi karta.
+      </p>
+    </div>
+    <p class="say-note">
+      This is the single most credible thing you say all meeting. Anyone can add a model;
+      knowing where not to is the harder judgement, and it reads that way.
+    </p>
+  </section>
+
+  <!-- ============================================================== -->
+  <section>
+    <h2><span class="tick">Demo</span> Eight clicks, in this order</h2>
+    <p class="lede">
+      Each step leaves the portal in the state the next one needs. Budget about eight
+      minutes. The grey line is what you do; the serif line is what you say while doing it.
+    </p>
+
+    <ol class="steps">
+
+      <li>
+        <div class="step-body">
+          <h3>Sign in as the student</h3>
+          <p class="step-do">Do: sign in with <b>anon-0417</b>. Point at the rail on the sign-in screen.</p>
+          <div class="say">
+            <p class="line">
+              Sir, yeh approval path hai. Student, Standing Committee, Category Incharge.
+              Do desk hai, teen nahi &mdash; kyunki Heads of School aur Department
+              Committee <em>pe</em> baithte hai, uske baad nahi. Aur har category ka apna
+              Incharge hota hai.
+            </p>
+          </div>
+        </div>
+      </li>
+
+      <li>
+        <div class="step-body">
+          <h3>Fill the claim, pick a category</h3>
+          <p class="step-do">Do: enter CGPA, attendance, term. Choose <b>Internship Beyond Curriculum</b>.</p>
+          <div class="say">
+            <p class="line">
+              Yeh category isliye chuni kyunki iski benefit table sabse rich hai. Neeche
+              eligibility panel type karte karte update ho raha hai.
+            </p>
+          </div>
+        </div>
+      </li>
+
+      <li>
+        <div class="step-body">
+          <h3>Upload the merged PDF</h3>
+          <p class="step-do">Do: upload the real PDF. Show extracted fields beside what the student typed.</p>
+          <div class="say">
+            <p class="line">
+              Yeh Stage A hai. Pehle page ka type nikalta hai, phir fixed schema me padhta
+              hai &mdash; organisation, role, dates, duration, stipend, issuing authority.
+            </p>
+            <p class="line">
+              Jahan document aur student ka claim alag hai, vahan flag lagta hai. System
+              student ko chup-chaap correct nahi karta, aur kisi document ko fake bhi nahi
+              kehta &mdash; vo bolta hai ki yahan insaan ko dekhna chahiye.
+            </p>
+          </div>
+        </div>
+      </li>
+
+      <li>
+        <div class="step-body">
+          <h3>Read one unmet criterion out loud</h3>
+          <p class="step-do">Do: point at an unmet row in the eligibility panel and read its reason.</p>
+          <div class="say">
+            <p class="line">
+              Har criterion ya met hai, ya unmet with a stated reason, ya unknown. Yeh
+              reason hi product hai sir &mdash; student ko yeh nahi pata chalna chahiye ki
+              &ldquo;no&rdquo;, use yeh pata chalna chahiye ki kitna kam pada aur kya karna
+              hai.
+            </p>
+          </div>
+        </div>
+      </li>
+
+      <li>
+        <div class="step-body">
+          <h3>Write the note in Hinglish, then press &ldquo;Put it into English&rdquo;</h3>
+          <p class="step-do">Do: type a note the way a student actually would. Press the button. Show both texts side by side.</p>
+          <div class="say">
+            <p class="line">
+              Students note aise hi likhte hai jaise vo bolte hai. Reviewer jo chalis
+              nominations padh raha hai, vo fluent wali zyada dhyan se padhta hai. Yeh
+              fairness ka problem hai, English ka nahi.
+            </p>
+            <p class="line">
+              Isliye har note English me padha jaata hai &mdash; par student pehle dekhta
+              hai, edit kar sakta hai, aur uske apne shabd saath me store hote hai.
+              Committee dono khol sakti hai.
+            </p>
+          </div>
+          <p class="step-do">
+            If he asks what stops the model changing a claim: every URL and every
+            multi-digit number in the original must survive into the English, or the
+            rewrite is <b>thrown away</b> and the student's own words stand. Demonstrate
+            it &mdash; a note saying you paid a fee comes back saying you paid it.
+          </p>
+        </div>
+      </li>
+
+      <li>
+        <div class="step-body">
+          <h3>Save the draft, then submit</h3>
+          <p class="step-do">Do: press Save. Then press Submit and stop on the confirmation dialog.</p>
+          <div class="say">
+            <p class="line">
+              Save karna submit karna nahi hai. Aur submit pe explicit confirmation lagti
+              hai &mdash; server bina uske move hi nahi karta, sirf button disable nahi
+              hota.
+            </p>
+          </div>
+        </div>
+      </li>
+
+      <li>
+        <div class="step-body">
+          <h3>Sign in as the Committee, return it with a reason</h3>
+          <p class="step-do">Do: sign out, sign in as <b>sc-01</b>. Show the lifted links, timestamps, the English note with the student's text underneath. Tick a verification point, then return it with a reason.</p>
+          <div class="say">
+            <p class="line">
+              Reviewer ko sab ek jagah milta hai &mdash; verification links, dates, aur
+              note dono forms me. Decision phir bhi inka hi hai. System ne sirf padhne ka
+              waqt bachaya.
+            </p>
+          </div>
+        </div>
+      </li>
+
+      <li>
+        <div class="step-body">
+          <h3>Sign in as the Incharge &mdash; the strongest thirty seconds</h3>
+          <p class="step-do">Do: sign in as <b>incharge-01</b> holding one category. Show the returned nomination is not in the queue. Sign in again holding a <b>different</b> category &mdash; the same nomination is not there either. Then press <b>Download decisions</b>.</p>
+          <div class="say">
+            <p class="line">
+              Sir, yeh do boundary hai jo sach me hold karti hai. Returned nomination
+              Incharge tak pahunchti hi nahi, aur ek Incharge doosre ki category nahi dekh
+              sakta. URL edit karke bhi nahi &mdash; role aur category server ke session se
+              aate hai, aur query khud unhe select karti hai.
+            </p>
+            <p class="line">
+              Aur yeh sheet Examination aur Attendance department ke liye hai. Vo log
+              portal nahi kholte, toh Incharge unhe yeh deta hai. Yeh decisions record
+              karta hai jo log pehle hi le chuke hai.
+            </p>
+          </div>
+        </div>
+      </li>
+
+    </ol>
+  </section>
+
+  <!-- ============================================================== -->
+  <section>
+    <h2><span class="tick">Ask</span> If fake documents come up</h2>
+    <p class="lede">
+      This will come up, because it is the first thing anyone asks about an evidence
+      system. Answer in this order &mdash; the constraint first, then what it will
+      actually do, then the arithmetic. Do not promise a detector.
+    </p>
+    <div class="say">
+      <p>
+        Sir, system kisi document ko fake nahi bolega. Vo bol hi nahi sakta &mdash; yeh
+        design me likha hua hard rule hai, aur test isse enforce karta hai.
+      </p>
+      <p>
+        Vo yeh bolega: is PDF ka producer field me Photoshop likha hai. Ya, certificate pe
+        jo ID printed hai us pe issuer ke apne page pe koi record nahi mila. Ya, page do ki
+        date page ek ki date se pehle ki hai.
+      </p>
+      <p>
+        Fact dega, verdict nahi. Aur student ko submit karne se <em>pehle</em> dikhega,
+        taaki galat flag ek fix ban jaye, ilzaam nahi. Agar student phir bhi submit karta
+        hai, vo flag remark me Committee tak jaata hai.
+      </p>
+    </div>
+    <p class="say-note">
+      Say the limit before he asks for it &mdash; a reference exists for the large issuers
+      and not for the long tail of NGO certificates and small-company offer letters, which
+      is the same curve as the six-of-nineteen figure on issuer verification. The claim is
+      &ldquo;exact on the issuers we hold a reference for&rdquo;, never &ldquo;it detects
+      fakes&rdquo;. And worth adding: most altered certificates are not AI-generated at all
+      &mdash; they are a real PDF with a name edited in. Metadata and the name cross-check
+      catch those; an AI detector does not.
+    </p>
+    <p class="say-note">If he pushes on accuracy, this is the number that ends the argument honestly:</p>
+    <div class="say">
+      <p class="line">
+        Maan lijiye 3 percent documents me sach me problem hai, aur model 90 percent
+        accurate hai. Tab bhi <em>78 percent flags galat honge</em>. Yeh model ki kamzori
+        nahi, low base rate ka maths hai &mdash; behtar model isse theek nahi karta.
+      </p>
+      <p class="line">
+        Isliye system flag deta hai aur evidence dikhata hai, faisla nahi karta.
+      </p>
+    </div>
+    <div class="cards two">
+      <div class="card">
+        <span class="label">Layer 1 &mdash; facts, not predictions</span>
+        <p>
+          PDF producer and edit history; embedded Content Credentials that name the
+          generator; per-character font changes; dates that do not close; the same name
+          reading differently across two documents in one packet; the issuer lookup that
+          already exists in the build.
+        </p>
+        <p>
+          And the comparison that carries the most weight: an issuer&rsquo;s
+          <b>logo, seal and signature are fixed assets</b>, identical on every certificate
+          they issue. So the question is never &ldquo;does this look AI-generated&rdquo;
+          &mdash; it is &ldquo;does this differ from the reference we hold for this issuer,
+          and here are the two side by side&rdquo;.
+        </p>
+        <p class="fine">
+          Near-perfect precision, because none of it is a guess. A reviewer shown two logos
+          settles it in about two seconds.
+        </p>
+      </div>
+      <div class="card">
+        <span class="label">Layer 2 &mdash; where to look</span>
+        <p>
+          Compression discontinuity, tamper localisation, warped glyphs. Shown as a
+          highlighted region on the page rather than a score, and never raising a flag on
+          its own.
+        </p>
+        <p class="fine">
+          The reason it stays second: a check built on &ldquo;AI makes mistakes&rdquo;
+          decays as generation improves. A check built on &ldquo;this does not match the
+          issuer&rsquo;s own reference&rdquo; does not, because the reference never changes.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================== -->
+  <section>
+    <h2><span class="tick">Honest</span> Where it is thin</h2>
+    <p class="lede">
+      Volunteer these before he finds them. A student who names his own gaps is read as
+      careful; one who is caught at them is read as the opposite.
+    </p>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Area</th><th>State</th><th>What is missing</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Stage C &mdash; course mapping</td>
+            <td><span class="chip gated">Not reportable</span></td>
+            <td>Seven real LPU courses are loaded, but each is a title and a credit count. Syllabus units and outcomes are what turn the retriever comparison into a number.</td>
+          </tr>
+          <tr>
+            <td>Stage D &mdash; approval prediction</td>
+            <td><span class="chip gated">No data</span></td>
+            <td>Needs anonymised historical nominations. If they do not arrive by 5 September, it moves to future scope &mdash; a contingency declared in advance, not after.</td>
+          </tr>
+          <tr>
+            <td>Stage A2 &mdash; evidence integrity</td>
+            <td><span class="chip gated">Designed</span></td>
+            <td>Built as described above once the deterministic checks are wired.</td>
+          </tr>
+          <tr>
+            <td>Issuer verification</td>
+            <td><span class="chip on">6 of 19</span></td>
+            <td>Only six issuers publish a per-record URL. The other thirteen publish a search form, so a reviewer is the only route &mdash; that is how the issuer publishes, not a gap to close by guessing a URL.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============================================================== -->
+  <section>
+    <h2><span class="tick">Q&amp;A</span> What he will actually ask</h2>
+
+    <details>
+      <summary>Yeh UMS se connect hoga?</summary>
+      <div class="answer">
+        <p>
+          Nahi sir. System UMS me kuch likhta nahi, aur credentials kabhi collect nahi
+          karta. Jo mapping table UMS pe pehle se hai, vo mujhe ground truth ke liye
+          manually chahiye &mdash; taaki main apne model ko uske against measure kar sakoon.
+        </p>
+        <p class="fine">This doubles as your data request. Make it, in this meeting.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>Committee ka kaam replace ho jayega?</summary>
+      <div class="answer">
+        <p>
+          Kam hoga sir, replace kabhi nahi. Har terminal action pe human confirmation lagti
+          hai. System padhne ka waqt bachata hai &mdash; faisla poora Committee ka rehta hai.
+        </p>
+      </div>
+    </details>
+
+    <details>
+      <summary>Abhi kis stage pe ho?</summary>
+      <div class="answer">
+        <p>
+          Stages A, B, C aur E chal rahe hai, 918 tests ke saath. Nine documented categories
+          encode ho chuki hai. Stage D data ka wait kar raha hai, aur uski deadline 5
+          September likhi hui hai.
+        </p>
+      </div>
+    </details>
+
+    <details>
+      <summary>Agar model document galat padh le?</summary>
+      <div class="answer">
+        <p>
+          Extraction ke saath original document dikhta hai, side by side. Reviewer khud
+          match karta hai. Aur jahan document claim se alag hai, vo flag hota hai &mdash;
+          system chup-chaap correct nahi karta, kyunki chup-chaap correct karna student ka
+          claim badalna hai.
+        </p>
+      </div>
+    </details>
+
+    <details>
+      <summary>Isme kitna kaam tumhara hai?</summary>
+      <div class="answer">
+        <p>
+          Poora build mera hai sir &mdash; rule engine, extraction cascade, retrieval,
+          portal, aur tests. Jo cheezein abhi nahi chal rahi, unki wajah data hai, code
+          nahi, aur vo maine likh ke rakhi hai.
+        </p>
+      </div>
+    </details>
+  </section>
+
+  <!-- ============================================================== -->
+  <section>
+    <h2><span class="tick">Stop</span> Never say these</h2>
+    <div class="never">
+      <ul>
+        <li><q>Yeh document fake hai</q> &mdash; or fraud, forged, nakli. The system does not have this output, and neither do you in this room.</li>
+        <li><q>System approve kar dega</q> &mdash; it prepares. A human approves. This is the whole thesis; do not undercut it in a throwaway sentence.</li>
+        <li><q>UMS se data le lenge</q> &mdash; you are asking a person for data, not taking it from a system.</li>
+        <li><q>Committee ki zarurat kam ho jayegi</q> &mdash; their reading time reduces. Their authority does not.</li>
+        <li><q>Accuracy 95 percent hai</q> &mdash; no metric without a baseline beside it. If you cannot name the baseline, do not name the number.</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>
+    Companion to the Nomination Assistant Runbook, which carries the full ten-step
+    operator script, all nine categories with their thresholds, and the changelog.
+    This card is the shorter, spoken version for one meeting.
+  </footer>
+
+</div>
