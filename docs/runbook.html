@@ -505,9 +505,9 @@
     </p>
     <div class="stamp">
       <span><b>Updated</b> 17 September 2026</span>
-      <span><b>Tests</b> 1,255 passing</span>
+      <span><b>Tests</b> 1,340 passing</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
-      <span><b>Issuers</b> 19 of 19 routed, 1 checked by signature</span>
+      <span><b>Issuers</b> 21 of 21 routed, 1 checked by signature</span>
     </div>
   </header>
 
@@ -588,7 +588,7 @@
             </tr>
             <tr>
               <td><code>VERIFICATION_BROWSER_CHECK=1</code></td>
-              <td>The issuers that publish only a search form &mdash; NPTEL, AWS, Cisco, IP India, the 80G register and the rest. A headless browser fills the issuer&rsquo;s own form: about six seconds the first time, then cached.</td>
+              <td>The issuers that publish only a search form &mdash; NPTEL, AWS, Cisco, IP India, the 80G register and the rest. A headless browser fills the issuer&rsquo;s own form: about six seconds the first time, then cached. <b>It also opens the issuer&rsquo;s own page for a certificate</b> &mdash; the address in its QR code (Unstop, Examly) or the per-record page of Coursera, Credly and the others &mdash; reads it for the holder&rsquo;s name, and keeps a picture of it for the Committee: 3&ndash;10 seconds per certificate, once per file.</td>
             </tr>
             <tr>
               <td><code>VERIFICATION_MAILBOX_CHECK=1</code></td>
@@ -735,6 +735,21 @@
             holder's name, and the document's badge moves to <b>Issuer-confirmed</b>.
             Rehearse this once with the real certificate before you present.
           </p>
+          <p>
+            <b>The certificate to use: your Unstop one</b> (<code>72a27760&hellip;.pdf</code>, the
+            Adobe University Hackathon round). Its QR code is read, the browser opens
+            Unstop&rsquo;s own page for it, and the card shows <b>Issuer-confirmed &ndash; Unstop</b>
+            with a picture of that page and the name outlined in yellow, chip <b>Name on the
+            page</b>. Your CodeXtreme PNG works too &mdash; Examly&rsquo;s page shows
+            &ldquo;Awarded To &hellip; Verified&rdquo; &mdash; but OCR does not read the name off
+            that certificate, so its card says <b>Compare by eye</b> until the Committee sees it
+            beside the name the nomination gives. Needs <code>VERIFICATION_BROWSER_CHECK=1</code>.
+          </p>
+          <p class="say">
+            The badge is our reading. The picture is the issuer&rsquo;s page itself, as it looked
+            when the system opened it &mdash; so nobody has to take our word for what it said.
+            The yellow outline is the only thing we drew, and the caption says so.
+          </p>
           <p class="say">
             Where the document and the claim disagree, it flags. It never silently corrects
             the student, and it never says a document is fake — it says a human should look.
@@ -838,6 +853,18 @@
             <b>Checked against the record</b>, where the registration number, name, CGPA and
             attendance the packet states are compared with the record &mdash; each reads
             <code>Matches record</code> or shows both values.
+          </p>
+          <p>
+            Directly under <b>Pages</b> is <b>Issuer&rsquo;s own page</b>: the picture of each
+            issuer page the system opened, beside the certificate it answers for. Unstop&rsquo;s
+            reads <b>Name on the page</b>; Examly&rsquo;s reads <b>Stated name on the page</b>,
+            because no name could be read off that certificate and the check fell back to the
+            name the nomination gives &mdash; and the caption says exactly that.
+          </p>
+          <p class="say">
+            These pictures come from the server&rsquo;s own copy, not from the student&rsquo;s
+            browser, so a student cannot swap one in. They are deleted with the documents the
+            moment a decision is recorded.
           </p>
           <p>
             Then <b>To verify</b>. Points the system has already compared arrive settled: a
@@ -1068,6 +1095,11 @@
               <td><span class="chip chip--unknown">all routed, forms unproven</span></td>
             </tr>
             <tr>
+              <td>Issuer&rsquo;s own page &mdash; picture for the Committee</td>
+              <td>The certificate&rsquo;s issuer page opened in a browser, read for the name, kept as a picture with the name outlined</td>
+              <td><span class="chip chip--unknown">proven live on Unstop and Examly; a certificate-page shape is declared only for those two, and the name is found only where OCR reads it off the certificate</span></td>
+            </tr>
+            <tr>
               <td>Simplilearn &mdash; Accredible credential page</td>
               <td>Rendered page, controls first; confirmed only with the holder&rsquo;s name and Simplilearn on it</td>
               <td><span class="chip chip--unknown">controls proven live; printed id not yet confirmed as the Accredible id</span></td>
@@ -1138,7 +1170,7 @@
       <div class="callout callout--warn">
         <p class="callout__label">Verification — say this</p>
         <p>
-          Every one of the nineteen registered issuers has a route now. Six publish a page per
+          Every one of the twenty-one registered issuers has a route now &mdash; Unstop and Examly only through the QR code printed on their certificates. Six publish a page per
           credential, and those are checked on upload without anyone clicking. The ones that
           publish only a search form are filled in a headless browser, and those recipes were
           written from each form's published shape and have not yet been run against a real
@@ -1207,6 +1239,24 @@
       <h2><span class="num">06</span>Questions you will get</h2>
 
       <div class="qa">
+        <div>
+          <p class="qa__q">Couldn&rsquo;t a student print a QR code to a verification page they made?</p>
+          <p class="qa__a">
+            They could print it; the system would not open it. A QR address is opened only when
+            it sits on a domain registered to that issuer &mdash; <code>unstop.com</code>,
+            <code>examly.io</code>, <code>coursera.org</code> &mdash; and one pointing anywhere
+            else is reported for a person and never followed. The browser then refuses every
+            request off those domains, and an address with a trick in it that Python and a
+            browser read as two different hosts is not treated as the issuer&rsquo;s at all.
+          </p>
+          <p class="qa__a">
+            On the issuer&rsquo;s own domain there is one more trap: a search page that repeats
+            what it was asked for shows any name it is given. So a name only counts on an address
+            shaped like that issuer&rsquo;s certificate page, and never on an address that itself
+            carries the name. And the picture of the page goes to the Committee either way.
+          </p>
+        </div>
+
         <div>
           <p class="qa__q">Does it decide who gets the benefit?</p>
           <p class="qa__a">
@@ -1336,7 +1386,7 @@
         <div>
           <p class="qa__q">How much of this is tested?</p>
           <p class="qa__a">
-            1,152 tests. The interesting ones are not the happy paths — they are the ones that
+            1,340 tests. The interesting ones are not the happy paths — they are the ones that
             assert a hard rule holds: that no route writes to an institutional system, that
             nothing moves without confirmation, that a returned nomination cannot reach the
             Category Incharge, that one Incharge cannot see another's category, that a
@@ -1366,6 +1416,7 @@
         <li><span><b>"It reads your CGPA from UMS."</b> The standing on screen is an example record for the handle. The system never signs in to UMS.</span></li>
         <li><span><b>"Personal data is redacted before it reaches the AI."</b> Nothing is redacted yet. Say what leaves the laptop instead.</span></li>
         <li><span><b>"It learns to verify any issuer by itself."</b> It finds and tests a method. A person approves it once, and only then does it confirm anything.</span></li>
+        <li><span><b>"The screenshot proves the certificate is genuine."</b> It shows what the issuer&rsquo;s own page said when the system opened it. The Committee reads it and decides.</span></li>
       </ul>
     </section>
 
@@ -1376,6 +1427,31 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">17 Sep 2026</div>
+          <p class="log__what">
+            <b>A picture of the issuer&rsquo;s own page, for the Committee.</b>
+            Asked for as: scan the QR, verify it, and put a screenshot in the system so teachers
+            can see what came back &mdash; that the student&rsquo;s name was there and it verified.
+            On upload the browser now opens the issuer&rsquo;s page for the certificate, waits for
+            its script to put the record on screen, outlines the holder&rsquo;s name, and keeps a
+            full-page picture. The student sees it on the upload card; the Committee and the
+            Incharge see it under <b>Pages</b> as <b>Issuer&rsquo;s own page</b>. It is held on the
+            server, copied to the nomination when the file is attached, served only to people who
+            may see that nomination, and deleted with the documents at a decision; a picture never
+            attached is deleted after a day. Two issuers read off your own certificates were added
+            &mdash; <b>Unstop</b> and <b>Examly</b> (LPU&rsquo;s CodeXtreme), known only by the
+            domain their QR code points at &mdash; and three bugs found on the way were fixed: the
+            router dropped the QR code&rsquo;s address and read only the text layer&rsquo;s; a QR
+            address with no identifier read off the page was held back from every check; and an
+            address only zxing-cpp could read (the CodeXtreme code, which OpenCV misses) never
+            became a link. Examly turns away the headless shell (&ldquo;use latest Chrome&rdquo;),
+            so the full Chromium build is used. Run live through the server on both certificates:
+            Unstop confirmed in 3&ndash;6 s with the name outlined three times; Examly&rsquo;s page
+            showed &ldquo;Awarded To &hellip; Verified&rdquo;, and on the Committee&rsquo;s screen
+            read <b>Stated name on the page</b>; acceptance removed both pictures.
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">17 Sep 2026</div>
           <p class="log__what">
