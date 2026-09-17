@@ -504,10 +504,10 @@
       there are good answers for all of them.
     </p>
     <div class="stamp">
-      <span><b>Updated</b> 14 September 2026</span>
-      <span><b>Tests</b> 1,088 passing</span>
+      <span><b>Updated</b> 17 September 2026</span>
+      <span><b>Tests</b> 1,152 passing</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
-      <span><b>Prototype milestone</b> 31 August 2026</span>
+      <span><b>Issuers</b> 19 of 19 routed</span>
     </div>
   </header>
 
@@ -548,6 +548,11 @@
               <td><code>npm run dev -- --host 0.0.0.0</code> in <code>frontend/</code></td>
               <td><code>localhost:5173</code></td>
             </tr>
+            <tr>
+              <td>Browser, once</td>
+              <td><code>python -m playwright install chromium</code></td>
+              <td>The headless browser that fills an issuer's search form</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -561,6 +566,47 @@
         The <code>--host</code> flag is what lets a phone on the same wifi reach it, which is
         worth having open as a second screen if anyone asks whether it works on mobile.
       </p>
+
+      <h3>The verification switches</h3>
+
+      <p>
+        Three switches in <code>.env</code>, all off by default so nothing reaches an issuer
+        by accident. Turn on the ones the demo uses, then <b>restart the API</b>: it reads
+        <code>.env</code> once, when it starts, and a server already running behaves as if
+        the switch were still off.
+      </p>
+
+      <div class="scroller">
+        <table>
+          <thead>
+            <tr><th>Switch</th><th>What it reaches</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>VERIFICATION_LIVE_CHECK=1</code></td>
+              <td>The six issuers that publish a page per credential &mdash; Coursera, Udemy, HackerRank, Credly, Accredible, and DOI for papers. The page is fetched and read for the holder&rsquo;s name.</td>
+            </tr>
+            <tr>
+              <td><code>VERIFICATION_BROWSER_CHECK=1</code></td>
+              <td>The issuers that publish only a search form &mdash; NPTEL, AWS, Cisco, IP India, the 80G register and the rest. A headless browser fills the issuer&rsquo;s own form: about six seconds the first time, then cached.</td>
+            </tr>
+            <tr>
+              <td><code>VERIFICATION_MAILBOX_CHECK=1</code></td>
+              <td>Oracle, through the CertView share mail. Nothing arrives until the certificate has been shared to the inbox.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout callout--warn">
+        <p class="callout__label">Memory on this laptop</p>
+        <p>
+          Sixteen gigabytes, and both servers were killed once mid-session with Firefox and
+          VS Code open. Close Firefox before you present. If the portal still stalls, set
+          <code>VERIFICATION_BROWSER_CHECK=0</code> and restart the API &mdash; the browser
+          route adds 300&ndash;400 MB, and the other two routes do not need it.
+        </p>
+      </div>
 
       <h3>The four sign-ins</h3>
 
@@ -585,6 +631,14 @@
           goes on its own checklist row, so nothing needs merging into one PDF.
           The demo is much stronger when a real document goes in and real fields come out,
           rather than a form filled in by hand.
+        </p>
+        <p>
+          Make the certificate one from <b>Coursera, Udemy, HackerRank, Credly or
+          Accredible</b>, not the Oracle one. Those issuers publish a page per credential, so
+          the check runs on upload and can end in <b>Issuer-confirmed</b>. Oracle publishes
+          nothing a machine may look up: the most it can show is its link and a request to
+          share the credential. That is correct behaviour, and it is the weakest-looking
+          result the stage produces.
         </p>
       </div>
     </section>
@@ -638,11 +692,19 @@
         </li>
 
         <li>
-          <h3>Fill the claim and pick a category</h3>
+          <h3>Check the standing and pick a category</h3>
           <p>
-            Enter CGPA, attendance, term. Choose <b>Internship Beyond Curriculum</b> for the
-            live run: it has the richest benefit table and the most interesting failure
-            modes. The eligibility panel updates as you type.
+            <b>Your standing</b> opens already filled for <code>anon-0417</code>: CGPA 7.6,
+            attendance 78% excluding bonus and 72% excluding bonus and Duty Leave, term 6, no
+            backlogs. Choose <b>Internship Beyond Curriculum</b> for the live run: it has the
+            richest benefit table and the most interesting failure modes. The eligibility
+            panel updates as you change a figure.
+          </p>
+          <p class="say">
+            These figures are an example record kept for this handle, not a UMS read &mdash;
+            the system never signs in to UMS. The honest route to real figures is the
+            student's own grade card, uploaded and read like any other document, and that is
+            the next piece of work.
           </p>
         </li>
 
@@ -657,6 +719,13 @@
             the title and description are drafted on the local model. Put a bank statement
             on the completion-certificate row to show the other case: it stays
             <code>attached</code> and says what it reads like instead.
+          </p>
+          <p>
+            Issuer verification needs a certificate the issuer publishes a page for. Uploaded
+            on a certificate row &mdash; NPTEL / Proctored MOOC is the natural category for a
+            Coursera or Udemy one &mdash; its page at the issuer is fetched and read for the
+            holder's name, and the document's badge moves to <b>Issuer-confirmed</b>.
+            Rehearse this once with the real certificate before you present.
           </p>
           <p class="say">
             Where the document and the claim disagree, it flags. It never silently corrects
@@ -757,8 +826,23 @@
           <h3>Sign out, sign in as the Standing Committee</h3>
           <p>
             The nomination is in the queue. Show the reviewer's screen: the lifted links and
-            timestamps, the English note with the student's own text underneath, the
-            verification checklist. Tick a point, then <b>return</b> it with a reason.
+            timestamps, the English note with the student's own text underneath, and
+            <b>Checked against the record</b>, where the registration number, name, CGPA and
+            attendance the packet states are compared with the record &mdash; each reads
+            <code>Matches record</code> or shows both values.
+          </p>
+          <p>
+            Then <b>To verify</b>. Points the system has already compared arrive settled: a
+            statement with a tick and no checkbox, for the record matching, the names across
+            the packet agreeing, and an issuer that confirmed its credential. Anything that
+            disagreed keeps its checkbox, with both values side by side. Tick one of those,
+            then <b>return</b> the nomination with a reason.
+          </p>
+          <p class="say">
+            A settled point means two values agreed, nothing more. It is not an approval: the
+            reviewer can still open the source and disagree, and nothing on this panel moves
+            the nomination. A box nobody ticked would misreport who checked what, so there is
+            no box.
           </p>
           <p>
             <b>Whose documents these are</b> is the panel to linger on if anyone has
@@ -971,6 +1055,16 @@
               <td><span class="chip chip--met">working</span></td>
             </tr>
             <tr>
+              <td>Issuer verification</td>
+              <td>Four routes: the issuer's page, its search form in a browser, the CertView share mail, an API</td>
+              <td><span class="chip chip--unknown">all routed, forms unproven</span></td>
+            </tr>
+            <tr>
+              <td>Standing on screen</td>
+              <td>CGPA and attendance compared against a record</td>
+              <td><span class="chip chip--unknown">example record, no UMS read</span></td>
+            </tr>
+            <tr>
               <td>B — eligibility</td>
               <td>Rule engine, no ML by design</td>
               <td><span class="chip chip--met">working</span></td>
@@ -1013,13 +1107,34 @@
         </p>
       </div>
 
+      <div class="callout callout--warn">
+        <p class="callout__label">Verification — say this</p>
+        <p>
+          Every one of the nineteen registered issuers has a route now. Six publish a page per
+          credential, and those are checked on upload without anyone clicking. The ones that
+          publish only a search form are filled in a headless browser, and those recipes were
+          written from each form's published shape and have not yet been run against a real
+          credential &mdash; so a stale one reports <em>unreachable</em>, never <em>no
+          record</em>. Oracle publishes nothing a machine may use; its route is the CertView
+          share mail, and the inbox is live but no share has reached it yet.
+        </p>
+        <p>
+          Some documents have no register anywhere &mdash; an NGO certificate is the usual
+          example &mdash; and nobody can confirm those automatically, this system included.
+          The sentence that survives a viva: <b>it verifies everything for which a
+          verification route exists in the world, and says plainly where none does.</b>
+        </p>
+      </div>
+
       <div class="callout">
         <p class="callout__label">Stage D — say this</p>
         <p>
           No historical nomination outcomes have been supplied, so there is nothing to train
-          on and nothing to calibrate against. The contingency is already written down: if
-          they do not arrive by 5 September 2026, approval prediction moves to future scope
-          and the project delivers on Stages A, B, C and E. Do not improvise a number here.
+          on and nothing to calibrate against. The contingency was written down in advance:
+          if they did not arrive by 5 September 2026, approval prediction would move to
+          future scope and the project would deliver on Stages A, B, C and E. That date has
+          passed with nothing supplied, so that is where it stands. Do not improvise a
+          number here.
         </p>
       </div>
 
@@ -1097,6 +1212,20 @@
         </div>
 
         <div>
+          <p class="qa__q">Why can it not verify everything automatically?</p>
+          <p class="qa__a">
+            Three different things get called verification, and they have different ceilings.
+            <b>Comparing facts</b> &mdash; CGPA, attendance, the name on each page, whether a
+            document already backed an accepted claim &mdash; is a lookup with no model in it,
+            and it is automatic: those points arrive settled. <b>Asking the issuer</b> is real
+            verification, stronger than any classifier, and it is automatic wherever the
+            issuer publishes a way to be asked. <b>Judging authenticity</b> from the document
+            alone cannot be trained, and not because of a rule: nobody holds a set of
+            confirmed forgeries, so a detector has no negative class to learn from.
+          </p>
+        </div>
+
+        <div>
           <p class="qa__q">Is this just an API wrapper?</p>
           <p class="qa__a">
             The eligibility engine has no model in it at all. The page classifier is trained
@@ -1122,7 +1251,16 @@
           <p class="qa__a">
             No UMS credentials are collected — the sign-in has no password field, which is
             the point. Identifiers are pseudonymous handles. Nothing is written to any
-            institutional system. Uploaded evidence is purged on acceptance.
+            institutional system. Uploaded evidence is purged once no further review is
+            outstanding.
+          </p>
+          <p class="qa__a">
+            If asked what leaves the laptop, be exact. A document with a text layer, or one
+            local OCR can read, never leaves it. A scan neither can read goes to the
+            configured vision provider as an image, and a note goes to a hosted provider as
+            written only when the local model cannot rewrite it. Nothing is redacted on either
+            path yet &mdash; the redaction code exists and nothing calls it, so do not say
+            that it runs.
           </p>
         </div>
 
@@ -1139,11 +1277,13 @@
         <div>
           <p class="qa__q">How much of this is tested?</p>
           <p class="qa__a">
-            1,088 tests. The interesting ones are not the happy paths — they are the ones that
+            1,152 tests. The interesting ones are not the happy paths — they are the ones that
             assert a hard rule holds: that no route writes to an institutional system, that
             nothing moves without confirmation, that a returned nomination cannot reach the
             Category Incharge, that one Incharge cannot see another's category, that a
-            student cannot tick their own verification points.
+            student cannot tick their own verification points. And the suite itself cannot
+            reach a real issuer: every outbound switch is forced off inside it, and no test
+            can launch a browser.
           </p>
         </div>
       </div>
@@ -1163,6 +1303,9 @@
         <li><span><b>"It predicts your chances."</b> Stage D has no data. Do not imply a number exists.</span></li>
         <li><span><b>"It tells you not to apply."</b> Output is remediation guidance only — what to add, never discouragement.</span></li>
         <li><span><b>"Accuracy is 95%."</b> Never quote a metric without the baseline it beat. Several figures here are deliberately gated as not reportable.</span></li>
+        <li><span><b>"It verifies every certificate automatically."</b> It asks every issuer that publishes a way to be asked. Oracle waits on a share, and some documents have no register anywhere.</span></li>
+        <li><span><b>"It reads your CGPA from UMS."</b> The standing on screen is an example record for the handle. The system never signs in to UMS.</span></li>
+        <li><span><b>"Personal data is redacted before it reaches the AI."</b> Nothing is redacted yet. Say what leaves the laptop instead.</span></li>
       </ul>
     </section>
 
@@ -1173,6 +1316,50 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">17 Sep 2026</div>
+          <p class="log__what">
+            <b>Twenty days of work committed, and one reassurance withdrawn.</b>
+            Everything built since 28 August went in as eight commits by area, with the suite
+            green at 1,152 before the first, and the correction below as a ninth. Design rules &sect;5 had listed PII redaction as
+            implemented and said it ran before anything reached a third-party API;
+            <code>redact_pii</code> has no caller, so that was a stronger promise than the code
+            keeps. &sect;5, the README and the meeting briefing now say what leaves as it is:
+            the file itself on the vision route, and only for a scan neither the text layer
+            nor local OCR could read; and the note as written on the hosted rewrite fallback.
+            Nothing in the product changed. This runbook gained the verification switches,
+            the memory warning and a demo certificate that can actually be confirmed.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">16 Sep 2026</div>
+          <p class="log__what">
+            <b>What the system already compared stops asking for a tick, and every registered
+            issuer has a route.</b>
+            <b>Your standing</b> opens filled from an example record kept per handle &mdash; a
+            fixture, not a UMS read, and a handle with no record still opens blank. A new
+            <b>Checked against the record</b> panel compares the registration number, name,
+            CGPA and attendance a packet states with that record: string and number
+            comparisons, no model. The server now settles a review point when a comparison
+            agrees &mdash; the record, the names across the packet, an issuer&rsquo;s own
+            answer &mdash; and a settled point shows as a statement with no checkbox. Only
+            agreement settles, and settled is never approved.
+            Verification gained a router with four routes, and all nineteen registered issuers
+            are on one: the issuer&rsquo;s page, read for the holder&rsquo;s name, which is
+            what lifts a document to <b>Issuer-confirmed</b>; a headless browser filling the
+            issuer&rsquo;s own search form (a live NPTEL check took 6.3&nbsp;s cold); and
+            Oracle&rsquo;s CertView share mail, read from an inbox opened read-only.
+            Four faults were found by running it rather than reading it: names were compared
+            in printed form, so &ldquo;SANDHWAR ISHAAN&rdquo; and &ldquo;Ishaan Sandhwar&rdquo;
+            read as two people; the browser route failed silently under the server, because
+            Playwright&rsquo;s synchronous API refuses to run inside an event loop, and every
+            check reported unreachable in 0.15&nbsp;s &mdash; far too fast, which was the tell;
+            the test suite inherited the developer&rsquo;s <code>.env</code> and one test drove
+            a real browser; and a routing table had sent Credly and Accredible to a stub,
+            replacing a check that worked.
+            <b>1,152 tests.</b>
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">14 Sep 2026</div>
           <p class="log__what">
@@ -1459,7 +1646,7 @@
 
   <footer>
     Prepared for the EDU Revolution nomination assistant · Ishaan, Reg. 12416912, B.Tech CSE (AI &amp; ML).
-    Figures in this document are current as of 14 September 2026 and go stale as the build moves.
+    Figures in this document are current as of 17 September 2026 and go stale as the build moves.
   </footer>
 
 </div>
