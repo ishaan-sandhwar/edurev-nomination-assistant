@@ -37,6 +37,7 @@ from fastapi import (
     BackgroundTasks,
     Depends,
     File,
+    Form,
     HTTPException,
     Response,
     UploadFile,
@@ -78,6 +79,7 @@ from src.discovery.use import (
 )
 from src.eligibility.constants import CATEGORY_LABELS
 from src.extraction.cache import ExtractionCache
+from src.extraction.links import read_link_annotations
 from src.extraction.pipeline import (
     DOCUMENT_TYPE_TO_CHECKLIST_CODES,
     extract,
@@ -91,6 +93,7 @@ from src.suggest.route import suggest as suggest_categories
 from src.verification.capture import capture_enabled, capture_issuer_page, names_the_student
 from src.verification.live import check as check_issuer
 from src.verification.router import check_document as route_check
+from src.verification.schema import CheckOutcome
 from src.verification.signed_qr import check_signed_credential
 from src.verification.simplilearn import check_simplilearn
 from src.verification.verify import verify_extraction
@@ -268,11 +271,16 @@ def _printed_text(data: bytes) -> str:
     return text
 
 
+# A badge or share link is a short address. Anything longer is not one.
+MAX_GIVEN_LINK_CHARS = 2_048
+
+
 @router.post("/api/extract")
 async def extract_document(
     session: StudentSession,
     file: Annotated[UploadFile, File()],
     background: BackgroundTasks,
+    link: Annotated[str, Form(max_length=MAX_GIVEN_LINK_CHARS)] = "",
 ) -> dict[str, Any]:
     """Read one uploaded file through the Stage A cascade.
 
@@ -283,19 +291,27 @@ async def extract_document(
 
     A failed read is a 200 carrying flags, not an error. "This scan needs a human"
     is an outcome the interface has to render, not an exception to swallow.
+
+    ``link`` is a badge or share link the student gives for a certificate that
+    carries none - sent again with the same file once the card has asked for it. It
+    is opened only on the issuer's own domains, and only when shaped like one
+    certificate's page there (src/verification/verify.py).
     """
     data = await file.read()
     extraction = extract(data, filename=file.filename or "", cache=_cache)
     text = _printed_text(data)
+    kind = validate_upload(data, file.filename or "").detected_kind
+    # The addresses the page offers: printed in its text, and hidden behind its
+    # clickable links, which credential platforms often use instead of printing one.
+    addresses = "\n".join([text, *read_link_annotations(data, kind)])
+    given = (link.strip(),) if link.strip() else ()
     # An address the issuer printed on the certificate as a QR code. For the
     # thirteen issuers that publish a search form rather than a per-record URL,
     # this is the only per-record address that exists - and it came from them, not
     # from us guessing one. Checked against their registered domains before it is
     # used for anything. The same rendering also yields each code's raw bytes, for
     # issuers that print a signed record rather than an address.
-    codes, payloads = read_qr_codes(
-        data, validate_upload(data, file.filename or "").detected_kind
-    )
+    codes, payloads = read_qr_codes(data, kind)
     # Five stages, each doing what the one before it cannot. `verify_extraction`
     # decides offline what is checkable and builds the address - or takes the one in
     # the QR code. `check_issuer` asks the issuers that publish a per-record URL and
@@ -308,7 +324,9 @@ async def extract_document(
     # publishes. Each is gated separately and each returns its input untouched when
     # its gate is off.
     store = get_store()
-    checked = check_issuer(verify_extraction(extraction, text, qr_urls=codes))
+    checked = check_issuer(
+        verify_extraction(extraction, addresses, qr_urls=codes, given_urls=given)
+    )
     earlier = (
         store.staged_capture(session.subject_id, extraction.document_id)
         if capture_enabled()
@@ -363,7 +381,12 @@ async def extract_document(
         "tokens_used": extraction.tokens_used,
         "usable": extraction.succeeded,
         "needs_review": len(extraction.fields_needing_review),
-        "verification": verification_to_json(provenance),
+        "verification": verification_to_json(
+            provenance,
+            accepts_link=capture_enabled()
+            and provenance.capture is None
+            and provenance.outcome is not CheckOutcome.CONFIRMED,
+        ),
         "suggested_categories": suggestions_to_json(suggested),
         "note": (
             "Values are read from the document as printed. Nothing here judges "

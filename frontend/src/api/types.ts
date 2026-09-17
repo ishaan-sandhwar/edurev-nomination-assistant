@@ -632,6 +632,9 @@ export interface IssuerLink {
   is_search_form: boolean;
   /* The address was read out of the QR code printed on the certificate. */
   from_qr?: boolean;
+  /* Where the address came from: built from an identifier, the QR code, a link
+     printed on the certificate, or a link the student gave. */
+  source?: "built" | "qr_code" | "printed" | "given";
 }
 
 /* A picture of the issuer's own page, taken when this system opened it.
@@ -654,6 +657,8 @@ export interface IssuerCapture {
      confirmation of the certificate. */
   names_student?: boolean;
   marked: boolean;
+  /* qr_code, printed, given or built; empty on a picture kept by an older build. */
+  address_source?: string;
   image_url: string;
   caption: string;
 }
@@ -674,6 +679,9 @@ export interface DocumentVerification {
   /* Absent from a reading saved by an older build, and null where no browser
      opened the issuer's page. */
   capture?: IssuerCapture | null;
+  /* True where no issuer page was opened for this file and a badge or share link
+     from the student could still be used. Decided on the server. */
+  accepts_link?: boolean;
 }
 
 /* Which categories a document could support.

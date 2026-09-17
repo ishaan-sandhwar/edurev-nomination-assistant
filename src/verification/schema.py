@@ -191,6 +191,30 @@ class LinkOrigin(str, Enum):
         return self in (LinkOrigin.UNRECOGNISED_DOMAIN, LinkOrigin.MALFORMED)
 
 
+class AddressSource(str, Enum):
+    """Where the address of a certificate's page came from.
+
+    Only BUILT is assembled by this system, from an identifier read off the page.
+    The other three arrive whole - two from the document and one from the student -
+    and are opened only once they sit on the issuer's registered domains.
+    """
+
+    BUILT = "built"
+    QR_CODE = "qr_code"  # decoded from the QR code printed on the certificate
+    PRINTED = "printed"  # printed on the certificate as text, or as a PDF link
+    GIVEN = "given"  # typed or pasted by the student: a badge or share link
+
+    @property
+    def where(self) -> str:
+        """The address described for a reviewer, completing "…for this certificate, …"."""
+        return {
+            AddressSource.BUILT: "at the address built from its identifier",
+            AddressSource.QR_CODE: "at the address in its QR code",
+            AddressSource.PRINTED: "at the address printed on it",
+            AddressSource.GIVEN: "at the link the student gave for it",
+        }[self]
+
+
 @dataclass(frozen=True)
 class IssuerLink:
     """Where to go to check one identifier, and what to do on arrival."""
@@ -202,9 +226,17 @@ class IssuerLink:
     # The issuer's page checks the certificate by reading its QR code rather than
     # by looking an identifier up (src/verification/signed_qr.py).
     scans_qr: bool = False
-    # The address itself was read out of the QR code printed on the certificate,
-    # rather than built here from an identifier.
-    from_qr: bool = False
+    source: AddressSource = AddressSource.BUILT
+
+    @property
+    def from_qr(self) -> bool:
+        """True when the address was read out of the certificate's QR code."""
+        return self.source is AddressSource.QR_CODE
+
+    @property
+    def is_given_whole(self) -> bool:
+        """True when the address arrived complete rather than being built here."""
+        return self.source is not AddressSource.BUILT
 
     @property
     def instruction(self) -> str:
@@ -214,10 +246,10 @@ class IssuerLink:
                 f"{self.issuer_name} checks a certificate by scanning its QR code on "
                 "the page that opens."
             )
-        if self.from_qr:
+        if self.is_given_whole:
             return (
-                f"Opens {self.issuer_name}'s own page for this certificate, at the "
-                "address in the QR code printed on it."
+                f"Opens {self.issuer_name}'s own page for this certificate, "
+                f"{self.source.where}."
             )
         if not self.is_search_form:
             return f"Opens {self.issuer_name}'s record for this identifier."
@@ -263,6 +295,9 @@ class PageCapture:
     # given in the nomination appears on it when none could be read off the
     # certificate. Held and deleted with the picture, which shows the same words.
     page_text: str = field(default="", repr=False)
+    # Where the opened address came from. A reviewer weighs a link the student
+    # pasted differently from one printed by the issuer, so the caption says which.
+    address_source: str = ""
 
 
 @dataclass(frozen=True)

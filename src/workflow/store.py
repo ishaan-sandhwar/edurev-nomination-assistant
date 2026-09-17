@@ -147,6 +147,8 @@ CREATE TABLE IF NOT EXISTS issuer_captures (
     image         BLOB NOT NULL,
     -- The page's visible words, for comparing the name a nomination gives.
     page_text     TEXT NOT NULL DEFAULT '',
+    -- Where the opened address came from: qr_code, printed, given or built.
+    address_source TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (student_id, document_id, nomination_id)
 );
 
@@ -354,6 +356,7 @@ def _to_capture(row: sqlite3.Row) -> PageCapture:
         marked=bool(row["marked"]),
         media_type=row["media_type"],
         page_text=row["page_text"] or "",
+        address_source=row["address_source"] or "",
     )
 
 
@@ -417,11 +420,12 @@ class Store:
         in_captures = {
             row["name"] for row in connection.execute("PRAGMA table_info(issuer_captures)")
         }
-        if "page_text" not in in_captures:
-            logger.info("Adding the page_text column to an existing issuer_captures table.")
-            connection.execute(
-                "ALTER TABLE issuer_captures ADD COLUMN page_text TEXT NOT NULL DEFAULT ''"
-            )
+        for column in ("page_text", "address_source"):
+            if column not in in_captures:
+                logger.info("Adding the %s column to an existing issuer_captures table.", column)
+                connection.execute(
+                    f"ALTER TABLE issuer_captures ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
+                )
 
         in_sessions = {
             row["name"] for row in connection.execute("PRAGMA table_info(sessions)")
@@ -985,8 +989,8 @@ class Store:
                 INSERT INTO issuer_captures (student_id, document_id, nomination_id, issuer,
                                              url, final_url, captured_at, name_sought,
                                              names_holder, marked, media_type, image,
-                                             page_text)
-                VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                             page_text, address_source)
+                VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (student_id, document_id, nomination_id) DO UPDATE SET
                     issuer       = excluded.issuer,
                     url          = excluded.url,
@@ -997,7 +1001,8 @@ class Store:
                     marked       = excluded.marked,
                     media_type   = excluded.media_type,
                     image        = excluded.image,
-                    page_text    = excluded.page_text
+                    page_text    = excluded.page_text,
+                    address_source = excluded.address_source
                 """,
                 (
                     student_id,
@@ -1012,6 +1017,7 @@ class Store:
                     capture.media_type,
                     capture.image,
                     capture.page_text,
+                    capture.address_source,
                 ),
             )
 
@@ -1036,9 +1042,10 @@ class Store:
                 INSERT INTO issuer_captures (student_id, document_id, nomination_id, issuer,
                                              url, final_url, captured_at, name_sought,
                                              names_holder, marked, media_type, image,
-                                             page_text)
+                                             page_text, address_source)
                 SELECT student_id, document_id, ?, issuer, url, final_url, captured_at,
-                       name_sought, names_holder, marked, media_type, image, page_text
+                       name_sought, names_holder, marked, media_type, image, page_text,
+                       address_source
                 FROM issuer_captures
                 WHERE student_id = ? AND document_id = ? AND nomination_id = ''
                   AND captured_at >= ?
@@ -1052,7 +1059,8 @@ class Store:
                     marked       = excluded.marked,
                     media_type   = excluded.media_type,
                     image        = excluded.image,
-                    page_text    = excluded.page_text
+                    page_text    = excluded.page_text,
+                    address_source = excluded.address_source
                 """,
                 (nomination_id, student_id, document_id, _hours_ago(STAGED_CAPTURE_HOURS)),
             )
@@ -1070,7 +1078,7 @@ class Store:
                    captures.issuer, captures.url, captures.final_url,
                    captures.captured_at, captures.name_sought, captures.names_holder,
                    captures.marked, captures.media_type, x'' AS image,
-                   captures.page_text
+                   captures.page_text, captures.address_source
             FROM issuer_captures AS captures
             JOIN evidence ON evidence.nomination_id = captures.nomination_id
                          AND evidence.document_id = captures.document_id

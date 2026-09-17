@@ -372,6 +372,22 @@ export function StudentPortal({
     setFiles((prior) => prior.filter((held) => !ids.has(held.id)));
   }
 
+  /* A badge or share link for a file already read: the same file goes back with
+     the link, and the fresh reading replaces the card on the row it was uploaded
+     on. The server decides whether the link is opened and says why if not. */
+  async function giveLink(documentId: string, url: string): Promise<void> {
+    const held = files.find((entry) => entry.id === documentId);
+    const reading = evidence.find((item) => item.document_id === documentId);
+    if (!held || !reading) return;
+    try {
+      const read = await extractDocument(held.file, undefined, url);
+      holdEvidence({ ...read, attached_for: reading.attached_for }, held.file);
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "That link could not be checked.");
+    }
+  }
+
   async function attachToRow(code: string, file: File): Promise<void> {
     try {
       const read = await extractDocument(file);
@@ -648,6 +664,7 @@ export function StudentPortal({
                   setEvidence([]);
                   setFiles([]);
                 }}
+                onLink={giveLink}
               />
             )}
             {/* The criteria ledger is not here, and that is deliberate. The

@@ -34,6 +34,8 @@ interface EvidenceProps {
   currentCategory: string;
   onCategoryChosen: (category: string) => void;
   onCleared: () => void;
+  /* Sends a file again with a badge or share link the student gave for it. */
+  onLink?: (documentId: string, url: string) => Promise<void>;
 }
 
 export function Evidence({
@@ -42,6 +44,7 @@ export function Evidence({
   currentCategory,
   onCategoryChosen,
   onCleared,
+  onLink,
 }: EvidenceProps) {
   if (results.length === 0) return null;
 
@@ -110,7 +113,12 @@ export function Evidence({
             />
           )}
 
-          {result.verification && <Provenance verification={result.verification} />}
+          {result.verification && (
+            <Provenance
+              verification={result.verification}
+              onLink={onLink ? (url) => onLink(result.document_id, url) : undefined}
+            />
+          )}
         </article>
       ))}
     </section>

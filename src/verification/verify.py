@@ -10,25 +10,32 @@ the issuing authority, which is most of the value.
 the property worth defending is that the committee's trust rests on the issuer's
 page, and that holds whether or not this system ever made a request.
 
-**A student-supplied address is never fetched.** It is displayed, and its domain
-is reported. Only an address this system built from ``issuers.py`` may be
-resolved, which removes server-side request forgery as a category rather than
-defending against it case by case (design rules §5, upload security).
+**No address off an issuer's registered domains is ever opened.** An address this
+system builds from ``issuers.py`` may be resolved, and so may one that arrived
+whole - from the certificate's QR code, from a link printed on it, or from the
+student - but only once it sits on the domains the registry holds for that issuer,
+and a student's link must also be shaped like one certificate's page there.
+Anything else is displayed and its domain reported. That keeps server-side request
+forgery out as a category rather than defending against it case by case (design
+rules §5, upload security).
 """
 
 from __future__ import annotations
 
 import re
+from urllib.parse import urlparse
 
 from src.extraction.schema import REVIEW_CONFIDENCE_THRESHOLD, DocumentType, Extraction
 from src.verification.issuers import (
     FALLBACK_TIER,
     Issuer,
     any_registered_issuer,
+    domain_of,
     for_document,
     is_registered_domain,
 )
 from src.verification.schema import (
+    AddressSource,
     CheckOutcome,
     DocumentVerification,
     IssuerLink,
@@ -102,15 +109,67 @@ def _identifier_confidence(extraction: Extraction) -> float:
     return field.confidence if field is not None else 0.0
 
 
+def looks_like_a_record(url: str, issuer: Issuer) -> bool:
+    """True when an address could be one certificate's page at this issuer.
+
+    It must sit on the issuer's registered domains, have the shape of the issuer's
+    certificate pages where the registry declares one, and have some path at all -
+    a certificate's footer linking the platform's home page names the platform, not
+    the certificate.
+    """
+    if not issuer.is_record_address(url):
+        return False
+    try:
+        return bool(urlparse(url.strip()).path.strip("/"))
+    except ValueError:
+        return False
+
+
+def _issuer_claiming(urls: tuple[str, ...], record_only: bool) -> Issuer | None:
+    """The first registered issuer one of these addresses belongs to."""
+    for url in urls:
+        found = any_registered_issuer(url)
+        if found is not None and (not record_only or looks_like_a_record(url, found)):
+            return found
+    return None
+
+
+def _refused_link_note(url: str, issuer: Issuer | None) -> str:
+    """Why a link the student gave was not opened, as a fact about the address."""
+    host = domain_of(url)
+    owner = any_registered_issuer(url)
+    if not host:
+        return (
+            "The link given for this certificate could not be read as a web address, so it "
+            "was not opened."
+        )
+    if owner is None:
+        return (
+            f"The link given for this certificate is on {host}, which is not registered to "
+            "any issuer this system knows, so it was not opened. A reviewer can look at it."
+        )
+    if issuer is not None and owner is not issuer and not is_registered_domain(url, issuer):
+        return (
+            f"The link given for this certificate is on {owner.name}'s domain, but the "
+            f"document names {issuer.name}, so it was not opened. A reviewer can compare them."
+        )
+    return (
+        f"The link given for this certificate is on {(issuer or owner).name}'s domain but is "
+        "not shaped like a certificate's own page there, so it was not opened."
+    )
+
+
 def verify_extraction(
     extraction: Extraction,
     document_text: str = "",
     qr_urls: tuple[str, ...] = (),
+    given_urls: tuple[str, ...] = (),
 ) -> DocumentVerification:
     """Everything that can be said about one document without asking anyone.
 
-    ``document_text`` is the page as read. It is used only to find printed links;
-    nothing in it reaches an issuer, and nothing in it becomes a field.
+    ``document_text`` is the page as read - its text layer and the addresses its
+    PDF links open. It is used only to find printed links; nothing in it reaches an
+    issuer, and nothing in it becomes a field.
 
     ``qr_urls`` are addresses decoded from QR codes on the page. They matter most
     for the issuers that publish a search form rather than a per-record address -
@@ -119,24 +178,34 @@ def verify_extraction(
     certificate *is* that per-record address, and using it is not this system
     guessing a URL: it is reading one the issuer put there.
 
-    It is treated as untrusted string data throughout. A decoded address is
-    checked against the same registered-domain allowlist as a printed link before
-    anything opens or resolves it, and one pointing off the issuer's domains is
-    reported as a mismatch rather than followed.
+    ``given_urls`` are badge or share links the student supplied for a certificate
+    that carries none: an Oracle badge link, a Credly badge, a Microsoft Learn share
+    link. They are the student's strings, so they are held to more than a code on
+    the page: an address shaped like one certificate's page, on the domains of the
+    issuer the document names.
+
+    Every address is untrusted string data throughout. It is checked against the
+    registered-domain allowlist before anything opens or resolves it, and one
+    pointing off the issuer's domains is reported rather than followed.
     """
     organization = extraction.value("organization")
     identifier = (extraction.value("verification_id") or "").strip()
     document_type = extraction.document_type
-    # The printed name first, then the code. A QR code pointing at a registered
+    printed_links = find_printed_links(document_text)
+    # The printed name first, then the addresses. A QR code pointing at a registered
     # issuer's domain names that issuer as surely as the text does, and more surely
     # than an OCR reading of a logo-heavy page: the Unstop certificate this was
-    # written against reads its organisation as "Ishaan Sandhwar from lovely".
-    issuer = for_document(organization, document_type) or next(
-        (found for url in qr_urls if (found := any_registered_issuer(url)) is not None),
-        None,
+    # written against reads its organisation as "Ishaan Sandhwar from lovely". A
+    # printed or given address names an issuer only when it is shaped like a
+    # certificate's page there, not merely when it mentions the platform.
+    issuer = (
+        for_document(organization, document_type)
+        or _issuer_claiming(qr_urls, record_only=False)
+        or _issuer_claiming(printed_links, record_only=True)
+        or _issuer_claiming(given_urls, record_only=True)
     )
 
-    printed = choose_printed_link(find_printed_links(document_text), issuer)
+    printed = choose_printed_link(printed_links, issuer)
     origin = classify_printed_link(printed, issuer)
 
     notes: list[str] = []
@@ -145,6 +214,8 @@ def verify_extraction(
     # An address the issuer printed on their own certificate, if there is one and
     # it is on a domain they own. Everything else the code carried is dropped.
     scanned = ""
+    printed_record = ""
+    given_record = ""
     if issuer is not None:
         on_issuer = [url for url in qr_urls if is_registered_domain(url, issuer)]
         scanned = on_issuer[0] if on_issuer else ""
@@ -154,6 +225,12 @@ def verify_extraction(
                 f"registered to {issuer.name}. It has not been opened. Use the "
                 "issuer's own address below and have someone look at the code."
             )
+        printed_record = next(
+            (url for url in printed_links if looks_like_a_record(url, issuer)), ""
+        )
+        given_record = next((url for url in given_urls if looks_like_a_record(url, issuer)), "")
+        if given_urls and not given_record:
+            notes.append(_refused_link_note(given_urls[0], issuer))
 
     if issuer is None:
         if organization:
@@ -161,6 +238,8 @@ def verify_extraction(
                 f"No verification register is recorded for {organization}. Adding one "
                 "is a single entry in src/verification/issuers.py."
             )
+        if given_urls:
+            notes.append(_refused_link_note(given_urls[0], None))
         return DocumentVerification(
             document_id=extraction.document_id,
             tier=fallback,
@@ -172,25 +251,44 @@ def verify_extraction(
     if issuer.note:
         notes.append(issuer.note)
 
-    # A scanned address wins over one built from the identifier: the issuer wrote
-    # it, it points at this record, and for a search-form issuer it is the only
-    # per-record address that exists. The identifier is still shown beside it.
-    if scanned:
-        notes.append(
+    # An address that arrived whole wins over one built from the identifier: it
+    # points at this record, and for a search-form issuer it is the only per-record
+    # address that exists. The issuer's own - the QR code, then the printed link -
+    # comes before the student's. The identifier is still shown beside it.
+    for url, source, said in (
+        (
+            scanned,
+            AddressSource.QR_CODE,
             f"This address was read from a QR code printed on the document and is "
-            f"on {issuer.name}'s own domain."
-        )
+            f"on {issuer.name}'s own domain.",
+        ),
+        (
+            printed_record,
+            AddressSource.PRINTED,
+            f"This address is printed on the document and is on {issuer.name}'s own domain.",
+        ),
+        (
+            given_record,
+            AddressSource.GIVEN,
+            "This link was given by the student rather than printed on the document. "
+            f"It is on {issuer.name}'s own domain, so the page it opens is "
+            f"{issuer.name}'s.",
+        ),
+    ):
+        if not url:
+            continue
+        notes.append(said)
         return DocumentVerification(
             document_id=extraction.document_id,
             tier=VerificationTier.ISSUER_CHECKABLE,
             issuer_name=issuer.name,
             identifier=identifier,
             link=IssuerLink(
-                url=scanned,
+                url=url,
                 issuer_name=issuer.name,
                 is_search_form=False,
                 identifier=identifier,
-                from_qr=True,
+                source=source,
             ),
             outcome=CheckOutcome.NOT_ATTEMPTED,
             printed_link_origin=origin,
@@ -200,9 +298,9 @@ def verify_extraction(
             # covers, and it is re-checked before and after any redirect.
             may_fetch=True,
             # Confirmed because no characters read off the page go into this
-            # lookup: the address came whole from the code. Holding it back until a
-            # person confirmed an identifier it does not use would stop the one
-            # route that needs no identifier at all.
+            # lookup: the address came whole. Holding it back until a person
+            # confirmed an identifier it does not use would stop the one route that
+            # needs no identifier at all.
             identifier_confirmed=True,
         )
 

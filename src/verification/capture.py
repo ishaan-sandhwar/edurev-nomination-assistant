@@ -52,6 +52,7 @@ from src.verification.issuers import ISSUERS, Issuer, domain_of, is_registered_d
 from src.verification.router import _page_names_the_holder as names_the_holder
 from src.verification.router import reads_as_the_record
 from src.verification.schema import (
+    AddressSource,
     CheckOutcome,
     DocumentVerification,
     PageCapture,
@@ -152,14 +153,20 @@ def record_address(verification: DocumentVerification, issuer: Issuer) -> str:
     Three kinds of link are never opened as a record: a search form, which shows no
     record until someone types into it; a scanner page, which needs a camera; and an
     address built from an identifier nobody has confirmed, or from a template nobody
-    has confirmed, where an empty page would look exactly like a missing record.
+    has confirmed, where an empty page would look exactly like a missing record. A
+    link the student gave must also have the shape of one certificate's page - it is
+    checked where it was chosen, and again here, because this is where it is opened.
     """
     link = verification.link
     if link is None or link.is_search_form or link.scans_qr:
         return ""
     if not is_registered_domain(link.url, issuer):
         return ""
-    if not link.from_qr and not (verification.identifier_confirmed and issuer.is_fetchable):
+    if link.source is AddressSource.GIVEN and not issuer.is_record_address(link.url):
+        return ""
+    if not link.is_given_whole and not (
+        verification.identifier_confirmed and issuer.is_fetchable
+    ):
         return ""
     return link.url
 
@@ -353,6 +360,11 @@ async def _picture(page: Any) -> bytes:
 # ---------------------------------------------------------------------------
 
 
+def _source_of(verification: DocumentVerification) -> AddressSource:
+    """Where the opened address came from."""
+    return verification.link.source if verification.link is not None else AddressSource.BUILT
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -385,7 +397,17 @@ async def capture_issuer_page(
     rendered = await (renderer or PlaywrightRecordRenderer()).render(address, issuer, holder)
     if rendered.error or not rendered.image:
         logger.info("No picture of %s's page: %s", issuer.name, rendered.error or "empty")
-        return verification
+        # Nothing about the outcome changes - the plain fetch in router.py still
+        # runs - but a reviewer who expects a picture is told why there is none.
+        return replace(
+            verification,
+            notes=verification.notes
+            + (
+                f"{issuer.name}'s page for this certificate could not be opened in a "
+                "browser just now, so no picture of it was kept. The link opens the "
+                "same page.",
+            ),
+        )
 
     capture = PageCapture(
         url=address,
@@ -397,6 +419,7 @@ async def capture_issuer_page(
         names_holder=bool(holder) and names_the_holder(rendered.text, holder),
         marked=rendered.marked,
         page_text=" ".join(rendered.text.split())[:MAX_PAGE_TEXT_CHARS],
+        address_source=_source_of(verification).value,
     )
     return _read(verification, issuer, capture, holder)
 
@@ -409,13 +432,9 @@ def _read(
 ) -> DocumentVerification:
     """The verification with the picture attached and what its page says folded in."""
     # The generic tier sentences describe a page nobody has opened, identified by an
-    # identifier. Neither is true once there is a picture of it, and a QR address
-    # may not involve an identifier at all.
-    where = (
-        "at the address in its QR code"
-        if verification.link is not None and verification.link.from_qr
-        else "at the address built from its identifier"
-    )
+    # identifier. Neither is true once there is a picture of it, and an address that
+    # arrived whole may not involve an identifier at all.
+    where = _source_of(verification).where
     pictured = replace(
         verification,
         capture=capture,
@@ -487,9 +506,21 @@ def names_the_student(capture: PageCapture, stated_name: str) -> bool:
     return names_the_holder(capture.page_text, stated_name)
 
 
+# Where the opened address came from, as the caption's first sentence ends.
+OPENED_AT: dict[str, str] = {
+    AddressSource.QR_CODE.value: " at the address in the certificate's QR code",
+    AddressSource.PRINTED.value: " at the address printed on the certificate",
+    AddressSource.GIVEN.value: (
+        " at a link the student gave, which is on the issuer's own domain"
+    ),
+    AddressSource.BUILT.value: " at the address built from the certificate's identifier",
+}
+
+
 def caption(capture: PageCapture, names_student: bool = False) -> str:
-    """The sentences under the picture, saying which marks are this system's."""
-    opened = f"{capture.issuer_name}'s own page, as it looked when this system opened it."
+    """The sentences under the picture, saying where it was opened and which marks are ours."""
+    at = OPENED_AT.get(capture.address_source, "")
+    opened = f"{capture.issuer_name}'s own page, as it looked when this system opened it{at}."
     if capture.marked:
         said = (
             f"{opened} The outline around the holder's name was drawn by this system; "

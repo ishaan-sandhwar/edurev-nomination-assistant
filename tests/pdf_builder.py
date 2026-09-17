@@ -77,6 +77,32 @@ def make_pdf(lines: list[str]) -> bytes:
     )
 
 
+def make_pdf_with_link(lines: list[str], uri: str) -> bytes:
+    """A one-page PDF whose text layer holds ``lines`` and whose link opens ``uri``.
+
+    What a credential platform's PDF often is: the word "Verify" on the page, and
+    the address only behind the click.
+    """
+    stream = _content_stream(lines)
+    return _assemble(
+        [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            (
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_WIDTH} {PAGE_HEIGHT}] "
+                f"/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R] >>"
+            ).encode("latin-1"),
+            b"<< /Length " + str(len(stream)).encode("latin-1") + b" >>\nstream\n" + stream
+            + b"\nendstream",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            (
+                "<< /Type /Annot /Subtype /Link /Rect [60 60 300 80] /Border [0 0 0] "
+                f"/A << /S /URI /URI ({_escape(uri)}) >> >>"
+            ).encode("latin-1"),
+        ]
+    )
+
+
 def make_scan() -> bytes:
     """A one-page PDF with no text layer - what an un-OCR'd scan looks like."""
     stream = b"0.9 g\n60 600 480 120 re\nf\n"

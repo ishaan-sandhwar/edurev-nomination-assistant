@@ -111,6 +111,14 @@ class Issuer:
 # checked against a real document.
 # --------------------------------------------------------------------------
 
+# The shape of one badge's own page on Credly, which AWS, IBM, Cisco, SAP, ISC2,
+# CompTIA - and Oracle and Microsoft for older badges - issue through. A badge id is
+# a UUID; the listing pages beside it name an organisation, never a holder.
+CREDLY_BADGE_PATH = (
+    r"/(?:badges|earner/earned/badge)"
+    r"/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?:/public_url)?/?"
+)
+
 COURSERA = Issuer(
     key="coursera",
     name="Coursera",
@@ -128,6 +136,7 @@ CREDLY = Issuer(
     verify_url="https://www.credly.com/badges/{id}",
     mode=VerifyMode.DIRECT_URL,
     endpoint_confirmed=True,
+    record_path=CREDLY_BADGE_PATH,
     aliases=("acclaim",),
     note=(
         "AWS, Microsoft, Cisco, IBM and Google issue their badges through Credly, "
@@ -206,6 +215,7 @@ AWS = Issuer(
     verify_url="https://aws.amazon.com/verification",
     mode=VerifyMode.SEARCH_FORM,
     endpoint_confirmed=False,
+    record_path=CREDLY_BADGE_PATH,
     aliases=("amazon web services",),
     note=(
         "AWS verifies by validation number on a form. Where the student also has a "
@@ -220,6 +230,9 @@ MICROSOFT = Issuer(
     verify_url="https://learn.microsoft.com/en-us/credentials/",
     mode=VerifyMode.SEARCH_FORM,
     endpoint_confirmed=False,
+    record_path=r"/api/credentials/share/[a-z]{2}-[a-z]{2}/[^/]+/[A-Za-z0-9]+/?"
+    r"|/[a-z]{2}-[a-z]{2}/users/[^/]+/credentials/[A-Za-z0-9]+/?"
+    rf"|{CREDLY_BADGE_PATH}",
 )
 
 CISCO = Issuer(
@@ -229,6 +242,7 @@ CISCO = Issuer(
     verify_url="https://www.cisco.com/c/en/us/training-events/training-certifications/certifications/verify.html",
     mode=VerifyMode.SEARCH_FORM,
     endpoint_confirmed=False,
+    record_path=CREDLY_BADGE_PATH,
 )
 
 # --------------------------------------------------------------------------
@@ -255,6 +269,7 @@ ORACLE = Issuer(
     verify_url="https://certview.oracle.com",
     mode=VerifyMode.SEARCH_FORM,
     endpoint_confirmed=False,
+    record_path=rf"/(?:pls|ords)/certview/sharebadge/?|{CREDLY_BADGE_PATH}",
     aliases=("oracle university", "oracle corporation", "oracle academy"),
     note=(
         "Oracle publishes results through CertView, which the holder signs into. "
@@ -271,6 +286,7 @@ COMPTIA = Issuer(
     verify_url="https://www.comptia.org/certifications/verify",
     mode=VerifyMode.SEARCH_FORM,
     endpoint_confirmed=False,
+    record_path=CREDLY_BADGE_PATH,
     aliases=(),
     note="CompTIA also issues through Credly; a badge identifier verifies there.",
 )
@@ -306,6 +322,7 @@ ISC2 = Issuer(
     verify_url="https://www.isc2.org/find-a-member",
     mode=VerifyMode.SEARCH_FORM,
     endpoint_confirmed=False,
+    record_path=CREDLY_BADGE_PATH,
     aliases=("isc²", "(isc)²", "cissp"),
     note="ISC2 publishes a member directory rather than a per-certificate record.",
 )
@@ -317,6 +334,7 @@ SAP = Issuer(
     verify_url="https://www.credly.com/organizations/sap/badges",
     mode=VerifyMode.SEARCH_FORM,
     endpoint_confirmed=False,
+    record_path=CREDLY_BADGE_PATH,
     aliases=(),
     note="SAP issues through Credly; a badge identifier verifies at the Credly entry.",
 )

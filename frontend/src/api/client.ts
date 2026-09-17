@@ -372,9 +372,14 @@ export function actOnNomination(
 export async function extractDocument(
   file: File,
   signal?: AbortSignal,
+  /* A badge or share link the student gave for this certificate. The server opens
+     it only on the issuer's own domains, and only when it is shaped like one
+     certificate's page there. */
+  link?: string,
 ): Promise<ExtractionResult> {
   const form = new FormData();
   form.append("file", file);
+  if (link) form.append("link", link);
 
   let response: Response;
   try {

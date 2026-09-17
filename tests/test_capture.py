@@ -69,6 +69,7 @@ from src.verification.router import (
 )
 from src.verification.schema import (
     FORBIDDEN_VERDICT_WORDS,
+    AddressSource,
     CheckOutcome,
     DocumentVerification,
     IssuerLink,
@@ -77,6 +78,7 @@ from src.verification.schema import (
 )
 from src.verification.verify import verify_extraction
 from src.workflow.store import STAGED_CAPTURE_HOURS, Store
+from tests.pdf_builder import make_pdf
 from tests.test_evidence import act, unique_certificate
 from tests.test_portal import create, sign_in
 
@@ -387,10 +389,13 @@ class TestTheStage:
         assert result.outcome is CheckOutcome.CONFIRMED
         assert result.tier is VerificationTier.ISSUER_CONFIRMED
 
-    def test_a_page_that_cannot_be_rendered_changes_nothing(self, browser_on) -> None:
+    def test_a_page_that_cannot_be_rendered_changes_nothing_it_decided(self, browser_on) -> None:
         verification, read = scanned()
         broken = FakeRenderer(error="the issuer's page could not be rendered", image=b"")
-        assert run(capture_issuer_page(verification, read, broken)) is verification
+        result = run(capture_issuer_page(verification, read, broken))
+        assert result.capture is None
+        assert (result.outcome, result.tier) == (verification.outcome, verification.tier)
+        assert result.link == verification.link
 
     def test_an_earlier_picture_of_the_same_page_is_reused(self, browser_on) -> None:
         verification, read = scanned()
@@ -881,3 +886,229 @@ class TestTheReviewerIsToldAboutTheStatedName:
         assert described["names_holder"] is False
         assert "text" not in described and "page_text" not in described
         assert "the student's own statement" in described["caption"]
+
+
+# ---------------------------------------------------------------------------
+# Addresses the certificate does not carry as a QR code
+# ---------------------------------------------------------------------------
+
+ORACLE_BADGE = "https://catalog-education.oracle.com/pls/certview/sharebadge?id=AB12CD34EF56"
+CREDLY_BADGE = "https://www.credly.com/badges/0b5a1b2c-3d4e-4f60-8a9b-0c1d2e3f4a5b/public_url"
+MICROSOFT_SHARE = (
+    "https://learn.microsoft.com/api/credentials/share/en-us/AshaV-1234/ABCDEF123456"
+    "?sharingId=00000000-0000-0000-0000-000000000000"
+)
+
+
+def given(url: str, organization: str | None = "Oracle", **reading):
+    """A verification made from a link the student gave for the certificate."""
+    read = extraction(organization=organization, **reading)
+    return verify_extraction(read, "", given_urls=(url,)), read
+
+
+class TestLinksHiddenInThePdf:
+    def test_a_link_behind_a_click_is_read(self) -> None:
+        from src.extraction.links import read_link_annotations
+        from tests.pdf_builder import make_pdf_with_link
+
+        pdf = make_pdf_with_link(["Verify this credential"], CREDLY_BADGE)
+        assert read_link_annotations(pdf, "pdf") == (CREDLY_BADGE,)
+
+    def test_only_web_addresses_and_only_pdfs(self) -> None:
+        from src.extraction.links import read_link_annotations
+        from tests.pdf_builder import make_pdf, make_pdf_with_link
+
+        assert read_link_annotations(make_pdf(["no links"]), "pdf") == ()
+        assert read_link_annotations(make_pdf_with_link(["x"], "javascript:alert(1)"), "pdf") == ()
+        assert read_link_annotations(b"\x89PNG", "png") == ()
+        assert read_link_annotations(b"%PDF-1.4 broken", "pdf") == ()
+
+
+class TestAddressesPrintedOnTheCertificate:
+    def test_a_printed_certificate_page_becomes_the_link(self) -> None:
+        read = extraction(organization="Credly", holder=HOLDER)
+        verification = verify_extraction(read, f"Verify at {CREDLY_BADGE}")
+        assert verification.link is not None
+        assert verification.link.url == CREDLY_BADGE
+        assert verification.link.source is AddressSource.PRINTED
+        assert verification.identifier_confirmed
+
+    def test_a_printed_link_names_the_issuer_when_the_text_does_not(self) -> None:
+        read = extraction(organization="Illegible Logo Text")
+        verification = verify_extraction(read, f"Verify at {CREDLY_BADGE}")
+        assert verification.issuer_name == "Credly"
+
+    def test_a_footer_link_to_a_platform_names_nothing(self) -> None:
+        """A certificate saying 'hosted on coursera.org' is not a Coursera certificate."""
+        read = extraction(organization="Ishaan's Coaching Centre")
+        verification = verify_extraction(read, "Powered by https://www.coursera.org/")
+        assert verification.link is None
+
+    def test_the_qr_code_still_comes_first(self) -> None:
+        read = extraction(organization="Unstop")
+        verification = verify_extraction(
+            read, "https://unstop.com/certificate-preview/11111111-2222-3333-4444-555555555555",
+            qr_urls=(UNSTOP_RECORD,),
+        )
+        assert verification.link is not None and verification.link.url == UNSTOP_RECORD
+        assert verification.link.source is AddressSource.QR_CODE
+
+
+class TestLinksTheStudentGives:
+    @pytest.mark.parametrize(
+        ("url", "organization", "issuer"),
+        [
+            (ORACLE_BADGE, "Oracle", "Oracle"),
+            (CREDLY_BADGE, "Oracle", "Oracle"),  # Oracle's older badges are on Credly
+            (MICROSOFT_SHARE, "Microsoft", "Microsoft"),
+            (MICROSOFT_SHARE, None, "Microsoft"),  # named by the link when the page is not read
+            (CREDLY_BADGE, "Amazon Web Services", "Amazon Web Services"),
+        ],
+    )
+    def test_a_certificate_page_link_is_used(self, url, organization, issuer) -> None:
+        verification, _ = given(url, organization)
+        assert verification.issuer_name == issuer
+        assert verification.link is not None and verification.link.url == url
+        assert verification.link.source is AddressSource.GIVEN
+        assert any("given by the student" in note for note in verification.notes)
+
+    @pytest.mark.parametrize(
+        ("url", "organization", "said"),
+        [
+            ("https://www.oracle.com/education/", "Oracle", "not shaped like"),
+            ("https://oracle-badges.example.net/badge/1", "Oracle", "not registered"),
+            (ORACLE_BADGE, "Coursera", "the document names Coursera"),
+            ("https://my-verify-page.example/asha", None, "not registered"),
+            ("not a link at all", "Oracle", "could not be read"),
+        ],
+    )
+    def test_anything_else_is_not_opened_and_says_why(self, url, organization, said) -> None:
+        verification, _ = given(url, organization)
+        assert verification.link is None or verification.link.url != url
+        assert any(said in note for note in verification.notes), verification.notes
+
+    def test_the_issuers_own_address_comes_before_the_students(self) -> None:
+        read = extraction(organization="Credly")
+        printed = "https://www.credly.com/badges/11111111-2222-3333-4444-555555555555"
+        verification = verify_extraction(read, printed, given_urls=(CREDLY_BADGE,))
+        assert verification.link is not None and verification.link.url == printed
+
+    def test_it_reaches_the_router_whole(self) -> None:
+        verification, read = given(ORACLE_BADGE)
+        assert credential_from(verification, read).qr_url == ORACLE_BADGE
+
+
+class TestTheStageWithAGivenLink:
+    def test_a_given_badge_page_naming_the_holder_confirms(self, browser_on) -> None:
+        verification, read = given(ORACLE_BADGE)
+        renderer = FakeRenderer(f"{HOLDER} Oracle Cloud Infrastructure 2025 Certified")
+        result = run(capture_issuer_page(verification, read, renderer))
+        assert renderer.opened == [ORACLE_BADGE]
+        assert result.outcome is CheckOutcome.CONFIRMED
+        assert result.capture is not None and result.capture.address_source == "given"
+        assert "link the student gave" in caption(result.capture)
+        assert "link the student gave" in result.lines()[0]
+
+    def test_a_given_link_of_the_wrong_shape_is_never_opened(self, browser_on) -> None:
+        verification, read = given(ORACLE_BADGE)
+        sneaked = replace(
+            verification,
+            link=IssuerLink(
+                url="https://www.oracle.com/search?q=Asha+Verma",
+                issuer_name="Oracle",
+                source=AddressSource.GIVEN,
+            ),
+        )
+        renderer = FakeRenderer()
+        assert run(capture_issuer_page(sneaked, read, renderer)) is sneaked
+        assert renderer.opened == []
+
+    def test_a_page_that_could_not_be_opened_says_so(self, browser_on) -> None:
+        verification, read = given(ORACLE_BADGE)
+        broken = FakeRenderer(error="the issuer's page could not be rendered", image=b"")
+        result = run(capture_issuer_page(verification, read, broken))
+        assert result.capture is None
+        assert result.outcome is verification.outcome
+        assert any("could not be opened in a browser" in note for note in result.notes)
+
+    def test_nothing_it_says_about_links_is_a_verdict(self) -> None:
+        spoken: list[str] = []
+        for url, organization in [
+            ("https://www.oracle.com/education/", "Oracle"),
+            ("https://oracle-badges.example.net/badge/1", "Oracle"),
+            (ORACLE_BADGE, "Coursera"),
+            ("not a link", None),
+            (ORACLE_BADGE, "Oracle"),
+        ]:
+            verification, _ = given(url, organization)
+            spoken.extend(verification.lines())
+        spoken.append(caption(a_capture(address_source="given")))
+        spoken.append(caption(a_capture(address_source="printed", marked=False)))
+        joined = " ".join(spoken).lower()
+        for word in FORBIDDEN_VERDICT_WORDS:
+            assert word not in joined, word
+
+
+class TestAGivenLinkOverHttp:
+    def test_the_upload_takes_a_link_and_uses_it(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: dict[str, object] = {}
+
+        async def record_it(verification, read, earlier=None):
+            seen["link"] = verification.link
+            return verification
+
+        monkeypatch.setattr(portal, "capture_enabled", lambda: True)
+        monkeypatch.setattr(portal, "capture_issuer_page", record_it)
+
+        student = sign_in(client, "student", "anon-capture-9")
+        # A certificate whose issuer the page does not name, so the link names it.
+        certificate = make_pdf(
+            ["Certificate of Achievement", "Awarded for Cloud Practitioner", "900000109"]
+        )
+        response = client.post(
+            "/api/extract",
+            files={"file": ("badge.pdf", certificate, "application/pdf")},
+            data={"link": CREDLY_BADGE},
+            headers=student,
+        )
+        assert response.status_code == 200, response.text
+        link = seen["link"]
+        assert link is not None and link.url == CREDLY_BADGE
+        body = response.json()["verification"]
+        assert body["link"]["source"] == "given"
+        # No picture came back, and the browser route is on: the box stays offered.
+        assert body["accepts_link"] is True
+
+    def test_no_box_is_offered_when_the_browser_route_is_off(self, client: TestClient) -> None:
+        student = sign_in(client, "student", "anon-capture-10")
+        body = upload(client, student, unique_certificate("900000110"))
+        assert body["verification"]["accepts_link"] is False
+
+    def test_no_box_once_a_picture_was_kept(
+        self, client: TestClient, pictured_uploads
+    ) -> None:
+        student = sign_in(client, "student", "anon-capture-11")
+        body = upload(client, student, unique_certificate("900000111"))
+        assert body["verification"]["accepts_link"] is False
+
+    def test_an_overlong_link_is_refused_at_the_door(self, client: TestClient) -> None:
+        student = sign_in(client, "student", "anon-capture-12")
+        response = client.post(
+            "/api/extract",
+            files={"file": ("x.pdf", unique_certificate("900000112"), "application/pdf")},
+            data={"link": "https://www.credly.com/badges/" + "a" * 3000},
+            headers=student,
+        )
+        assert response.status_code == 422
+
+
+class TestTheSourceIsKept:
+    def test_a_stored_picture_remembers_where_it_was_opened(self, tmp_path) -> None:
+        store = Store(tmp_path / "source.sqlite")
+        try:
+            store.stage_capture("student-a", "doc", a_capture(address_source="given"))
+            assert store.staged_capture("student-a", "doc").address_source == "given"
+        finally:
+            store.close()

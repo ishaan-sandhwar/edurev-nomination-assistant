@@ -960,13 +960,14 @@ def credential_from(
         # this far would mean the check was the only thing standing between a
         # document and an arbitrary address.
         #
-        # The QR code's address first. It used to be dropped here: this read only
-        # the text layer's link, so a certificate whose address exists only in its
-        # code - every scan, and every Unstop and Examly certificate - reached the
-        # handler with no address at all.
+        # An address that arrived whole first - the QR code's, a link printed on the
+        # page, or one the student gave - because `verify.py` chose it over a built
+        # one. It used to be dropped here: this read only the text layer's link, so a
+        # certificate whose address exists only in its code - every scan, and every
+        # Unstop and Examly certificate - reached the handler with no address at all.
         qr_url=(
             verification.link.url
-            if verification.link is not None and verification.link.from_qr
+            if verification.link is not None and verification.link.is_given_whole
             else verification.printed_link
             if verification.printed_link_origin is LinkOrigin.ISSUER_DOMAIN
             else ""

@@ -123,7 +123,9 @@ def review_to_json(review: ReviewChecklist) -> dict[str, Any]:
     }
 
 
-def verification_to_json(result: DocumentVerification) -> dict[str, Any]:
+def verification_to_json(
+    result: DocumentVerification, accepts_link: bool = False
+) -> dict[str, Any]:
     """One document's provenance, flattened for the reviewer's card.
 
     ``badge`` and ``lines`` are computed on the domain object rather than in the
@@ -144,6 +146,7 @@ def verification_to_json(result: DocumentVerification) -> dict[str, Any]:
                 "instruction": result.link.instruction,
                 "is_search_form": result.link.is_search_form,
                 "from_qr": result.link.from_qr,
+                "source": result.link.source.value,
             }
             if result.link
             else None
@@ -162,6 +165,10 @@ def verification_to_json(result: DocumentVerification) -> dict[str, Any]:
             if result.capture
             else None
         ),
+        # Whether the student may give a badge or share link for this certificate:
+        # only where no page was opened for it and the browser route is on, so the
+        # box never appears where a link could not be used.
+        "accepts_link": accepts_link,
     }
 
 
@@ -188,6 +195,7 @@ def capture_to_json(
         "names_holder": capture.names_holder,
         "names_student": names_student,
         "marked": capture.marked,
+        "address_source": capture.address_source,
         "image_url": image_url,
         "caption": caption(capture, names_student),
     }
