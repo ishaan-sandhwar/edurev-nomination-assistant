@@ -30,6 +30,7 @@ from src.extraction.schema import (
     Extraction,
     ExtractionRoute,
     empty_fields,
+    in_months,
     merge_fields,
     quarantine,
     rescale,
@@ -37,6 +38,7 @@ from src.extraction.schema import (
 from src.extraction.security import (
     check_sanity_bounds,
     detect_instruction_patterns,
+    scan_active_content,
     validate_upload,
 )
 from src.schemas import Achievement, Flag, FlagKind
@@ -66,15 +68,48 @@ GENERIC_CONFIDENCE = 0.80
 # field to a regex whose first group is the value.
 _DATE_BODY = r"(\d{1,2}[ /\-.][A-Za-z0-9]{2,9}[ /\-.]\d{2,4})"
 
+# A person's name as printed: one to five tokens, each starting with a capital.
+# Requiring the capital per token is what stops the pattern running on past the
+# name into the sentence around it - "awarded to John Smith for excellence" ends
+# at "Smith", because "for" does not start with one. It also rejects
+# "This is to certify that the candidate has..." outright, which is a document
+# stating no name rather than a document naming "the candidate".
+_NAME_BODY = r"((?-i:[A-Z])[A-Za-z.'\-]{0,20}(?:\s+(?-i:[A-Z])[A-Za-z.'\-]{0,20}){0,4})"
+
 GENERIC_PATTERNS: dict[str, str] = {
+    # Read so there is something to cross-match; never so anything is concluded
+    # from it. The award phrases are the ones that appear across issuers rather
+    # than any one provider's wording - a layout with its own is added to the
+    # registry instead of guessed at here.
+    "holder_name": (
+        r"(?:this\s+is\s+to\s+certify\s+that"
+        r"|certificate\s+is\s+(?:hereby\s+)?awarded\s+to"
+        r"|(?:awarded|presented|issued)\s+to"
+        r"|(?:candidate|student|holder|participant)(?:'s)?\s+name)"
+        r"[\s:]{0,6}" + _NAME_BODY
+    ),
     "stipend_amount_inr": (
         r"(?:stipend|salary|remuneration)[^\d\n]{0,30}(?:rs\.?|inr|₹)?\s*([\d,]{3,})"
     ),
     "start_date": r"(?:from|start(?:ing)?\s+date|commencing)[:\s]{1,4}" + _DATE_BODY,
     "end_date": r"(?:to|end(?:ing)?\s+date|until|till)[:\s]{1,4}" + _DATE_BODY,
-    "duration_months": r"(?:duration|period)[^\d\n]{0,20}(\d{1,2})\s*(?:month|week)",
-    "role": r"(?:position|role|designation|as an?)[:\s]{1,4}([A-Za-z][A-Za-z /\-]{4,60})",
-    "organization": r"(?:at|with|company|organi[sz]ation)[:\s]{1,4}([A-Z][\w &.\-]{3,60})",
+    "duration_months": r"(?:duration|period)[^\d\n]{0,20}(\d{1,2}\s*(?:months?|weeks?))",
+    # "the position of Backend Intern" read as "of Backend Intern" until the optional
+    # "of" was allowed for; the role is what follows it, not the preposition.
+    "role": r"(?:position|role|designation|as an?)(?:\s+of)?[:\s]{1,4}([A-Za-z][A-Za-z /\-]{4,60})",
+    # The `[A-Z]` here was doing nothing: these patterns are searched with
+    # re.IGNORECASE, which made it match any letter, and a certificate carrying
+    # "Verify at https://..." therefore read its organisation as "https". The
+    # scoped `(?-i:)` restores the intent - an organisation name starts with a
+    # capital - and the lookahead drops a URL even when it is written in capitals.
+    # A company genuinely named "HTTPS Systems" is lost to this, which is the right
+    # trade: a missing field is UNKNOWN and blocks nothing, while a wrong one is
+    # shown to a reviewer as fact.
+    "organization": (
+        r"(?:at|with|company|organi[sz]ation)[:\s]{1,4}"
+        r"(?!https?\b|www\b)"
+        r"((?-i:[A-Z])[\w &.\-]{3,60})"
+    ),
     "verification_id": (
         r"(?:certificate (?:no|number|id)|verification (?:code|id))[:\s]{1,4}([A-Za-z0-9\-]{6,})"
     ),
@@ -180,6 +215,7 @@ def read_generic(text: str, decision=None) -> dict[str, tuple[str, float, str]]:
         value = match.group(1).strip()
         if value:
             found[name] = (value, GENERIC_CONFIDENCE, "generic pattern")
+    found = in_months(found)
 
     decision = decision if decision is not None else classify_page(text)
     if decision.document_type is not DocumentType.UNRECOGNISED:
@@ -243,6 +279,17 @@ def extract(
                 source=label,
             )
         )
+
+    # What the file asks a viewer to do, as opposed to what it says. Scanned here
+    # rather than at one endpoint so every path that reads a document gets it, and
+    # scanned before any of the routes below, because this is a property of the
+    # bytes and does not depend on how they were read.
+    #
+    # It does not rescale confidence the way instruction-shaped text does. An
+    # embedded file says nothing about whether the printed date is the printed
+    # date; it is a reason to open the page carefully, not a reason to doubt the
+    # characters on it.
+    flags.extend(scan_active_content(data, verdict.detected_kind, where=label))
 
     text, page_count = ("", 0)
     if verdict.is_pdf:
@@ -443,14 +490,23 @@ def compare_with_claim(extraction: Extraction, achievement: Achievement) -> list
         )
 
     for item in extraction.fields_needing_review:
+        # The value is quoted so a reviewer can confirm it without opening the
+        # page - except for the holder's name, which is left out. A flag is a
+        # warning, and design rules §2 rule 8 keeps a person's name out of one.
+        # The name is shown on the reading itself, beside every other field,
+        # where it is a value rather than an alarm.
+        confirm = (
+            "Confirm it before it is relied on."
+            if item.name == "holder_name"
+            else f"Confirm '{item.value}' before it is relied on."
+        )
         flags.append(
             Flag(
                 kind=FlagKind.MISSING_INPUT,
                 code="LOW_CONFIDENCE",
                 message=(
                     f"The {item.name.replace('_', ' ')} field read at "
-                    f"{item.confidence:.0%} confidence on this document. Confirm "
-                    f"'{item.value}' before it is relied on."
+                    f"{item.confidence:.0%} confidence on this document. {confirm}"
                 ),
                 source=extraction.source_label,
             )
@@ -471,9 +527,14 @@ def numeric(raw: str | None) -> float | None:
 
 
 # What a read document satisfies on a checklist. Every code here is one the
-# checklist actually publishes - tests/test_extraction.py asserts that, because a
+# checklist actually publishes - tests/test_checklist.py asserts that, because a
 # guessed code fails silently: Stage A reads the document, the checklist never
 # hears about it, and the student is told to supply what they already supplied.
+#
+# The same test asserts the reverse: every code here is in
+# ``checklist.MACHINE_READABLE_CODES``. That set is what tells the packet meter
+# which requirements an upload can tick off by itself, and it cannot import this
+# map without closing a cycle, so the test is what keeps the two in step.
 DOCUMENT_TYPE_TO_CHECKLIST_CODES: dict[DocumentType, set[str]] = {
     DocumentType.MOOC_CERTIFICATE: {"ACHIEVEMENT_CERTIFICATE"},
     DocumentType.SCORE_CARD: {"SCORECARD"},
@@ -485,6 +546,14 @@ DOCUMENT_TYPE_TO_CHECKLIST_CODES: dict[DocumentType, set[str]] = {
     DocumentType.UNDERTAKING: {"UNDERTAKING"},
     DocumentType.ADMIT_CARD: {"ADMIT_CARD"},
     DocumentType.GEOTAGGED_PHOTO: {"GEOTAGGED_PHOTOS"},
+    # Grade Upgradation is the category these two carry: a granted patent or a Q1
+    # paper is the top of its ladder. Both were trainable, typed correctly, and
+    # then dropped on the floor here - the classifier said "patent", the checklist
+    # went on asking for patent proof. That is the whole category's evidence
+    # missing its own requirement, and it took the reverse-coverage test to make
+    # it visible.
+    DocumentType.PUBLICATION: {"PUBLICATION_PROOF"},
+    DocumentType.PATENT: {"PATENT_PROOF"},
 }
 
 

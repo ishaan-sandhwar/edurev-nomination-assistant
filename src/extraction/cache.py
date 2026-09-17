@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from src.extraction.schema import (
+    SCHEMA_FIELDS,
     DocumentType,
     ExtractedField,
     Extraction,
@@ -32,6 +33,28 @@ from src.extraction.schema import (
 from src.schemas import Flag, FlagKind
 
 DEFAULT_CACHE_DIR = Path(os.environ.get("EXTRACTION_CACHE_DIR", ".cache/extraction"))
+
+# The schema the stored results were produced under, as a short digest, and part
+# of every cache filename.
+#
+# Without it the cache is keyed on the document alone, and a document read before
+# a field existed is served back for ever afterwards without that field - silently,
+# and looking exactly like a document that simply does not carry the value. That
+# is not hypothetical: adding ``holder_name`` produced precisely this, and the
+# name cross-match saw nothing on two certificates that plainly print one.
+#
+# A schema change is therefore a clean miss on every entry. Old files are left
+# where they are rather than deleted: they cost bytes, and a cache that removes
+# things is a cache that can remove the wrong thing.
+#
+# READING_REVISION is folded in for the other way a cached reading goes stale: a
+# field whose *meaning* changed while the field list did not. 2 - duration_months
+# stopped holding the week count off "12 week course". 3 - a role read after
+# "position of" stopped starting with "of".
+READING_REVISION = 3
+SCHEMA_DIGEST = hashlib.sha256(
+    ("\x1f".join(SCHEMA_FIELDS) + f"\x1e{READING_REVISION}").encode("utf-8")
+).hexdigest()[:8]
 
 # How much of the hash is used as the public document id. Long enough that two
 # documents will not collide, short enough to read out in a review.
@@ -57,8 +80,8 @@ class ExtractionCache:
         self.misses = 0
 
     def _path(self, digest: str) -> Path:
-        """Where one result is stored."""
-        return self.directory / f"{digest}.json"
+        """Where one result is stored: this document, under this schema."""
+        return self.directory / f"{digest}-{SCHEMA_DIGEST}.json"
 
     def get(self, data: bytes) -> Extraction | None:
         """Return the stored result for this exact file, or None."""

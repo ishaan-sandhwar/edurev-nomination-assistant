@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from src.extraction import ocr, qr
-from src.extraction.cache import ExtractionCache, content_hash, document_id
+from src.extraction.cache import SCHEMA_DIGEST, ExtractionCache, content_hash, document_id
 from src.extraction.pipeline import (
     MIN_TEXT_LAYER_CHARS,
     classify,
@@ -39,8 +39,10 @@ from src.extraction.schema import (
     REVIEW_CONFIDENCE_THRESHOLD,
     SCHEMA_FIELDS,
     DocumentType,
+    Extraction,
     ExtractionRoute,
     empty_fields,
+    in_months,
     merge_fields,
     summarise_cost,
 )
@@ -286,6 +288,26 @@ class TestRegistry:
         for layout in LAYOUTS:
             assert layout.fingerprints
             assert layout.patterns or layout.constants
+
+    def test_a_course_length_in_weeks_is_read_as_months(self) -> None:
+        """A "12 week course" is 2.8 months.
+
+        It used to be stored as 12, which read a twelve-week MOOC as a year and would
+        flag a correct three-month claim as a mismatch.
+        """
+        _, values = read_known_layout("\n".join(NPTEL_CERTIFICATE_TEXT))
+        assert values["duration_months"][0] == "2.8"
+
+    def test_a_role_after_position_of_is_read_without_the_preposition(self) -> None:
+        found = read_generic("We offer you the position of Backend Engineering Intern")
+        assert found["role"][0] == "Backend Engineering Intern"
+
+    def test_a_duration_in_months_is_left_as_months(self) -> None:
+        def months(raw: str) -> str:
+            return in_months({"duration_months": (raw, 0.8, "x")})["duration_months"][0]
+
+        assert months("6 months") == "6"
+        assert months("8 weeks") == "1.8"
 
     def test_an_unfamiliar_document_matches_no_layout(self) -> None:
         assert identify("A letter about nothing in particular") is None
@@ -764,3 +786,136 @@ class TestQrCodes:
         """
         for payload in ("WIFI:S=net;T=WPA;P=pw;;", "javascript:alert(1)", "tel:+919999999999"):
             assert qr.read_urls(self.page_with(payload), "pdf") == (), payload
+
+
+class TestGenericOrganisationPattern:
+    """An unfamiliar certificate must not read its organisation off a URL.
+
+    The generic patterns are searched with re.IGNORECASE, which quietly defeated
+    the `[A-Z]` anchoring the organisation pattern. A real Infosys Springboard
+    certificate carrying "Verify at https://..." therefore came back with
+    organization "https", and that string reached the reviewer's panel labelled as
+    what the document said.
+    """
+
+    def test_a_verification_url_is_not_an_organisation(self):
+        found = read_generic("This certificate may be verified at https://verify.example.com/x")
+        assert "organization" not in found
+
+    def test_a_www_address_is_not_an_organisation(self):
+        found = read_generic("Issued at www.example.org/verify")
+        assert "organization" not in found
+
+    def test_a_real_organisation_still_reads(self):
+        found = read_generic("Awarded with Oracle University on 27 May 2026")
+        assert found["organization"][0].startswith("Oracle University")
+
+    def test_a_name_merely_beginning_with_http_still_reads(self):
+        """The exclusion is the standalone word, not the prefix."""
+        found = read_generic("Completed at Httpsonic Labs")
+        assert found["organization"][0].startswith("Httpsonic Labs")
+
+    def test_a_lowercase_word_is_not_an_organisation(self):
+        """What `[A-Z]` was always meant to say, now said in a way IGNORECASE keeps."""
+        found = read_generic("issued at some unnamed body")
+        assert "organization" not in found
+
+
+class TestHolderName:
+    """Reading who a document is about, so there is something to cross-match.
+
+    Before this field existed, a packet whose certificate named one person and
+    whose offer letter named another read at 0.97 confidence with no flag of any
+    kind - not because the comparison was wrong but because the name was never
+    lifted off either page. The comparison itself lives in
+    ``src/committee/names.py`` and is tested in ``tests/test_names.py``; this
+    class is only about getting the value off the document.
+    """
+
+    def test_an_award_phrase_names_the_holder(self):
+        found = read_generic("This certificate is awarded to\nIshaan Sandhwar\nfor completing")
+        assert found["holder_name"][0] == "Ishaan Sandhwar"
+
+    def test_a_labelled_field_names_the_holder(self):
+        found = read_generic("Candidate Name: ISHAAN SANDHWAR")
+        assert found["holder_name"][0] == "ISHAAN SANDHWAR"
+
+    def test_the_name_stops_before_the_sentence_it_sits_in(self):
+        """Each token must start with a capital, so a lowercase word ends it."""
+        found = read_generic("awarded to John Smith for excellence in service")
+        assert found["holder_name"][0] == "John Smith"
+
+    def test_a_document_naming_nobody_yields_no_name(self):
+        """"the candidate" is a document stating no name, not a person called that."""
+        found = read_generic("This is to certify that the candidate has completed the course")
+        assert "holder_name" not in found
+
+    def test_an_initial_is_kept_as_printed(self):
+        found = read_generic("This certificate is awarded to\nI. Sandhwar\nfor completing")
+        assert found["holder_name"][0] == "I. Sandhwar"
+
+    def test_an_offer_letter_addressed_to_nobody_yields_no_name(self):
+        assert "holder_name" not in read_generic("\n".join(OFFER_LETTER_TEXT))
+
+    def test_the_nptel_fixture_names_its_holder(self):
+        assert read_generic("\n".join(NPTEL_CERTIFICATE_TEXT))["holder_name"][0] == "Student Name"
+
+
+class TestOracleHolderName:
+    """An Oracle certificate prints the name alone on the first line.
+
+    No award phrase labels it, so every generic pattern reads nothing - which is
+    why this is layout knowledge. It is deliberately not generic: a name alone on
+    the first line is also what an offer letter's letterhead looks like.
+    """
+
+    TEXT = TestARealOracleCertificate.TEXT
+
+    def _read(self, text: str) -> dict[str, str]:
+        layout = identify(text)
+        assert layout is not None
+        return {name: value for name, (value, _, _) in layout.read(text).items()}
+
+    def test_the_first_line_is_read_as_the_holder(self):
+        assert self._read(self.TEXT)["holder_name"] == "Ishaan Sandhwar"
+
+    def test_the_certificate_title_is_never_read_as_a_name(self):
+        """The title carries digits and the pattern is anchored to a whole line."""
+        titled = "Oracle Data Platform 2025 Certified Foundations Associate\nMay 27, 2026"
+        assert "holder_name" not in self._read(titled)
+
+    def test_a_title_without_digits_is_still_not_a_name(self):
+        titled = "Oracle Certified Foundations Associate\nMay 27, 2026\n323475231OCI25DCFA"
+        assert "holder_name" not in self._read(titled)
+
+
+class TestCacheTracksTheSchema:
+    """A stored result is keyed by the document *and* the schema it was read under.
+
+    Without this the cache is keyed on content alone, and a document read before
+    a field existed is served back for ever afterwards without it - looking
+    exactly like a document that does not carry the value. Adding ``holder_name``
+    produced precisely that: two certificates that plainly print a name compared
+    as though neither did.
+    """
+
+    def test_the_schema_digest_is_part_of_the_filename(self, cache):
+        assert SCHEMA_DIGEST in cache._path("abc").name
+
+    def test_an_entry_written_under_the_old_scheme_is_a_miss(self, cache, tmp_path):
+        data = b"a document"
+        cache.directory.mkdir(parents=True, exist_ok=True)
+        stale = cache.directory / f"{content_hash(data)}.json"
+        stale.write_text("{}", encoding="utf-8")
+        assert cache.get(data) is None
+
+    def test_a_result_stored_under_this_schema_is_still_found(self, cache):
+        data = b"a document"
+        extraction = Extraction(
+            document_id="d",
+            source_label="s",
+            route=ExtractionRoute.TEXT_LAYER,
+            fields=empty_fields(),
+        )
+        cache.put(data, extraction)
+        assert cache.get(data) is not None

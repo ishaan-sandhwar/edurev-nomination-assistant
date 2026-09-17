@@ -23,15 +23,47 @@ produces a flag for a human, never a verdict (section 2, rule 2).
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 
 from src.schemas import Flag
 
+# A course prints its length in weeks and an internship in months, and the
+# duration field is months. Patterns read the unit with the number and `in_months`
+# converts it, so a twelve-week course is 2.8 months rather than twelve.
+DAYS_PER_MONTH = 30.44
+
+
+def in_months(found: dict[str, tuple[str, float, str]]) -> dict[str, tuple[str, float, str]]:
+    """Express a duration read with its unit ("12 week", "6 months") as months."""
+    entry = found.get("duration_months")
+    if entry is None:
+        return found
+    raw, confidence, evidence = entry
+    match = re.match(r"\s*(\d+(?:\.\d+)?)\s*(week|month)?", raw, flags=re.IGNORECASE)
+    if match is None:
+        return found
+    amount = float(match.group(1))
+    if (match.group(2) or "").lower() == "week":
+        amount = amount * 7 / DAYS_PER_MONTH
+    return {**found, "duration_months": (f"{round(amount, 1):g}", confidence, evidence)}
+
 # Fields the extractor is allowed to return, in report order. A model reply
 # containing anything outside this set is dropped rather than merged.
 SCHEMA_FIELDS: tuple[str, ...] = (
     "document_type",
+    # Who the document is about, exactly as printed on it. Added because without
+    # it there is nothing to cross-match: a packet whose certificate names one
+    # person and whose offer letter names another read at full confidence with no
+    # flag of any kind, because the name was never lifted off either page. The
+    # Standing Committee already does this comparison by hand.
+    #
+    # It is a value read off a document like any other, and it is never a
+    # judgement. Nothing downstream concludes anything from two names differing -
+    # see ``src/committee/names.py``, which reports the difference and the
+    # ordinary reasons for it, and leaves the question with the reviewer.
+    "holder_name",
     "organization",
     "organization_tier",
     "role",

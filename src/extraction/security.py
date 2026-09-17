@@ -111,7 +111,161 @@ def validate_upload(data: bytes, declared_name: str = "") -> UploadVerdict:
             reason=f"Named .{suffix} but the contents are {kind.upper()}. Read as {kind.upper()}.",
         )
 
+    # A header may declare an image far larger than its compressed size suggests.
+    # Refused here, before a decoder is handed the bytes, because expanding it is
+    # the whole of the attack: a small file, a very large allocation.
+    pixels = declared_pixels(data, kind)
+    if pixels is not None and pixels > MAX_IMAGE_PIXELS:
+        return UploadVerdict(
+            accepted=False,
+            reason=(
+                f"That image declares {pixels / 1_000_000:.0f} megapixels, well above "
+                f"the {MAX_IMAGE_PIXELS // 1_000_000} megapixel limit. Send a normal "
+                "photograph or scan of the page."
+            ),
+        )
+
     return UploadVerdict(accepted=True, detected_kind=kind)
+
+
+# --------------------------------------------------------------------------
+# What a file carries
+# --------------------------------------------------------------------------
+
+# Structures a PDF uses to make something happen, rather than to show something.
+#
+# A certificate is a picture of a page. It has no reason to run a script, open a
+# program, reach the network, or carry a second file inside itself - and this
+# system serves uploaded PDFs back to a reviewer to read in their browser
+# (``open_evidence``), so what the file asks a viewer to do is this project's
+# concern and not only the uploader's.
+#
+# The names are matched with a delimiter check because PDF names end at one:
+# without it ``/JS`` matches inside ``/JavaScript`` and every scripted file is
+# reported twice.
+PDF_ACTIVE_CONTENT: tuple[tuple[bytes, str], ...] = (
+    (rb"/JavaScript(?![A-Za-z0-9#])", "a script"),
+    (rb"/JS(?![A-Za-z0-9#])", "a script"),
+    (rb"/OpenAction(?![A-Za-z0-9#])", "an action that runs when the file is opened"),
+    (rb"/AA(?![A-Za-z0-9#])", "an action that runs on its own"),
+    (rb"/Launch(?![A-Za-z0-9#])", "a request to start another program"),
+    (rb"/EmbeddedFile(?![A-Za-z0-9#])", "a second file carried inside this one"),
+    (rb"/RichMedia(?![A-Za-z0-9#])", "embedded media"),
+    (rb"/GoToR(?![A-Za-z0-9#])", "a jump into another document"),
+    (rb"/SubmitForm(?![A-Za-z0-9#])", "a request to send data somewhere"),
+    (rb"/ImportData(?![A-Za-z0-9#])", "a request to pull data in"),
+    (rb"/XFA(?![A-Za-z0-9#])", "a dynamic form"),
+)
+
+# What this scan cannot see, stated here rather than discovered later. A name
+# inside a compressed object stream is invisible to it, and a name may be written
+# with hex escapes (``/J#61vaScript``) that this does not normalise. So a clean
+# result is not a statement that a file carries nothing - which is exactly why the
+# finding is a flag for a person and never a clearance.
+ACTIVE_CONTENT_LIMIT = (
+    "This reads the file's object dictionaries. A name inside a compressed stream "
+    "is not visible to it, so finding nothing is not a clearance."
+)
+
+# Where a PDF keeps its bytes rather than its structure.
+PDF_STREAM_SPAN = re.compile(rb"stream\r?\n.*?endstream", re.DOTALL)
+
+
+def _dictionaries_only(data: bytes) -> bytes:
+    """Drop every stream body, leaving the object dictionaries around them.
+
+    Without this the scan is unusable. An ASCII85 or Flate stream is arbitrary
+    bytes, and a two-character name like ``/AA`` turns up inside one by chance:
+    all three of the test fixtures matched on a run of base85 that happened to
+    contain it, which is a flag firing on every PDF ever uploaded. The names this
+    looks for live in dictionaries, so that is where it looks.
+    """
+    return PDF_STREAM_SPAN.sub(b" ", data)
+
+
+def scan_active_content(data: bytes, kind: str, where: str = "") -> list[Flag]:
+    """Report the structures in a file that do something rather than show something.
+
+    Never a verdict. A PDF that carries an embedded file has not been found false
+    and is not refused - plenty of legitimate exports carry one. It is reported so
+    a person decides, and so nobody opens it believing it is only a picture of a
+    page (design rules §2, rule 2).
+    """
+    if kind != "pdf":
+        return []
+
+    structure = _dictionaries_only(data)
+    found = [
+        description
+        for pattern, description in PDF_ACTIVE_CONTENT
+        if re.search(pattern, structure)
+    ]
+    if not found:
+        return []
+
+    listed = "; ".join(sorted(set(found)))
+    return [
+        Flag(
+            kind=FlagKind.DOCUMENT_INTEGRITY,
+            code="PDF_ACTIVE_CONTENT",
+            message=(
+                f"This PDF contains {listed}. A certificate does not need any of "
+                f"these, so it is reported. Nothing here was run, and nothing here "
+                f"says the document is false. {ACTIVE_CONTENT_LIMIT}"
+            ),
+            source=where,
+        )
+    ]
+
+
+# An image whose header declares more pixels than any certificate could need.
+# Decoding one is how a 40 KB file becomes several gigabytes of memory, so the
+# dimensions are read from the header and the file is refused before any decoder
+# is handed it. 8000 x 8000 is far above a phone photograph of a certificate.
+MAX_IMAGE_PIXELS = 64_000_000
+
+
+def declared_pixels(data: bytes, kind: str) -> int | None:
+    """Width times height as the file's own header declares it, without decoding.
+
+    Returns None when the header cannot be read, which is not an error: the
+    decoder that follows has its own limits, and a guess here would be worse than
+    no answer.
+    """
+    try:
+        if kind == "png":
+            # IHDR is the first chunk and its width and height are the four bytes
+            # at 16 and at 20, big-endian.
+            if len(data) < 24 or data[12:16] != b"IHDR":
+                return None
+            width = int.from_bytes(data[16:20], "big")
+            height = int.from_bytes(data[20:24], "big")
+            return width * height
+
+        if kind == "jpg":
+            # Walk the marker segments to the frame header, which is the only
+            # place a JPEG states its size. SOF0-SOF15, skipping the four that
+            # are not frame headers.
+            index = 2
+            while index + 9 < len(data):
+                if data[index] != 0xFF:
+                    index += 1
+                    continue
+                marker = data[index + 1]
+                if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC, 0xD8):
+                    height = int.from_bytes(data[index + 5 : index + 7], "big")
+                    width = int.from_bytes(data[index + 7 : index + 9], "big")
+                    return width * height
+                if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+                    index += 2
+                    continue
+                length = int.from_bytes(data[index + 2 : index + 4], "big")
+                if length < 2:
+                    return None
+                index += 2 + length
+    except (IndexError, ValueError):  # a truncated or malformed header
+        return None
+    return None
 
 
 def validate_submission(sizes: list[int]) -> UploadVerdict:
@@ -179,7 +333,7 @@ def detect_instruction_patterns(text: str, where: str = "") -> list[Flag]:
         reasons = "; ".join(sorted(set(matched)))
         flags.append(
             Flag(
-                kind=FlagKind.SANITY_BOUND,
+                kind=FlagKind.DOCUMENT_INTEGRITY,
                 code="INSTRUCTION_PATTERN",
                 message=(
                     f"This document's text contains a line addressed to whoever reads it "
@@ -195,7 +349,7 @@ def detect_instruction_patterns(text: str, where: str = "") -> list[Flag]:
     if len(hidden) > 4:
         flags.append(
             Flag(
-                kind=FlagKind.SANITY_BOUND,
+                kind=FlagKind.DOCUMENT_INTEGRITY,
                 code="HIDDEN_CHARACTERS",
                 message=(
                     f"The text layer contains {len(hidden)} zero-width or direction-control "

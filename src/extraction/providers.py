@@ -29,7 +29,13 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 # The reply is a fixed object of ten fields. It does not need room to ramble.
-MAX_OUTPUT_TOKENS = 2048
+# The cap covers a reasoning model's thinking as well as its answer, and the two
+# are billed against one budget. Measured on 2026-08-30: gemini-3.5-flash spent
+# 665-1626 tokens thinking on a 270-character rewrite whose actual output was
+# ~185, so a 2048 ceiling truncated roughly one reply in three - and a truncated
+# JSON object fails to parse, which reads as "the model refused" when it is only
+# "the model ran out of room". Headroom here is cheap; the failure was not.
+MAX_OUTPUT_TOKENS = 8192
 
 MEDIA_TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png"}
 
@@ -206,6 +212,16 @@ class VisionProvider:
         """Send one document and return the parsed object."""
         raise NotImplementedError
 
+    def respond(self, system: str, prompt: str, schema: dict, model: str) -> ProviderReply:
+        """Send one text prompt and return the parsed object.
+
+        The text-only twin of ``read``. Same key, same cached client, same
+        demotion rules: a project that refused vendor lock-in for reading
+        documents does not get to grow a second, quietly hardcoded path the
+        first time it needs language work (see src/committee/polish.py).
+        """
+        raise NotImplementedError
+
 
 class AnthropicProvider(VisionProvider):
     """Anthropic's vision model. Takes a PDF natively and constrains output to the closed schema."""
@@ -260,6 +276,36 @@ class AnthropicProvider(VisionProvider):
                 system=system,
                 output_config={"format": {"type": "json_schema", "schema": schema}},
                 messages=[{"role": "user", "content": [block, {"type": "text", "text": prompt}]}],
+            )
+        except Exception as error:
+            return ProviderReply(error=str(error), fatal=_is_fatal(error))
+
+        usage = response.usage
+        tokens = usage.input_tokens + usage.output_tokens
+        if response.stop_reason == "refusal":
+            return ProviderReply(tokens=tokens, refused=True)
+
+        for item in response.content:
+            if item.type == "text":
+                parsed = _loads(item.text)
+                if parsed is not None:
+                    return ProviderReply(payload=parsed, tokens=tokens)
+        return ProviderReply(tokens=tokens, error="the reply did not match the schema")
+
+    def respond(self, system: str, prompt: str, schema: dict, model: str) -> ProviderReply:
+        """Answer via the Messages API with a json_schema output format."""
+        try:
+            client = self._get_client()
+        except ImportError:
+            return ProviderReply(error="the anthropic SDK is not installed", fatal=True)
+
+        try:
+            response = client.messages.create(
+                model=model,
+                max_tokens=MAX_OUTPUT_TOKENS,
+                system=system,
+                output_config={"format": {"type": "json_schema", "schema": schema}},
+                messages=[{"role": "user", "content": [{"type": "text", "text": prompt}]}],
             )
         except Exception as error:
             return ProviderReply(error=str(error), fatal=_is_fatal(error))
@@ -368,6 +414,54 @@ class OpenAIProvider(VisionProvider):
             }
         ]
 
+    def respond(self, system: str, prompt: str, schema: dict, model: str) -> ProviderReply:
+        """Answer via Chat Completions with a strict json_schema response format."""
+        try:
+            client = self._get_client()
+        except ImportError:
+            return ProviderReply(error="the openai SDK is not installed", fatal=True)
+
+        request: dict[str, Any] = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "rewrite", "strict": True, "schema": schema},
+            },
+        }
+
+        # Same two-spelling dance as `read`: newer models reject max_tokens.
+        response = None
+        try:
+            response = client.chat.completions.create(
+                **request, max_completion_tokens=MAX_OUTPUT_TOKENS
+            )
+        except TypeError:
+            pass
+        except Exception as error:
+            if "max_completion_tokens" not in str(error).lower():
+                return ProviderReply(error=str(error), fatal=_is_fatal(error))
+
+        if response is None:
+            try:
+                response = client.chat.completions.create(**request, max_tokens=MAX_OUTPUT_TOKENS)
+            except Exception as error:
+                return ProviderReply(error=str(error), fatal=_is_fatal(error))
+
+        usage = response.usage
+        tokens = (usage.prompt_tokens + usage.completion_tokens) if usage else 0
+        choice = response.choices[0]
+        if getattr(choice.message, "refusal", None) or choice.finish_reason == "content_filter":
+            return ProviderReply(tokens=tokens, refused=True)
+
+        parsed = _loads(choice.message.content or "")
+        if parsed is None:
+            return ProviderReply(tokens=tokens, error="the reply did not match the schema")
+        return ProviderReply(payload=parsed, tokens=tokens)
+
 
 class GeminiProvider(VisionProvider):
     """Gemini. Takes a PDF natively; its schema dialect needs the closure stripped."""
@@ -421,6 +515,56 @@ class GeminiProvider(VisionProvider):
                     # call a function is a model a document could try to steer
                     # (design rules §5). Off is both the truth and the warning's
                     # own advice.
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(
+                        disable=True
+                    ),
+                ),
+            )
+        except Exception as error:
+            return ProviderReply(error=str(error), fatal=_is_fatal(error))
+
+        usage = getattr(response, "usage_metadata", None)
+        tokens = 0
+        if usage is not None:
+            tokens = (usage.prompt_token_count or 0) + (usage.candidates_token_count or 0)
+
+        feedback = getattr(response, "prompt_feedback", None)
+        if feedback is not None and getattr(feedback, "block_reason", None):
+            return ProviderReply(tokens=tokens, refused=True)
+
+        candidates = getattr(response, "candidates", None) or []
+        if candidates:
+            reason = getattr(candidates[0], "finish_reason", None)
+            if str(getattr(reason, "name", reason) or "").upper() in self.BLOCKED:
+                return ProviderReply(tokens=tokens, refused=True)
+
+        parsed = _loads(getattr(response, "text", "") or "")
+        if parsed is None:
+            return ProviderReply(tokens=tokens, error="the reply did not match the schema")
+        return ProviderReply(payload=parsed, tokens=tokens)
+
+    def respond(self, system: str, prompt: str, schema: dict, model: str) -> ProviderReply:
+        """Answer via generate_content with a JSON response schema."""
+        try:
+            from google.genai import types
+
+            client = self._get_client()
+        except ImportError:
+            return ProviderReply(error="the google-genai SDK is not installed", fatal=True)
+
+        try:
+            response = client.models.generate_content(
+                model=model,
+                contents=[prompt],
+                config=types.GenerateContentConfig(
+                    system_instruction=system,
+                    response_mime_type="application/json",
+                    response_schema=relax_schema(schema),
+                    max_output_tokens=MAX_OUTPUT_TOKENS,
+                    # Off for the same reason as in `read`: no tool is passed and
+                    # none should be, and text written by somebody outside this
+                    # system is exactly what must not be able to call one
+                    # (design rules §5).
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(
                         disable=True
                     ),

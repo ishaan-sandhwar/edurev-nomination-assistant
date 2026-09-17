@@ -68,6 +68,8 @@ USER_PROMPT = """Read this document and fill the schema.
 
 Fields:
 - document_type: one of {document_types}
+- holder_name: the person the document is about, exactly as printed, with no \
+honorific and nothing expanded or corrected
 - organization: the issuing or employing body
 - organization_tier: government, public_sector, private_large, private_small, \
 startup, national_programme, industry_certification, or null

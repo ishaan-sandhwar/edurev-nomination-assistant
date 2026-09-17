@@ -63,6 +63,16 @@ class FlagKind(str, Enum):
     SANITY_BOUND = "sanity_bound"  # value outside a plausible range
     DEADLINE = "deadline"
     POLICY_CAVEAT = "policy_caveat"
+    # Something about the file itself rather than the claim it carries: text
+    # addressed to whoever reads it, characters that do not render, an action the
+    # file asks a viewer to perform. Held apart from SANITY_BOUND because a value
+    # outside a plausible range is a statement about a number, and these are
+    # statements about a document - a reviewer triages them differently.
+    #
+    # It is still never a verdict. A document carrying an embedded file has not
+    # been found false, and nothing in this system says it has
+    # (design rules §2, rule 2).
+    DOCUMENT_INTEGRITY = "document_integrity"
 
 
 @dataclass(frozen=True)
@@ -140,6 +150,12 @@ class Achievement:
     title: str = ""
     description: str = ""
 
+    # What the documents cannot say. Where the work happened, which minute of a
+    # recording matters, which credit belongs to which client - a student knows
+    # these and no certificate prints them. Read by src/committee/note.py, which
+    # lays it out for a reviewer and never rewrites a word of it.
+    student_note: str = ""
+
     # Revenue Generation
     revenue_amount_inr: float | None = None
     is_family_business_income: bool | None = None
@@ -153,6 +169,15 @@ class Achievement:
 
     # NPTEL / MOOC
     seeks_full_course_equivalence: bool = False
+
+    # Grade Upgradation. The published table grades nine different achievements on
+    # nine different scales, so "which one" and "at what level" are the whole of
+    # the question - a patent is read as filed / published / granted, a hackathon
+    # by tier and position, a proctored certification by the grade already held.
+    # Both are strings rather than enums because they cross the API boundary and an
+    # unrecognised value has to arrive as a flag, not a 422.
+    grade_up_route: str = ""  # a GradeUpCategory value
+    grade_up_level: str = ""  # the level as the manual prints it
 
     # Community Service
     community_service_hours: float | None = None

@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from src.extraction.schema import DocumentType
+from src.extraction.schema import DocumentType, in_months
 
 # A field is only accepted from a pattern when the pattern is specific enough that
 # a false match is unlikely; these read as high confidence because the layout was
@@ -67,7 +67,7 @@ class Layout:
             if value:
                 found[name] = (value, REGISTRY_CONFIDENCE, f"{self.name} layout")
 
-        return found
+        return in_months(found)
 
 
 # --------------------------------------------------------------------------
@@ -91,7 +91,7 @@ NPTEL_CERTIFICATE = Layout(
         # The roll number is the verification handle on an NPTEL certificate.
         "verification_id": r"\b(NPTEL\d{2}[A-Z]{2}\d{2}[A-Z]\d{6,})\b",
         "role": r"(?:certificate of completion|has successfully completed)[\s:]*\n?\s*(.{5,90})",
-        "duration_months": r"\b(\d{1,2})\s*week",
+        "duration_months": r"\b(\d{1,2}\s*weeks?)\b",
         "issuing_authority": r"\b(Indian Institute of Technology[ ,\w]*)",
     },
 )
@@ -141,7 +141,7 @@ SWAYAM_CERTIFICATE = Layout(
     patterns={
         "verification_id": r"\b([A-Z]{2,6}\d{2}[A-Z]{2}\d{2}[A-Z]?\d{4,})\b",
         "role": r"(?:successfully completed|course name)[\s:]*\n?\s*(.{5,90})",
-        "duration_months": r"\b(\d{1,2})\s*week",
+        "duration_months": r"\b(\d{1,2}\s*weeks?)\b",
     },
 )
 
@@ -207,6 +207,24 @@ ORACLE_CERTIFICATE = Layout(
             r"(?:credential(?:\s+id)?|badge(?:\s+id)?|certificate\s+number|"
             r"validation\s+number)[:\s#]*([A-Za-z0-9\-]{6,})"
             r"|^\s*(\d{6,12}[A-Z]{2,5}\d{2}[A-Z]{2,8})\s*$"
+        ),
+        # The holder's name, which an Oracle certificate prints alone on the first
+        # line with nothing labelling it - no "awarded to", no "this is to
+        # certify". The generic patterns all key off such a phrase and therefore
+        # read nothing here, which is why this is layout knowledge rather than
+        # another entry in GENERIC_PATTERNS: a name alone on the first line is
+        # also what an offer letter's letterhead looks like, and reading
+        # "REDACTED SOFTWARE PRIVATE LIMITED" as a person would be worse than
+        # reading no name at all.
+        #
+        # Anchored at both ends of that line, so the certificate title cannot
+        # match it: "Oracle Data Platform 2025 Certified Foundations Associate"
+        # carries digits, which the name body excludes, and the trailing anchor
+        # then fails. The lookahead covers a future title that happens to carry
+        # no digits.
+        "holder_name": (
+            r"\A\s*(?!oracle\b)"
+            r"((?-i:[A-Z])[A-Za-z.'\-]{0,20}(?:\s+(?-i:[A-Z])[A-Za-z.'\-]{0,20}){0,4})\s*$"
         ),
         "issuing_authority": r"\b(Oracle (?:University|Corporation))",
     },
