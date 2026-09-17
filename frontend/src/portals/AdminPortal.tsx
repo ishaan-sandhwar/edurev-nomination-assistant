@@ -38,6 +38,7 @@ import {
   seedCatalogue,
   updateBenefit,
 } from "../api/client";
+import { whenDay } from "./Shared";
 import type {
   AdminCategory,
   Benefit,
@@ -58,17 +59,6 @@ const EMPTY_FORM: BenefitInput = {
   provenance: "admin_entered",
   source_reference: "",
 };
-
-/* A short, readable date. The API sends an ISO timestamp; nobody reads a "T". */
-function when(iso: string): string {
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return iso;
-  return parsed.toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-}
 
 export function AdminPortal({ subjectId }: { subjectId: string }) {
   const [categories, setCategories] = useState<AdminCategory[]>([]);
@@ -343,7 +333,7 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
               <span className="benefit__meta">
                 {categories.find((c) => c.category === item.category)?.label ?? item.category}
                 {item.source_reference && <> · {item.source_reference}</>} · updated{" "}
-                {when(item.updated_at)}
+                {whenDay(item.updated_at)}
               </span>
               <div className="benefit__actions">
                 <button
@@ -415,7 +405,7 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
                     )}
                     {entry.reason && <span className="trail__why">{entry.reason}</span>}
                     <span className="trail__who">
-                      {entry.actor_id} · {when(entry.at)}
+                      {entry.actor_id} · {whenDay(entry.at)}
                     </span>
                   </li>
                 ))}

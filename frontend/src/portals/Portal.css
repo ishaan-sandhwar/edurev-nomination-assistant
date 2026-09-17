@@ -158,6 +158,32 @@
   color: var(--ink-faint);
 }
 
+/* A point the record settled. Same row, no control: there is nothing here for a
+   reviewer to do, and the cursor says so. It is not struck through like a ticked
+   point either - a line nobody ticked should not look like one somebody did. */
+.checks__row--auto {
+  cursor: default;
+}
+
+.checks__item[data-auto="true"] .checks__label {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+/* Where the box would be, in the same colour a ticked box uses, so the column
+   still reads as one column. */
+.checks__mark {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  font-size: 0.8rem;
+  line-height: 1;
+  color: var(--met);
+  background: var(--met-wash);
+  border-radius: 3px;
+}
+
 .checks__who {
   font-size: 0.72rem;
   color: var(--met);
@@ -207,7 +233,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: calc(var(--step) * 2);
+  /* A flex item will not shrink below its content by default, so without this
+     the row overflows the viewport instead of wrapping and Sign out leaves the
+     screen entirely. Adding the held category to this group is what made the
+     content long enough for that to happen. */
+  min-width: 0;
 }
 
 .masthead__id {
@@ -216,75 +248,8 @@
   color: var(--ink-soft);
 }
 
-/* ----------------------------------------------------------------- sign in */
-
-.signin {
-  min-height: 100vh;
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: calc(var(--step) * 4);
-  box-sizing: border-box;
-}
-
-.signin__card {
-  width: 100%;
-  max-width: 30rem;
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  border-radius: calc(var(--step) * 3);
-  padding: calc(var(--step) * 6);
-  box-shadow: var(--shadow);
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--step) * 3);
-  box-sizing: border-box;
-}
-
-/* Larger here than in the masthead: the sign-in card is the one screen with
-   nothing else on it, and the crest is what says whose portal this is before
-   any of the text has been read. */
-.signin__crest {
-  width: 56px;
-  height: 56px;
-  object-fit: contain;
-  margin-bottom: calc(var(--step) * -1);
-}
-
-.signin__title {
-  font-family: var(--display);
-  font-size: 1.5rem;
-  line-height: 1.2;
-  margin: 0;
-  color: var(--ink);
-}
-
-.signin__lede,
-.signin__disclaim {
-  margin: 0;
-  font-size: 0.85rem;
-  line-height: 1.6;
-  color: var(--ink-soft);
-}
-
-.signin__disclaim {
-  color: var(--ink-faint);
-  border-top: 1px solid var(--rule-soft);
-  padding-top: calc(var(--step) * 3);
-}
-
-.signin__roles {
-  border: 0;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--step) * 2);
-}
-
 /* ----------------------------------------------------- selectable cards */
 
-.rolecard,
 .choice {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -298,13 +263,11 @@
   min-height: 44px;
 }
 
-.rolecard--on,
 .choice--on {
   border-color: var(--unknown);
   background: var(--unknown-wash);
 }
 
-.rolecard input,
 .choice input {
   grid-row: span 2;
   margin: 0;
@@ -313,13 +276,11 @@
   accent-color: var(--unknown);
 }
 
-.rolecard__name,
 .choice__name {
   font-weight: 600;
   color: var(--ink);
 }
 
-.rolecard__blurb,
 .choice__blurb {
   font-size: 0.8rem;
   line-height: 1.5;
@@ -377,6 +338,43 @@
   resize: vertical;
 }
 
+/* The claim's own figures, two to a row like the standing form beside it. */
+.details__grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0 calc(var(--step) * 3);
+}
+
+@media (min-width: 26rem) {
+  .details__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Which document a value was read from - a fact about the value, so the met
+   colour, not a warning. */
+.field__note--read {
+  color: var(--met);
+}
+
+/* The row a file was uploaded on, above its redacted file name. */
+.readout__for {
+  display: block;
+  font-family: var(--body, inherit);
+  font-size: 0.86rem;
+  color: var(--ink);
+}
+
+/* A value read off the documents, shown in place of the question it answers. */
+.field__detected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--step) * 2);
+  font-size: 0.95rem;
+  color: var(--ink);
+}
+
 .field__note,
 .fineprint {
   font-size: 0.78rem;
@@ -423,6 +421,20 @@
   background: var(--gap-wash);
   color: var(--gap);
   border-color: var(--gap);
+}
+
+/* Distinct from --warn, because the two buttons beside each other are different
+   decisions and must not read as two shades of the same one. Outlined rather than
+   filled: it is the heavier action, and a filled button next to the primary would
+   compete with it for the eye of someone who mostly passes nominations on. */
+.button--reject {
+  background: transparent;
+  color: var(--gap);
+  border-color: var(--gap);
+}
+
+.button--reject:hover:not(:disabled) {
+  background: var(--gap-wash);
 }
 
 .button--quiet {
@@ -524,9 +536,18 @@
 }
 
 .queue__meta {
+  display: flex;
+  flex-direction: column;
   font-family: var(--mono);
   font-size: 0.72rem;
+  line-height: 1.5;
   color: var(--ink-faint);
+}
+
+/* The time is the weaker of the two. A reviewer picks a row by whose it is and
+   what stage it is at; when it last moved is what they check second. */
+.queue__meta time {
+  opacity: 0.8;
 }
 
 /* ------------------------------------------------------------------- chips */
@@ -586,51 +607,38 @@
   border-left-color: var(--unknown);
 }
 
-/* ---------------------------------------------------------------- dropzone */
+/* ------------------------------------------------------------------- reuse */
 
-.dropzone {
+/* The declaration box, shown where the submit button was pressed. It carries the
+   "unknown" colour rather than the "gap" one on purpose: the submission is
+   stopped for something to be said, not refused, and a red panel would read as a
+   verdict this system does not make. */
+.reuse {
+  border-left: 3px solid var(--unknown);
+  background: var(--unknown-wash);
+  border-radius: calc(var(--step) * 1.5);
+  padding: calc(var(--step) * 3);
+  margin: 0 0 calc(var(--step) * 3);
   display: flex;
   flex-direction: column;
-  gap: calc(var(--step) * 1);
-  align-items: center;
-  text-align: center;
-  padding: calc(var(--step) * 6) calc(var(--step) * 3);
-  border: 1px dashed var(--rule);
-  border-radius: calc(var(--step) * 2);
-  cursor: pointer;
-  background: var(--paper);
+  gap: calc(var(--step) * 2.5);
 }
 
-.dropzone:hover {
-  border-color: var(--unknown);
+.reuse__message {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--unknown);
+  overflow-wrap: break-word;
 }
 
-/* Held while a file is over the zone. Two changes rather than one: the border
-   alone is a hairline and easy to miss when a cursor is dragging something over
-   it, so the ground shifts as well. */
-.dropzone[data-dragging="true"] {
-  border-color: var(--brand);
-  border-style: solid;
-  background: var(--brand-wash);
-}
-
-.dropzone input {
-  /* Kept in the layout and focusable rather than display:none, so the label is
-     still reachable by keyboard and announced by a screen reader. */
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-}
-
-.dropzone__main {
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.dropzone__sub {
-  font-size: 0.78rem;
+.reuse__uses {
+  margin: 0;
+  padding-left: calc(var(--step) * 4);
+  font-size: 0.8rem;
+  line-height: 1.55;
   color: var(--ink-faint);
+  overflow-wrap: break-word;
 }
 
 /* ----------------------------------------------------------------- readout */
@@ -943,4 +951,30 @@
     gap: calc(var(--step) * 2);
     align-items: baseline;
   }
+}
+
+/* What the last desk hands on. Separated from the queue above it by a rule
+   because it is a different act: the list is work to do, this is work finished
+   and going somewhere else. */
+.handover {
+  margin: calc(var(--step) * 3) 0;
+  padding-top: calc(var(--step) * 3);
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2);
+  align-items: flex-start;
+}
+
+/* The category an Incharge is holding. Reads as a continuation of the role chip
+   beside it rather than as a second, competing label, so it borrows the same
+   quiet treatment and is separated only by a thin rule. */
+.masthead__held {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+  padding-left: calc(var(--step) * 2);
+  margin-left: calc(var(--step) * -1);
+  border-left: 1px solid var(--rule);
 }

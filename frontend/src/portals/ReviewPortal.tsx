@@ -1,16 +1,23 @@
-/* The reviewer portal — one component for the Standing Committee and the Head of
- * School.
+/* The reviewer portal — one component for the Standing Committee and the
+ * Category Incharge.
  *
  * They are the same screen because the difference between them is authorization,
  * not layout, and the server already expresses it. Every nomination arrives with
  * `available_actions` for the calling role, and the buttons are drawn from that
  * list. So the interface cannot offer a move the API would refuse, and the rule
- * "only the Committee passes work to the Head of School" is stated in exactly one
- * place — the transition table — rather than restated here where it could drift.
+ * "only the Committee passes work to the Category Incharge" is stated in exactly
+ * one place — the transition table — rather than restated here where it could
+ * drift.
  *
  * The queue itself is the server's answer too. A nomination the Committee
- * returned is not in the Head of School's list because the query does not select
- * it, not because this component filters it out afterwards.
+ * returned is not in an Incharge list because the query does not select it, and
+ * neither is one in another Incharge category — not because this component
+ * filters either out afterwards.
+ *
+ * The Incharge desk is the last one, so it is the desk that has somewhere to send
+ * the result: Examination updates a grade, Attendance applies a bonus, and
+ * neither reads this portal. Hence the decision sheet, which is a record of what
+ * people already decided rather than a decision of its own.
  *
  * Nothing here decides anything on its own. Returning demands a reason, because a
  * student who is told "returned" and nothing else has been given no way forward,
@@ -19,14 +26,24 @@
 
 import { useCallback, useState } from "react";
 import { EvidenceViewer } from "../components/EvidenceViewer";
-import { ApiError, actOnNomination, listNominations, readNomination } from "../api/client";
+import { NameCheck } from "../components/NameCheck";
+import { PriorClaims } from "../components/PriorClaims";
+import {
+  ApiError,
+  actOnNomination,
+  downloadDecisions,
+  listNominations,
+  readNomination,
+} from "../api/client";
 import type { NominationDetail, NominationSummary, PrepareResponse, Role } from "../api/types";
-import { CourseMapping, DocumentPacket } from "../components/Panels";
+import { CourseMapping, DocumentPacket, RecordEvidence } from "../components/Panels";
+import { StudentNote } from "../components/StudentNote";
 import { Checks } from "./Checks";
 import { Readings } from "./Readings";
 import { changed, useLatest, usePoll } from "../usePoll";
 import { IdentityPanel } from "./Identity";
-import { History, StageBadge } from "./Shared";
+import { RecordMatchPanel } from "../components/RecordMatch";
+import { History, StageBadge, whenMoment } from "./Shared";
 
 /* The roles that actually reach this screen. `admin` maintains the benefit
    catalogue and takes no part in the nomination workflow — it holds no transition
@@ -36,8 +53,8 @@ type ReviewRole = Exclude<Role, "admin">;
 
 const APPROVE_LABEL: Record<ReviewRole, string> = {
   student: "Submit",
-  committee: "Pass to the Head of School",
-  hod: "Accept",
+  committee: "Pass to the Category Incharge",
+  incharge: "Accept",
 };
 
 /* The ledger has already turned the profile into "observed" strings carrying
@@ -67,6 +84,8 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
   const [note, setNote] = useState("");
   const [open, setOpen] = useState<NominationDetail | null>(null);
   const [reason, setReason] = useState("");
+  const [sheetPending, setSheetPending] = useState(false);
+  const [sheetNote, setSheetNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<string | null>(null);
 
@@ -114,7 +133,7 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
     }
   }
 
-  async function act(action: "approve" | "return"): Promise<void> {
+  async function act(action: "approve" | "return" | "reject"): Promise<void> {
     if (!open) return;
     try {
       const moved = await actOnNomination(open.id, action, reason);
@@ -127,7 +146,43 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
     }
   }
 
+  async function takeSheet(): Promise<void> {
+    setSheetPending(true);
+    setError(null);
+    try {
+      const sheet = await downloadDecisions();
+      /* A blob URL is handed to a temporary anchor because the route needs the
+         session header and a plain link sends none. Revoked immediately after:
+         the browser has already taken the bytes by then, and leaving the URL
+         alive leaves named student data reachable from this tab. */
+      const anchor = document.createElement("a");
+      anchor.href = sheet.url;
+      anchor.download = sheet.filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(sheet.url);
+      setSheetNote(
+        sheet.count === 0
+          ? "Nothing is settled in this category yet, so the sheet is empty apart from its headings."
+          : `${sheet.count} settled ${sheet.count === 1 ? "nomination" : "nominations"} downloaded as ${sheet.filename}.`,
+      );
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError ? cause.message : "Could not build the decision sheet.",
+      );
+    } finally {
+      setSheetPending(false);
+    }
+  }
+
   const waiting = queue.filter((item) => item.available_actions.length > 0);
+  /* What this Incharge has already settled, which is what the sheet carries. The
+     count is taken from the queue rather than fetched, so the button says the
+     same number the list above it shows. */
+  const settled = queue.filter(
+    (item) => item.stage === "accepted" || item.stage === "rejected",
+  );
   /* A stored payload is whatever was saved with the nomination, so each panel is
      checked for the shape it actually reads rather than for the key existing. An
      empty object is truthy, and DocumentPacket reads `.supplied.length`. */
@@ -146,6 +201,30 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
             <span className="chip chip--unknown">{waiting.length} awaiting you</span>
           </header>
           <p className="fineprint">{note}</p>
+
+          {/* Only the last desk has anywhere to send a result. The Examination
+              department updates a grade and the Attendance department applies a
+              bonus; neither reads this portal, so the Incharge is the one who
+              needs the decisions as a file. Nothing here decides anything - it
+              writes down what people already decided (design rules §2, rule 1). */}
+          {role === "incharge" && (
+            <div className="handover">
+              <button
+                className="button"
+                type="button"
+                onClick={takeSheet}
+                disabled={sheetPending}
+              >
+                {sheetPending ? "Building…" : `Download decisions (${settled.length})`}
+              </button>
+              <p className="fineprint">
+                Every accepted and rejected nomination in this category, as an Excel
+                file for the Examination and Attendance departments. Returned work is
+                not in it: it is back with the student and is not a decision.
+              </p>
+              {sheetNote && <p className="fineprint">{sheetNote}</p>}
+            </div>
+          )}
 
           {queue.length === 0 && <p className="readout__empty">Nothing here yet.</p>}
           <ul className="queue">
@@ -166,9 +245,13 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
                     <span className="queue__sub">{item.title}</span>
                   )}
                   <StageBadge stage={item.stage} label={item.stage_label} />
+                  {/* Two lines on purpose. Joined by a middot they wrapped
+                      mid-string in a 14rem column, which reads as a mistake;
+                      stacked, the handle and the time are two facts a reviewer
+                      scans separately anyway. */}
                   <span className="queue__meta">
-                    {item.identity?.registration_number || item.student_id} ·{" "}
-                    {item.updated_at.replace("T", " ")}
+                    <span>{item.identity?.registration_number || item.student_id}</span>
+                    <time dateTime={item.updated_at}>{whenMoment(item.updated_at)}</time>
                   </span>
                 </button>
               </li>
@@ -176,10 +259,26 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
           </ul>
         </section>
 
+        {/* This is most of the screen before anything is selected, and it used to
+            hold one grey sentence in a small box. A reviewer opening the portal
+            for the first time should learn what the job is here, because nowhere
+            else tells them - and the last line is the one that matters, since
+            the whole design rests on it. */}
         {!open && (
           <div className="stack">
             <section className="panel">
-              <p className="readout__empty">Choose a nomination to review it.</p>
+              <header className="panel__head">
+                <h2 className="panel__title">Pick a nomination from the queue</h2>
+              </header>
+              <p className="lede">
+                Opening one shows what the student claimed, the documents they attached
+                and what was read out of each, their note to you, and the points to
+                confirm before it moves on.
+              </p>
+              <p className="fineprint">
+                Nothing moves on its own. Every decision here is one you make and
+                confirm, and it is recorded with your name against it.
+              </p>
             </section>
           </div>
         )}
@@ -219,13 +318,13 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
                   <div className="decision">
                     <label className="field">
                       <span className="field__label">
-                        Reason — required to return, recorded either way
+                        Reason — required to return or reject, recorded either way
                       </span>
                       <textarea
                         className="field__input field__input--area"
                         rows={3}
                         value={reason}
-                        placeholder="What the student needs to change."
+                        placeholder="What the student needs to change, or why this cannot be accepted."
                         onChange={(event) => setReason(event.target.value)}
                       />
                     </label>
@@ -247,6 +346,22 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
                           disabled={reason.trim().length === 0}
                         >
                           Return to the student
+                        </button>
+                      )}
+                      {/* Beside the return rather than instead of it: they are
+                          different decisions. A return says "fix this and send it
+                          again" and leaves the way back open; a rejection settles
+                          the claim and no transition leads out of it. Both demand
+                          a reason, because a student told only the outcome has
+                          been told nothing they can act on. */}
+                      {open.available_actions.includes("reject") && (
+                        <button
+                          className="button button--reject"
+                          type="button"
+                          onClick={() => act("reject")}
+                          disabled={reason.trim().length === 0}
+                        >
+                          Reject
                         </button>
                       )}
                     </div>
@@ -273,23 +388,64 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
                 attendance={statedFigure(payload, "Attendance")}
               />
 
+              {/* Directly under the stated figures, because it is the answer to
+                  the question that panel raises: the student stated these, and
+                  this is how they compare to the record. */}
+              <RecordMatchPanel match={open.record_match} />
+
               {/* Keyed on the nomination so switching records remounts the
                   viewer rather than leaving the previous certificate on screen
                   while the next one loads. */}
               <EvidenceViewer key={open.id} nominationId={open.id} />
 
+              {/* Directly under the pages, because it is a fact about those pages
+                  and not about this student: whether any of them already carries
+                  a nomination. A record, never a rule - the criteria do not say
+                  whether one achievement may back two benefits
+                  (docs/data_gaps.md §7). */}
+              <PriorClaims claims={open.prior_claims} />
+
+              {/* Beside the pages for the same reason: whose name each of them
+                  carries is a fact about the documents. The Committee makes this
+                  comparison by hand today; this is the same comparison, and it
+                  settles nothing on its own. */}
+              <NameCheck check={open.name_check} />
+
               {/* Directly under the page it was read from: the values, and the
                   issuer's own address with the identifier already in it. */}
+              {/* Above the readings, because the note usually says what to look
+                  for in them - which page, which minute, which client. Reading it
+                  after the extracted values is reading it too late. */}
+              <StudentNote note={payload?.note} />
+
               <Readings readings={payload?.evidence ?? []} />
 
+              {/* No tick handler: the packet is read-only here. What the student
+                  marked as held is theirs to state and a reviewer's to confirm,
+                  not a reviewer's to edit. */}
               {hasPacket && <DocumentPacket packet={payload!.packet!} />}
 
-              {/* The course suggestions are the Head of School's to act on - §2
-                  gives them the mapping decision - so the Committee is not shown a
-                  ranking it has no say over. */}
-              {role === "hod" && payload?.mapping !== undefined && (
-                <CourseMapping mapping={payload.mapping} />
+              {/* What is not a file, and so is not in the meter above. The
+                  reviewer used to have no sight of it at all — the packet listed
+                  only documents, and a CGPA the student stated appeared nowhere
+                  on this screen. */}
+              {hasPacket && (
+                <RecordEvidence
+                  stated={payload!.packet!.stated_on_record}
+                  pending={payload!.packet!.pending}
+                />
               )}
+
+              {/* The mapping is the Head of School's judgement (design rules §2),
+                  and they sit on the Standing Committee rather than at a desk of
+                  their own - so the Committee is where the ranking is acted on.
+                  The Incharge sees it too, because the course a benefit lands on
+                  is what the Examination department is later handed. A student is
+                  shown none of it: it is a proposal, not an outcome. */}
+              {(role === "committee" || role === "incharge") &&
+                payload?.mapping !== undefined && (
+                  <CourseMapping mapping={payload.mapping} />
+                )}
 
               {/* Two panels used to sit here and both are gone.
                   `ReviewWorklist` listed every document the student had not

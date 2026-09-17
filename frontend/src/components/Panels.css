@@ -17,12 +17,6 @@
   font-size: 13px;
 }
 
-.meter__count {
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-}
-
 .meter__percent {
   color: var(--ink-faint);
   font-size: 12.5px;
@@ -90,17 +84,123 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* Pushes the state marker or the tick to the far edge, so a column of them
+     reads down the page instead of ragging against each label's length. */
+  flex: 1;
 }
 
-.doc[data-have="true"] .doc__name {
+/* Struck through when the system read the file, not when the student attached
+   one against the row. That is their assignment; striking it out would render it
+   as settled. */
+.doc[data-state="read"] .doc__name {
   color: var(--ink-faint);
   text-decoration: line-through;
+}
+
+/* What the row is, for a reader who cannot act on it. */
+.doc__state {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  white-space: nowrap;
+  margin-top: 3px;
+  text-align: right;
+}
+
+.doc__state[data-state="read"] {
+  color: var(--met);
+}
+
+/* A file the student attached against the row. Deliberately not the "met"
+   colour: it must not read the same as a document the system typed. */
+.doc__state[data-state="stated"] {
+  color: var(--unknown);
+}
+
+/* The upload on a row. A real file input under a visible label, so it stays
+   reachable by keyboard; 44px tall because the packet is filled in on the
+   phone the student actually has. */
+.doc__attach {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -12px 0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.doc__attach input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.doc__attach span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 1.5);
+  padding: 4px 12px;
+}
+
+.doc__attach:hover span {
+  border-color: var(--ink-faint);
+}
+
+.doc__attach input:focus-visible + span {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.doc__attach[data-busy="true"] span {
+  opacity: 0.6;
+}
+
+.doc__attached {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--step) * 2);
+  min-width: 0;
+}
+
+.doc__file {
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.doc__remove {
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink-faint);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+  min-height: 44px;
+  margin: -12px 0;
+  padding: 0 4px;
 }
 
 .doc__note {
   font-size: 12px;
   color: var(--ink-faint);
   margin-top: 1px;
+}
+
+/* The reading of a row's file disagrees with the row, or could not confirm it.
+   The unknown colour, not the gap colour: it asks for a look, it accuses nothing. */
+.doc__note--check {
+  color: var(--unknown);
 }
 
 /* --------------------------------------------------------------- */

@@ -15,21 +15,26 @@
 
 import type {
   AdminCategoryList,
+  ClaimDraft,
   Benefit,
   BenefitHistory,
   BenefitInput,
   BenefitList,
   CategoriesResponse,
+  CoursesResponse,
   DocumentRequirement,
   EvidenceList,
   ExtractionResult,
+  GradeUpRoutesResponse,
   CheckRecord,
   Identity,
   NominationDetail,
   NominationList,
   NominationSummary,
+  PolishedNote,
   PrepareRequest,
   PrepareResponse,
+  ProfileIn,
   Role,
   SessionResponse,
   WorkflowAction,
@@ -51,12 +56,45 @@ const TOKEN_KEY = "edurev.session";
 
 export class ApiError extends Error {
   status: number;
+  /* The server's `detail` when it is an object rather than a sentence. A refusal
+     the interface has to act on — not merely print — carries its particulars
+     here: the reuse block is a 409 whose detail names the documents involved and
+     what it wants back. Flattening that to a string threw the particulars away
+     and left a student reading raw JSON. */
+  detail: unknown;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, detail: unknown = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.detail = detail;
   }
+}
+
+/* The shape of a refusal that is asking for something, rather than reporting a
+   fault. `needs` names what the interface must collect before retrying. */
+export interface NeedsDeclaration {
+  message: string;
+  needs: "reuse_note";
+  documents: string[];
+}
+
+/* True when this refusal is the reuse block: a document in the packet already
+   backs an accepted nomination, and the student is asked to say so in their own
+   words before the submission goes on.
+ *
+ * It stops the submission; it does not refuse it. The guide does not say whether
+ * one achievement may back two benefits (docs/data_gaps.md §7), so the system
+ * reports the prior use and leaves the ruling to the Committee. */
+export function needsReuseNote(error: unknown): NeedsDeclaration | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const detail = error.detail as Partial<NeedsDeclaration> | null;
+  if (!detail || detail.needs !== "reuse_note") return null;
+  return {
+    message: detail.message ?? "",
+    needs: "reuse_note",
+    documents: Array.isArray(detail.documents) ? detail.documents : [],
+  };
 }
 
 /* ------------------------------------------------------------------ session */
@@ -114,10 +152,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 async function toError(response: Response, path: string): Promise<ApiError> {
   const body = await response.text();
   let message = body || `Request to ${path} failed`;
+  let detail: unknown = null;
   try {
     const parsed = JSON.parse(body) as { detail?: unknown };
     if (typeof parsed.detail === "string") {
       message = parsed.detail;
+    } else if (
+      parsed.detail !== null &&
+      typeof parsed.detail === "object" &&
+      !Array.isArray(parsed.detail)
+    ) {
+      /* An object detail is a refusal with particulars — the reuse block is the
+         one that exists today. Its `message` is the sentence to show; the rest
+         is carried on the error for whoever has to act on it. */
+      detail = parsed.detail;
+      const spoken = (parsed.detail as { message?: unknown }).message;
+      if (typeof spoken === "string") message = spoken;
     } else if (Array.isArray(parsed.detail)) {
       /* A 422 from FastAPI: detail is a list of {loc, msg}. Rendering the raw
          array shows the student a JSON dump, which is barely a message at all. */
@@ -133,13 +183,21 @@ async function toError(response: Response, path: string): Promise<ApiError> {
   } catch {
     /* Not JSON. The raw body is the better message. */
   }
-  return new ApiError(message, response.status);
+  return new ApiError(message, response.status, detail);
 }
 
 /* ---------------------------------------------------------------- read-only */
 
 export function fetchCategories(signal?: AbortSignal): Promise<CategoriesResponse> {
   return request<CategoriesResponse>("/api/categories", { signal });
+}
+
+export function fetchCourses(signal?: AbortSignal): Promise<CoursesResponse> {
+  return request<CoursesResponse>("/api/courses", { signal });
+}
+
+export function fetchGradeUpRoutes(signal?: AbortSignal): Promise<GradeUpRoutesResponse> {
+  return request<GradeUpRoutesResponse>("/api/grade-upgradation/routes", { signal });
 }
 
 export function fetchChecklist(
@@ -159,10 +217,22 @@ export function prepare(body: PrepareRequest, signal?: AbortSignal): Promise<Pre
 
 /* ------------------------------------------------------------------ portals */
 
-export async function signIn(role: Role, subjectId: string): Promise<SessionResponse> {
+/* Open a session.
+ *
+ * A Category Incharge must name the category they are holding; the server
+ * refuses the session otherwise, and refuses a category from anyone else. The
+ * field is omitted rather than sent as null for other roles, because the request
+ * model forbids extra shapes and an absent field is the honest one. */
+export async function signIn(
+  role: Role,
+  subjectId: string,
+  category?: string,
+): Promise<SessionResponse> {
   const session = await request<SessionResponse>("/api/session", {
     method: "POST",
-    body: JSON.stringify({ role, subject_id: subjectId }),
+    body: JSON.stringify(
+      category ? { role, subject_id: subjectId, category } : { role, subject_id: subjectId },
+    ),
   });
   writeToken(session.token);
   return session;
@@ -190,7 +260,11 @@ export function whoAmI(
   role: Role;
   role_label: string;
   subject_id: string;
+  /* The category a Category Incharge is holding; null for every other role. */
+  category: string | null;
+  category_label: string | null;
   example_identity?: Identity;
+  example_standing?: ProfileIn;
 }> {
   return request("/api/session", { signal });
 }
@@ -228,11 +302,41 @@ export function writableIdentity(identity: Partial<Identity>): Record<string, st
   return Object.fromEntries(keys.map((key) => [key, identity[key] ?? ""]));
 }
 
+/* Rewrites one note into English for the student to check. Nothing is stored:
+   what comes back is a draft they accept or edit, and it reaches a reviewer only
+   once it travels with a nomination they confirmed. */
+export function polishNote(text: string): Promise<PolishedNote> {
+  return request<PolishedNote>("/api/note/polish", {
+    method: "POST",
+    body: JSON.stringify({ text }),
+  });
+}
+
+/* Suggests a title and description from what the uploaded files say. Nothing is
+   stored: the answer fills two form fields the student then owns. */
+export function draftClaim(
+  body: {
+    category: string;
+    readings: { document_type: string; fields: { name: string; value: string }[] }[];
+  },
+  signal?: AbortSignal,
+): Promise<ClaimDraft> {
+  return request<ClaimDraft>("/api/claim/draft", {
+    method: "POST",
+    body: JSON.stringify(body),
+    signal,
+  });
+}
+
 export function createNomination(body: {
   category: string;
   title: string;
   payload: unknown;
   identity: Partial<Identity>;
+  student_note: string;
+  student_note_english: string;
+  student_note_claims: string[];
+  note_confirmed: boolean;
 }): Promise<NominationSummary> {
   return request<NominationSummary>("/api/nominations", {
     method: "POST",
@@ -247,10 +351,15 @@ export function actOnNomination(
   id: string,
   action: WorkflowAction,
   reason = "",
+  /* The student's declaration when a document in this packet already backs an
+     accepted nomination. Sent on the retry after they have written it, and
+     recorded on the transition rather than in an editable field. Empty on every
+     other submission, which is the case the server checks. */
+  reuseNote = "",
 ): Promise<NominationSummary & { outcome: string }> {
   return request(`/api/nominations/${id}/actions`, {
     method: "POST",
-    body: JSON.stringify({ action, reason, confirm: true }),
+    body: JSON.stringify({ action, reason, confirm: true, reuse_note: reuseNote }),
   });
 }
 
@@ -366,6 +475,33 @@ export async function openEvidence(
   });
   if (!response.ok) throw await toError(response, path);
   return URL.createObjectURL(await response.blob());
+}
+
+/* ------------------------------------------------------ the decision sheet */
+
+/* The workbook a Category Incharge hands to the Examination and Attendance
+ * departments: every settled nomination in the category they hold.
+ *
+ * Fetched with the session header and handed over as a blob, the same way
+ * evidence is, because the route is authorized and a bare <a href> sends no
+ * header. The caller owns the URL and must revoke it. */
+export async function downloadDecisions(
+  signal?: AbortSignal,
+): Promise<{ url: string; filename: string; count: number }> {
+  const path = "/api/decisions.xlsx";
+  const response = await fetch(`${BASE}${path}`, { headers: authHeaders(), signal });
+  if (!response.ok) throw await toError(response, path);
+
+  /* The server names the file in Content-Disposition. Falling back rather than
+     parsing loosely: a wrong filename is a nuisance, a thrown parser is a dead
+     button. */
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = /filename="([^"]+)"/.exec(disposition);
+  return {
+    url: URL.createObjectURL(await response.blob()),
+    filename: match ? match[1] : "edurev-decisions.xlsx",
+    count: Number(response.headers.get("X-Decision-Count") ?? 0),
+  };
 }
 
 /* ---------------------------------------------------------------- admin panel */

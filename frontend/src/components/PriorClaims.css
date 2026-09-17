@@ -1,0 +1,96 @@
+/* The earlier-use panel.
+ *
+ * Styled to be read, not to alarm. There is no red anywhere in this file and no
+ * border that reads as a rejection: a document that has been claimed before has
+ * not done anything wrong, and the published criteria do not say it may not be
+ * claimed again (docs/data_gaps.md §7). The one accent is the same neutral rule
+ * the rest of the interface uses to say "this row has content".
+ *
+ * Palette comes entirely from the shared tokens. No colours are defined here.
+ */
+
+.claims__doc {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 1.5);
+  padding: calc(var(--step) * 2.5);
+  margin-top: calc(var(--step) * 2);
+  background: var(--surface-2);
+  border-radius: calc(var(--step) * 0.75);
+  border-left: 2px solid var(--rule-soft);
+}
+
+.claims__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--step);
+}
+
+.claims__name {
+  font-family: var(--body);
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The content hash, shown because it is what the match was made on. Quiet: it is
+   provenance for the finding, not the finding. */
+.claims__id {
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.04em;
+  color: var(--ink-faint);
+}
+
+.claims__headline {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.claims__uses {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2);
+}
+
+.claims__use {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 0.5);
+  padding-top: calc(var(--step) * 2);
+  border-top: 1px dashed var(--rule-soft);
+}
+
+.claims__where {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.03em;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.claims__detail {
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.claims__when {
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  color: var(--ink-faint);
+}
+
+/* The documents nothing was found against, in one line. */
+.claims__clear {
+  margin: calc(var(--step) * 2) 0 0;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}

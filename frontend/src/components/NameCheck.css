@@ -1,0 +1,123 @@
+/* The holder-name comparison panel.
+ *
+ * Deliberately quiet, and deliberately not red. Two documents printing different
+ * names have not been found false, and the interface must not say so with colour
+ * where the words are careful not to (design rules §2, rule 2). The strongest
+ * mark in this file is the "unknown" amber the rest of the app uses for
+ * something a person still has to settle.
+ *
+ * Every colour comes from the shared tokens; none is defined here.
+ */
+
+.names {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.names__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: calc(var(--step) * 2);
+  padding: calc(var(--step) * 2) calc(var(--step) * 3);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.names__row:last-child {
+  border-bottom: 0;
+}
+
+.names__printed {
+  font-size: 0.92rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.names__source {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-faint);
+  overflow-wrap: anywhere;
+}
+
+.names__aside {
+  font-size: 12px;
+  color: var(--ink-faint);
+  font-style: italic;
+}
+
+/* ------------------------------------------------------------------ pairs */
+
+.pairs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+}
+
+.pair {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--step) * 2.5);
+  padding: calc(var(--step) * 2.5) calc(var(--step) * 3);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.pair:last-child {
+  border-bottom: 0;
+}
+
+.pair__mark {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  padding: 2px 5px;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  color: var(--ink-faint);
+  margin-top: 2px;
+}
+
+/* The one accent in the file, and it is amber rather than red: this is a
+   question for a person, not a finding against a document. */
+.pair[data-consistent="false"] .pair__mark {
+  color: var(--unknown);
+  border-color: var(--unknown);
+}
+
+.pair__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pair__names {
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.pair__vs {
+  color: var(--ink-faint);
+  font-size: 0.82rem;
+}
+
+.pair__where {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-faint);
+  overflow-wrap: anywhere;
+}
+
+.pair__note {
+  font-size: 12px;
+  color: var(--ink-faint);
+  line-height: 1.5;
+}

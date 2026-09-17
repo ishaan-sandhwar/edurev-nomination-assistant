@@ -74,26 +74,34 @@ export function ProfileForm({ profile, onChange }: ProfileFormProps) {
           stamps it onto every prepare call. A field asking someone to re-enter
           the identifier they signed in as is a field that can only disagree with
           the session. */}
-      {numberField("cgpa", "CGPA", { min: 0, max: 10, step: 0.01 })}
-      {numberField("attendance_excluding_bonus", "Attendance %, excl. bonus", {
-        min: 0,
-        max: 100,
-        step: 0.1,
-      })}
-      {numberField(
-        "attendance_excluding_bonus_and_duty_leave",
-        "Attendance %, excl. bonus + duty leave",
-        { min: 0, max: 100, step: 0.1 },
-      )}
-      {numberField("year_of_study", "Year of study", { min: 1, max: 6, step: 1 })}
-      {numberField("current_term_number", "Current term", { min: 1, max: 12, step: 1 })}
-      {numberField("active_backlogs", "Active backlogs", { min: 0, max: 40, step: 1 })}
-      {numberField("passport_valid_months_beyond_stay", "Passport validity beyond stay (months)", {
-        min: 0,
-        max: 120,
-        step: 1,
-      })}
-      {tristateField("has_indiscipline_record", "Indiscipline record on file")}
+      {/* Paired two to a row rather than stacked. Eight full-width fields made a
+          column tall enough that the panels beside it ran out first, leaving the
+          rest of the page with an empty gutter down one side - and made a short
+          form look like a long one before a student had read a single label.
+          The two attendance labels are shortened for the same reason; the note
+          below still says why there are two of them. */}
+      <div className="rail__grid">
+        {numberField("cgpa", "CGPA", { min: 0, max: 10, step: 0.01 })}
+        {numberField("year_of_study", "Year of study", { min: 1, max: 6, step: 1 })}
+        {numberField("attendance_excluding_bonus", "Attendance % (no bonus)", {
+          min: 0,
+          max: 100,
+          step: 0.1,
+        })}
+        {numberField(
+          "attendance_excluding_bonus_and_duty_leave",
+          "Attendance % (no bonus or duty leave)",
+          { min: 0, max: 100, step: 0.1 },
+        )}
+        {numberField("current_term_number", "Current term", { min: 1, max: 12, step: 1 })}
+        {numberField("active_backlogs", "Active backlogs", { min: 0, max: 40, step: 1 })}
+        {numberField("passport_valid_months_beyond_stay", "Passport validity (months)", {
+          min: 0,
+          max: 120,
+          step: 1,
+        })}
+        {tristateField("has_indiscipline_record", "Indiscipline record")}
+      </div>
 
       <p className="rail__note">
         The guide states two attendance exclusion bases and they are not

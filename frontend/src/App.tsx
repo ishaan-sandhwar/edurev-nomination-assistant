@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useState } from "react";
 import crest from "./assets/lpu-crest.png";
 import { readToken, signOut, whoAmI } from "./api/client";
-import type { Identity as StudentDetails, Role, SessionResponse } from "./api/types";
+import type { Identity as StudentDetails, ProfileIn, Role, SessionResponse } from "./api/types";
 import { AdminPortal } from "./portals/AdminPortal";
 import { ReviewPortal } from "./portals/ReviewPortal";
 import { SignIn } from "./portals/SignIn";
@@ -26,10 +26,15 @@ interface Identity {
   role: Role;
   roleLabel: string;
   subjectId: string;
+  /* Set only for a Category Incharge; null for every other role. */
+  categoryLabel: string | null;
   /* The worked example the server holds for this handle, passed straight through
      to the student form so nobody starts a demonstration by typing their own name.
      Absent for a handle with no fixture, which is the production path. */
   example?: StudentDetails;
+  /* The standing held against the same handle - CGPA, attendance, term. Passed
+     through the same way and absent for the same reason: no fixture, blank form. */
+  standing?: ProfileIn;
 }
 
 export default function App() {
@@ -49,7 +54,9 @@ export default function App() {
           role: who.role,
           roleLabel: who.role_label,
           subjectId: who.subject_id,
+          categoryLabel: who.category_label,
           example: who.example_identity,
+          standing: who.example_standing,
         }),
       )
       .catch(() => setIdentity(null))
@@ -62,7 +69,9 @@ export default function App() {
       role: session.role,
       roleLabel: session.role_label,
       subjectId: session.subject_id,
+      categoryLabel: session.category_label,
       example: session.example_identity,
+      standing: session.example_standing,
     });
   }, []);
 
@@ -103,6 +112,12 @@ export default function App() {
           </div>
           <div className="masthead__who">
             <span className="masthead__role">{identity.roleLabel}</span>
+            {/* An Incharge holds one category and every screen below is scoped to
+                it, so it belongs beside the role rather than only in the queue
+                note - two tabs on two categories are otherwise identical here. */}
+            {identity.categoryLabel && (
+              <span className="masthead__held">{identity.categoryLabel}</span>
+            )}
             <span className="masthead__id">{identity.subjectId}</span>
             <button className="button button--quiet" type="button" onClick={leave}>
               Sign out
@@ -113,10 +128,14 @@ export default function App() {
 
       <main className="shell">
         {identity.role === "student" && (
-          <StudentPortal subjectId={identity.subjectId} example={identity.example} />
+          <StudentPortal
+            subjectId={identity.subjectId}
+            example={identity.example}
+            standing={identity.standing}
+          />
         )}
         {identity.role === "admin" && <AdminPortal subjectId={identity.subjectId} />}
-        {(identity.role === "committee" || identity.role === "hod") && (
+        {(identity.role === "committee" || identity.role === "incharge") && (
           <ReviewPortal role={identity.role} />
         )}
       </main>

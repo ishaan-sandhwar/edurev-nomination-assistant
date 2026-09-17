@@ -18,6 +18,7 @@ export type FlagKind =
   | "guide_discrepancy"
   | "missing_input"
   | "sanity_bound"
+  | "document_integrity"
   | "deadline"
   | "policy_caveat";
 
@@ -83,6 +84,10 @@ export interface DocumentRequirement {
   is_authoritative: boolean;
   evidence_kind: EvidenceKind;
   is_upload: boolean;
+  /* True when Stage A can recognise a file as answering this. Twenty of the
+     forty-odd checklist codes cannot be typed by any classifier, so an upload
+     never ticks them - the student marks those as held instead. */
+  is_machine_readable: boolean;
   is_supplyable_now: boolean;
 }
 
@@ -101,6 +106,19 @@ export interface Packet {
   completeness_ratio: number;
   stated_on_record: DocumentRequirement[];
   needs_no_upload: boolean;
+  /* How each supplied entry was established: `read` is a file the system typed,
+     `stated` is a file the student uploaded against that row. Counted the same,
+     rendered apart — showing the student's assignment as a reading overstates it. */
+  read: DocumentRequirement[];
+  stated: DocumentRequirement[];
+  /* What the bar counts. Requirements no file can satisfy are excluded, so the
+     meter reaches 100 % — a bar that cannot reads as "you have done nothing". */
+  upload_required: DocumentRequirement[];
+  upload_supplied: DocumentRequirement[];
+  upload_ratio: number;
+  /* Values the University already holds and has not been given yet. Listed, and
+     deliberately never in the bar. */
+  on_record_outstanding: DocumentRequirement[];
 }
 
 export interface ReviewItem {
@@ -142,11 +160,51 @@ export interface Mapping {
   note?: string;
 }
 
+export interface NoteLink {
+  url: string;
+  host: string;
+  label: string;
+}
+
+/* The student's note with its addresses and times lifted out. `text` is what the
+   student typed, unchanged - nothing on either side rewrites it. */
+export interface NoteReading {
+  /* The text a reviewer reads. Once a nomination is saved this is the English
+     version the student confirmed, not what they first typed. */
+  text: string;
+  links: NoteLink[];
+  times: string[];
+  has_pointers: boolean;
+  /* Both present only on a saved nomination: what the student actually typed,
+     kept so a reviewer can always see it under the English. */
+  original?: string;
+  was_rewritten?: boolean;
+  /* Scan points over the English, for a note long enough to need them. An index,
+     never a replacement - the text below them is what a claim is checked against. */
+  claims?: string[];
+}
+
+/* One note put through the rewriter. `english` is always usable: it is the
+   rewrite when the check passed, and the student's own text when it did not. */
+export interface PolishedNote {
+  original: string;
+  english: string;
+  source_language: string;
+  provider: string;
+  uncertain: string[];
+  claims: string[];
+  rewritten: boolean;
+  changed: boolean;
+  lost: string[];
+  error: string | null;
+}
+
 export interface PrepareResponse {
   claimed_category: string;
   eligibility: EligibilityRow[];
   packet: Packet;
   review: Review;
+  note?: NoteReading;
   mapping: Mapping | null;
   /* Added by the student portal when it saves, not by /api/prepare: what was read
      out of each attached document, so a reviewer sees the values and the issuer
@@ -159,6 +217,21 @@ export interface PrepareResponse {
 export interface CategoryOption {
   value: string;
   label: string;
+}
+
+/* One course the system actually holds. `described` is the honest half: a
+   course with no syllabus text can still be picked, but a mapping against it is
+   a title match rather than a comparison of what the courses teach. */
+export interface CourseOption {
+  code: string;
+  title: string;
+  credits: number | null;
+  described: boolean;
+}
+
+export interface CoursesResponse {
+  courses: CourseOption[];
+  is_catalogue: boolean;
 }
 
 export interface CategoriesResponse {
@@ -205,12 +278,33 @@ export interface AchievementIn {
      there is no document to upload and none is asked for. */
   rests_on_academic_record?: boolean;
   claimed_course_code?: string;
+  /* Grade Upgradation: which of the nine tabled achievements this is, and its
+     level within that row. Both decide the benefit, so neither is optional to
+     the answer even though both are optional to the request. */
+  grade_up_route?: string;
+  grade_up_level?: string;
+  /* Anything the documents cannot say: where the work happened, which minute of a
+     recording matters, which credit belongs to which client. */
+  student_note?: string;
+}
+
+export interface GradeUpRoute {
+  value: string;
+  label: string;
+  levels: string[];
+}
+
+export interface GradeUpRoutesResponse {
+  routes: GradeUpRoute[];
+  note: string;
 }
 
 export interface PrepareRequest {
   profile: ProfileIn;
   achievement: AchievementIn;
   supplied_document_codes: string[];
+  /* Requirements the student uploaded a file against, row by row. Not a reading. */
+  stated_document_codes?: string[];
   include_mapping?: boolean;
   mapping_top_k?: number;
 }
@@ -218,7 +312,7 @@ export interface PrepareRequest {
 
 /* ------------------------------------------------------------------ portals */
 
-export type Role = "student" | "committee" | "hod" | "admin";
+export type Role = "student" | "committee" | "incharge" | "admin";
 
 /* ------------------------------------------------------- admin: the catalogue */
 
@@ -297,18 +391,34 @@ export interface BenefitInput {
   source_reference: string;
 }
 
-export type Stage = "draft" | "committee_review" | "hod_review" | "accepted" | "returned";
+export type Stage =
+  | "draft"
+  | "committee_review"
+  | "incharge_review"
+  | "accepted"
+  | "returned"
+  | "rejected";
 
-export type WorkflowAction = "submit" | "approve" | "return" | "reopen";
+export type WorkflowAction = "submit" | "approve" | "return" | "reject" | "reopen";
 
 export interface SessionResponse {
   token: string;
   role: Role;
   role_label: string;
   subject_id: string;
+  /* The category a Category Incharge signed in to hold, and null for every other
+     role. There is one Incharge per category, so this is the scope of everything
+     that session can see and every action it can take. Fixed for the life of the
+     token: holding another category means signing in again. */
+  category: string | null;
+  category_label: string | null;
   /* A worked example for this handle, held in the repository as a fixture. Not a
      University record: nothing in this system reads one. */
   example_identity?: Identity;
+  /* The standing that goes with that example - CGPA, attendance, term. Separate
+     from the identity because an identity holds no history, and absent for any
+     handle with no fixture, which is the production path. */
+  example_standing?: ProfileIn;
   note: string;
 }
 
@@ -319,9 +429,16 @@ export interface CheckPoint {
   label: string;
   against: string;
   value: string;
+  /* Present when the system already made this comparison itself - the record, the
+     names printed across the packet, or the issuer's own answer. Such a point
+     carries no checkbox: asking a reviewer to tick what has been compared for them
+     is the work this was meant to remove. Settled is never approved; the reviewer
+     can still open the source and disagree. */
+  settled_by?: string;
+  settled_value?: string;
 }
 
-/* Who ticked a point and when. Carried so the Head of School reads what the
+/* Who ticked a point and when. Carried so the Category Incharge reads what the
    Standing Committee already confirmed rather than confirming it again. */
 export interface CheckRecord {
   role: string;
@@ -358,12 +475,131 @@ export interface HistoryEntry {
   line: string;
 }
 
+/* One earlier nomination that already holds a document in this packet.
+ *
+ * `same_student` is how much this record says about whose it was, and it is
+ * deliberately the whole of it: "their own" and "someone else's" mean different
+ * things to a reviewer while neither needs a name (design rules §2, rule 8).
+ *
+ * Every sentence shown to a person is built on the server, where the wording test
+ * in tests/test_claim_ledger.py sweeps it for verdict language. The browser lays
+ * these out; it does not phrase them. */
+export interface PriorUse {
+  nomination_id: string;
+  category: string;
+  outcome: Stage;
+  outcome_label: string;
+  recorded_at: string;
+  settled_at: string;
+  matched_on: "content_hash" | "credential_id";
+  matched_on_label: string;
+  same_student: boolean;
+  detail: string;
+}
+
+export interface DocumentClaimHistory {
+  document_id: string;
+  label: string;
+  has_prior_use: boolean;
+  headline: string;
+  uses: PriorUse[];
+}
+
+/* What the documents in one packet have already been claimed for.
+ *
+ * A record, not a rule. The published criteria do not say whether one achievement
+ * may support more than one benefit (docs/data_gaps.md §7), so `note` carries that
+ * limit and the interface never renders this as a problem to be resolved. */
+export interface PriorClaimReport {
+  documents: DocumentClaimHistory[];
+  note: string;
+}
+
+/* The holder name printed on each document in one packet, and how the names
+ * relate. Everything here is a comparison and none of it is a finding: a
+ * difference between two documents is something a reviewer confirms, never a
+ * judgement this system has made about either of them.
+ *
+ * `agreement` distinguishes an outright difference from the ordinary ways one
+ * person's name is printed by two issuers - surname first, an initial, a middle
+ * name one of them omits. Only "different" raises a flag, because a panel that
+ * warns about "SANDHWAR ISHAAN" against "Ishaan Sandhwar" is one a reviewer
+ * learns to skip. */
+export type NameAgreement =
+  | "same"
+  | "order_differs"
+  | "initials_match"
+  | "partial"
+  | "different";
+
+export interface NameReading {
+  source_label: string;
+  printed: string;
+  confidence: number;
+  /* False where the read was too uncertain to compare. Shown, never counted. */
+  is_comparable: boolean;
+}
+
+export interface NamePair {
+  left: string;
+  left_printed: string;
+  right: string;
+  right_printed: string;
+  agreement: NameAgreement;
+  is_consistent: boolean;
+  /* Why two names that are not identical usually differ. Rendered with the pair
+     so the reviewer reads a difference as something to check. */
+  note: string;
+}
+
+export interface NameCheck {
+  readings: NameReading[];
+  pairs: NamePair[];
+  is_consistent: boolean;
+  has_anything_to_show: boolean;
+  compared: number;
+  note: string;
+}
+
+/* One of the five UMS items, already compared against the record this system
+   holds. `matched` means two values agreed - never that a nomination is approved
+   and never that a document is genuine. */
+export type MatchOutcome = "matched" | "differs" | "not_stated" | "no_record";
+
+export interface FieldMatch {
+  field: string;
+  label: string;
+  stated: string;
+  on_record: string;
+  outcome: MatchOutcome;
+  /* True where a reviewer still has to open the record themselves. */
+  needs_a_person: boolean;
+  note: string;
+}
+
+export interface RecordMatch {
+  fields: FieldMatch[];
+  summary: {
+    matched: number;
+    total: number;
+    needs_a_person: string[];
+    /* No record reached this system for this handle: every manual prompt stands. */
+    no_record_available: boolean;
+  };
+  source_note: string;
+}
+
 export interface NominationDetail extends NominationSummary {
   payload: PrepareResponse | Record<string, never>;
   verify_in_ums: VerifyPrompt[];
+  /* Absent on a nomination served by an older build, so every reader checks. */
+  record_match?: RecordMatch;
   /* The reviewer's worklist for this nomination, and what has been ticked on it. */
   verification_points: CheckPoint[];
   checks: Record<string, CheckRecord>;
+  prior_claims: PriorClaimReport;
+  /* Absent on a nomination served by an older build, so the panel checks for it. */
+  name_check?: NameCheck;
   history: HistoryEntry[];
 }
 
@@ -437,7 +673,22 @@ export interface SuggestionSet {
   suggestions: CategorySuggestion[];
 }
 
+/* A title and description suggested from the uploaded documents. */
+export interface ClaimDraft {
+  title: string;
+  description: string;
+  /* "local_model", "template", or "none" when the documents named nothing. */
+  source: string;
+  note: string;
+}
+
 export interface ExtractionResult {
+  /* The checklist requirements this file answers, decided by the server. */
+  checklist_codes?: string[];
+  /* Set in the browser when the student uploaded this file against one row of
+     the checklist, because no classifier can type what it is. Saved with the
+     draft, so the reviewer sees which requirement the student said it answers. */
+  attached_for?: string;
   document_id: string;
   source_label: string;
   route: string;

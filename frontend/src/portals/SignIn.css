@@ -1,0 +1,342 @@
+/* The sign-in screen, and the one diagram it carries.
+ *
+ * A nomination is not a form that gets answered; it is a packet that crosses
+ * desks in a fixed order, and design rules §1 names outcome uncertainty - not
+ * knowing where the packet goes or who is holding it - as one of the three
+ * frictions this project exists to remove. The old screen listed the four roles
+ * as four identical cards, which spent the door on a menu and said nothing about
+ * the route. Here the roles are drawn on the route: one rail, four stations, and
+ * the segment below your station lit to show where what you touch travels next.
+ *
+ * Category Incharge is on the rail and cannot be chosen. That is the point. It
+ * is the last desk and it works outside this software, so it is drawn as a
+ * dashed, unselectable terminus - §2 rule 1 stated in the layout rather than in
+ * a footnote nobody reads.
+ *
+ * Every colour here is a token. The rail is brand-coloured because choosing a
+ * seat is chrome, not a judgement: the state palette in tokens.css carries
+ * meaning and must never be spent on navigation. The old cards used --unknown
+ * for selection, which put the "needs a human" colour on a click that means
+ * nothing of the sort.
+ */
+
+.signin {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: calc(var(--step) * 5) calc(var(--step) * 4);
+  box-sizing: border-box;
+  background-color: var(--paper);
+  /* Ruled like the ledger the service is named for. Kept just above invisible:
+     it should register as paper, never as pattern. */
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 27px,
+    color-mix(in srgb, var(--rule) 50%, transparent) 27px 28px
+  );
+}
+
+.signin__card {
+  width: 100%;
+  max-width: 34rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 3);
+  padding: calc(var(--step) * 7) calc(var(--step) * 7) calc(var(--step) * 6);
+  box-shadow: var(--shadow);
+  box-sizing: border-box;
+}
+
+/* ----------------------------------------------------------------- masthead */
+
+/* The same two-line institutional lockup the signed-in masthead uses. Someone
+   arriving here from UMS should not have to work out whether they are still
+   inside the University. */
+.signin__brand {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--step) * 3);
+  padding-bottom: calc(var(--step) * 5);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.signin__crest {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  flex: none;
+}
+
+.signin__university {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.signin__university b {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.signin__university span {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.signin__title {
+  margin: calc(var(--step) * 5) 0 0;
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: clamp(1.9rem, 7vw, 2.35rem);
+  line-height: 1.05;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.signin__kind {
+  display: block;
+  font-family: var(--body);
+  font-size: 0.95rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--ink-soft);
+  margin-top: calc(var(--step) * 1.5);
+}
+
+.signin__lede {
+  margin: calc(var(--step) * 4) 0 0;
+  font-size: 0.9rem;
+  line-height: 1.65;
+  color: var(--ink-soft);
+  max-width: 30rem;
+}
+
+/* ----------------------------------------------------------------- the rail */
+
+.path {
+  border: 0;
+  padding: 0;
+  margin: calc(var(--step) * 7) 0 0;
+  min-width: 0;
+}
+
+.path__legend {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  padding: 0;
+  margin-bottom: calc(var(--step) * 3);
+}
+
+.path__rail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2);
+}
+
+/* One station. The rail segment it owns runs from its own node down to the next
+   station node, so lighting "everything from here on" is one class on each
+   station at or after the selected index - no measured offsets to drift. */
+.station {
+  --node-ring: var(--surface);
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 0 calc(var(--step) * 3);
+  align-items: start;
+  padding: calc(var(--step) * 2) 0;
+  border-radius: calc(var(--step) * 2);
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+.station--pick {
+  cursor: pointer;
+}
+
+.station::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  width: 2px;
+  top: 0;
+  bottom: calc(var(--step) * -2);
+  background: var(--rule);
+  transition: background var(--sweep) var(--ease);
+}
+
+/* The rail begins at the first node, not above it, and stops at the last. */
+.station:first-child::before {
+  top: calc(var(--step) * 2 + 9px);
+}
+
+/* The rail stops at the last desk rather than running past it into nothing. */
+.station:last-child::before {
+  bottom: auto;
+  height: calc(var(--step) * 2 + 9px);
+}
+
+/* Lit from your station downwards: this is the packet onward route. */
+.station--here::before,
+.station--ahead::before {
+  background: var(--brand);
+}
+
+/* The node is the native radio, threaded onto the line. A ring in the card's own
+   colour punches the line out from behind it, which keeps the geometry right
+   whatever height the station turns out to be. */
+.station input {
+  grid-row: span 2;
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  justify-self: center;
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  appearance: none;
+  border: 2px solid var(--rule);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 4px var(--node-ring);
+  transition:
+    border-color 160ms var(--ease),
+    box-shadow 160ms var(--ease);
+}
+
+/* The node is drawn rather than left to the platform. A native radio is painted
+   by the OS theme, and this one has to sit on the rail at a known weight: hollow
+   where the packet has not reached, filled at the desk you are signing in to. */
+.station input:checked {
+  border-color: var(--brand);
+  box-shadow:
+    inset 0 0 0 3px var(--brand),
+    0 0 0 4px var(--node-ring);
+}
+
+.station--pick:hover input:not(:checked) {
+  border-color: var(--ink-faint);
+}
+
+.station input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.station__name {
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+  transition: color 160ms var(--ease);
+}
+
+.station--here .station__name {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Hover darkens rather than tints. Brand on this screen means one thing - your
+   seat and the route out of it - and a hovered station is neither. */
+.station--pick:hover .station__name {
+  color: var(--ink);
+}
+
+.station__blurb {
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--ink-faint);
+  margin-top: 2px;
+}
+
+/* The category an Incharge is signing in to hold. Indented to the rail so it
+   reads as part of that station rather than as a field belonging to the form. */
+.path__held {
+  margin-top: calc(var(--step) * 3);
+  padding-left: calc(var(--step) * 6);
+}
+
+.path__onward {
+  margin: calc(var(--step) * 4) 0 0;
+  padding-left: calc(var(--step) * 6);
+  position: relative;
+  font-size: 0.82rem;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.path__onward::before {
+  content: "\2192";
+  position: absolute;
+  left: calc(var(--step) * 2);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------ off the path */
+
+.path__aside {
+  margin-top: calc(var(--step) * 5);
+  padding-top: calc(var(--step) * 4);
+  border-top: 1px solid var(--rule-soft);
+}
+
+.path__aside .station::before {
+  content: none;
+}
+
+.path__asidelabel {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  display: block;
+  margin-bottom: calc(var(--step) * 2);
+}
+
+/* ---------------------------------------------------------------- entry */
+
+.signin__entry {
+  margin-top: calc(var(--step) * 5);
+  padding-top: calc(var(--step) * 5);
+  border-top: 1px solid var(--rule-soft);
+}
+
+.signin__entry .field {
+  margin-bottom: calc(var(--step) * 4);
+}
+
+.signin__go {
+  width: 100%;
+}
+
+.signin__disclaim {
+  margin: calc(var(--step) * 5) 0 0;
+  font-size: 0.78rem;
+  line-height: 1.6;
+  color: var(--ink-faint);
+}
+
+@media (max-width: 30rem) {
+  .signin {
+    padding: calc(var(--step) * 3) calc(var(--step) * 2);
+  }
+
+  .signin__card {
+    padding: calc(var(--step) * 5) calc(var(--step) * 4);
+    border-radius: calc(var(--step) * 2.5);
+  }
+}

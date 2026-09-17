@@ -84,6 +84,14 @@
   object-fit: contain;
 }
 
+/* The page stays on screen while the next one loads, dimmed rather than removed.
+   Swapping a document a reviewer is reading for a loading line costs them their
+   place; this says "working" without taking anything away. */
+.viewer__frame--busy {
+  opacity: 0.55;
+  transition: opacity 120ms ease-out;
+}
+
 .viewer__caption {
   font-size: 0.76rem;
   line-height: 1.55;

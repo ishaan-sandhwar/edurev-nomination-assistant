@@ -251,11 +251,63 @@ body {
   margin: 0 0 calc(var(--step) * 3);
 }
 
+/* Two fields to a row. A column of eight full-width inputs is taller than the
+   panels beside it, which leaves the whole lower page with a dead gutter down
+   one side, and it makes a short form read as a long one. Single column on a
+   phone, where two number inputs side by side are two tap targets too small. */
+/* A field that follows explanatory text needs air between them, or the label
+   reads as the last line of the paragraph rather than the name of the input
+   below it. Set here rather than on each panel: the paragraph-then-field shape
+   recurs wherever a field needs a sentence of context first. */
+.fineprint + .field,
+.lede + .field {
+  margin-top: calc(var(--step) * 4);
+}
+
+/* A button that reads as a link, for a way back out of a mode rather than an
+   action on the record. Kept a real <button>: it does something on this page and
+   goes nowhere, and a screen reader should be told which of those it is. */
+.linkish {
+  font: inherit;
+  font-size: inherit;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.linkish:hover {
+  text-decoration-thickness: 2px;
+}
+
+.rail__grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0 calc(var(--step) * 3);
+}
+
+@media (min-width: 26rem) {
+  .rail__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The label sets the row height, and two labels of different lengths would
+   otherwise leave their inputs on different baselines. */
+.rail__grid .field {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  align-content: start;
+}
+
 .rail__note {
   font-size: 12px;
   line-height: 1.5;
   color: var(--ink-faint);
-  margin: 0;
+  margin: calc(var(--step) * 2) 0 0;
 }
 
 main {
@@ -387,27 +439,16 @@ main {
   color: var(--ink-faint);
 }
 
-.btn {
-  font-size: 13.5px;
-  font-weight: 500;
-  padding: calc(var(--step) * 2.5) calc(var(--step) * 4);
-  border-radius: 2px;
-  border: 1px solid var(--ink);
-  background: var(--ink);
-  color: var(--surface);
-  cursor: pointer;
-  transition: opacity 140ms ease;
-}
+/* A `.btn` system used to live here, from a design that predates the portals. It
+   is gone rather than kept: `data-kind="quiet"` was its only variant and nothing
+   uses that attribute any more, but the base rules still matched the admin
+   portal's own `.btn` and, loading after Admin.css, won. Every button on that
+   screen came out `--ink` on `--surface`, so "Seed from criteria" and "Add
+   benefit" - a quiet action and a primary one - were painted identically black
+   while the rest of the app used brand orange for a primary action.
 
-.btn:hover {
-  opacity: 0.86;
-}
-
-.btn[data-kind="quiet"] {
-  background: transparent;
-  color: var(--ink);
-  border-color: var(--rule);
-}
+   The live systems are `.button` in portals/Portal.css and `.btn` in
+   portals/Admin.css. */
 
 .btn:disabled {
   opacity: 0.4;

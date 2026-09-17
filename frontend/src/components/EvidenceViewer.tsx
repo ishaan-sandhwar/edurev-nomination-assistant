@@ -55,6 +55,35 @@ export function EvidenceViewer({ nominationId }: EvidenceViewerProps) {
     }
   }, []);
 
+  /* Declared above the effect because the effect calls it to open the first page,
+     and a const arrow function is not hoisted. */
+  const show = useCallback(
+    async (item: EvidenceDocument, signal?: AbortSignal): Promise<void> => {
+      setBusy(true);
+      setError(null);
+      try {
+        const url = await openEvidence(nominationId, item.document_id, signal);
+        /* A nomination switched while this was in flight leaves a blob nobody
+           will ever hand to the browser. Revoke it here rather than assign it:
+           the cleanup only knows about the URL in the ref. */
+        if (signal?.aborted) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        release();
+        objectUrl.current = url;
+        setSource(url);
+        setSelected(item);
+      } catch (cause) {
+        if (signal?.aborted) return;
+        setError(cause instanceof ApiError ? cause.message : "That page could not be opened.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [nominationId, release],
+  );
+
   /* No state is reset here when the nomination changes, because the nomination
      is this component's key at the mount site: React unmounts and remounts it,
      which starts every field fresh and runs the cleanup below on the way out.
@@ -68,6 +97,15 @@ export function EvidenceViewer({ nominationId }: EvidenceViewerProps) {
         setDocuments(body.documents);
         setNote(body.note);
         setError(null);
+        /* The first page opens itself. A reviewer meeting the student in person
+           (docs/data_gaps.md section 5a) is reading the document, not choosing
+           it, and on the common packet of one file the click was the entire
+           interaction - a control whose only outcome was the state it was
+           already in. Opening on arrival costs one request the reviewer was
+           going to make anyway. */
+        if (body.documents.length > 0) {
+          return show(body.documents[0], controller.signal);
+        }
       })
       .catch((cause) => {
         if (controller.signal.aborted) return;
@@ -78,23 +116,7 @@ export function EvidenceViewer({ nominationId }: EvidenceViewerProps) {
       controller.abort();
       release();
     };
-  }, [nominationId, release]);
-
-  async function show(document: EvidenceDocument): Promise<void> {
-    setBusy(true);
-    setError(null);
-    try {
-      const url = await openEvidence(nominationId, document.document_id);
-      release();
-      objectUrl.current = url;
-      setSource(url);
-      setSelected(document);
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "That page could not be opened.");
-    } finally {
-      setBusy(false);
-    }
-  }
+  }, [nominationId, release, show]);
 
   if (error && documents.length === 0) {
     return (
@@ -118,23 +140,29 @@ export function EvidenceViewer({ nominationId }: EvidenceViewerProps) {
         <p className="readout__empty">{note || "No pages are held for this nomination."}</p>
       ) : (
         <>
-          <ul className="viewer__tabs">
-            {documents.map((item) => (
-              <li key={item.document_id}>
-                <button
-                  type="button"
-                  className={`viewer__tab ${
-                    selected?.document_id === item.document_id ? "viewer__tab--on" : ""
-                  }`}
-                  onClick={() => show(item)}
-                  disabled={busy}
-                >
-                  <span className="viewer__tab-label">{item.label}</span>
-                  <span className="viewer__tab-size">{readableSize(item.size)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          {/* A switcher with one destination is not a switcher. When a single
+              page is held and it is already on screen there is nothing to switch
+              to, the header states the count, and the caption names the file. It
+              returns the moment opening fails, so retrying is always possible. */}
+          {!(documents.length === 1 && selected) && (
+            <ul className="viewer__tabs">
+              {documents.map((item) => (
+                <li key={item.document_id}>
+                  <button
+                    type="button"
+                    className={`viewer__tab ${
+                      selected?.document_id === item.document_id ? "viewer__tab--on" : ""
+                    }`}
+                    onClick={() => show(item)}
+                    disabled={busy}
+                  >
+                    <span className="viewer__tab-label">{item.label}</span>
+                    <span className="viewer__tab-size">{readableSize(item.size)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
 
           {error && <p className="notice notice--gap">{error}</p>}
 
@@ -144,12 +172,26 @@ export function EvidenceViewer({ nominationId }: EvidenceViewerProps) {
             </p>
           )}
 
-          {busy && <p className="readout__empty">Opening…</p>}
+          {/* Only while there is nothing to look at. Replacing a page the
+              reviewer is reading with the word "Opening" to fetch the next one
+              takes away what they had and gives back less. */}
+          {busy && !source && <p className="readout__empty">Opening…</p>}
 
-          {selected && source && !busy && (
-            <figure className="viewer__frame">
+          {selected && source && (
+            <figure className={`viewer__frame ${busy ? "viewer__frame--busy" : ""}`}>
               {selected.media_type === "application/pdf" ? (
-                <iframe title={selected.label} src={source} className="viewer__page" />
+                /* Chrome's PDF viewer opens its thumbnail rail by default, which
+                   on a one-page certificate spends a third of the panel showing a
+                   miniature of the page already on screen. `navpanes=0` closes
+                   it and `view=FitH` fits the width, so a landscape certificate
+                   fills the frame instead of sitting small in the middle of it.
+                   The fragment is appended here rather than stored on the object
+                   URL, which has to stay clean for `URL.revokeObjectURL`. */
+                <iframe
+                  title={selected.label}
+                  src={`${source}#navpanes=0&view=FitH`}
+                  className="viewer__page"
+                />
               ) : (
                 <img alt={selected.label} src={source} className="viewer__page viewer__page--img" />
               )}

@@ -16,7 +16,7 @@
  * source it is compared against. None of them says a document is false, and the
  * absence of a tick means nobody has looked yet — never that something is wrong.
  *
- * **The Head of School reads the Committee's ticks rather than repeating them.**
+ * **The Category Incharge reads the Committee's ticks rather than repeating them.**
  * That is the whole reason these are stored on the server instead of in the
  * browser: the process is sequential, and asking the second reviewer to verify
  * the same certificate again is the duplicated effort this project exists to
@@ -49,7 +49,16 @@ export function Checks({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const done = points.filter((point) => checks[point.code]).length;
+  /* Which points the system settled for itself. The server decides this and says
+     so on the point, rather than the browser re-deriving it from the record
+     comparison - it was doing that for identity points only, and every other kind
+     the system had already compared still carried a checkbox: the CGPA it had
+     matched against the record, the packet names it had read off every page, the
+     credential the issuer itself confirmed. One rule, one place. */
+  const settledFor = (point: CheckPoint) => point.settled_by;
+
+  const automatic = points.filter((point) => settledFor(point)).length;
+  const done = points.filter((point) => checks[point.code] || settledFor(point)).length;
 
   async function toggle(code: string, next: boolean): Promise<void> {
     setBusy(code);
@@ -89,10 +98,36 @@ export function Checks({
       <ul className="checks">
         {points.map((point) => {
           const record = checks[point.code];
-          /* A point the Committee ticked is shown to the Head of School as
+          /* A point the Committee ticked is shown to the Incharge as
              already confirmed, with who confirmed it. They can still tick it
              themselves; the label just stops them starting from nothing. */
           const byOther = record && record.role !== role;
+          const auto = settledFor(point);
+
+          /* Settled by the comparison: rendered as a statement rather than as a
+             box. There is nothing for a reviewer to do with it, and a ticked box
+             they did not tick would misreport who checked what. */
+          if (auto) {
+            return (
+              <li className="checks__item" key={point.code} data-done data-auto>
+                <div className="checks__row checks__row--auto">
+                  <span className="checks__mark" aria-hidden="true">
+                    &#10003;
+                  </span>
+                  <span className="checks__body">
+                    <span className="checks__label">{point.label}</span>
+                    <span className="checks__meta">
+                      {point.settled_value && (
+                        <b className="checks__value">{point.settled_value}</b>
+                      )}
+                      <span className="checks__against">checked against {auto}</span>
+                    </span>
+                  </span>
+                </div>
+              </li>
+            );
+          }
+
           return (
             <li className="checks__item" key={point.code} data-done={Boolean(record)}>
               <label className="checks__row">
@@ -126,6 +161,14 @@ export function Checks({
         A tick records that you looked, against your role and the time. It decides
         nothing and grants nothing — the buttons below are the only thing that moves
         this nomination.
+        {automatic > 0 && (
+          <>
+            {" "}
+            {automatic === 1 ? "One line" : `${automatic} lines`} above carried no box:
+            the value was compared against the record rather than looked up by hand.
+            The panel beside this shows both values.
+          </>
+        )}
       </p>
     </section>
   );

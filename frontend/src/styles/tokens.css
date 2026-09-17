@@ -26,6 +26,9 @@
  */
 
 :root {
+  /* Native controls follow the palette. Without this a dark-OS viewer gets dark
+     radios, checkboxes and selects on a page that index.html pins to light. */
+  color-scheme: light;
   /* Ground and ink, warmed toward the portal's cream. A neutral with a slight
      hue bias toward the brand reads as chosen; a pure grey reads as a default. */
   --paper: #fbf7f1;
@@ -67,6 +70,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --paper: #14110d;
     --surface: #1c1813;
     --surface-2: #262019;
@@ -98,6 +102,7 @@
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --paper: #14110d;
   --surface: #1c1813;
   --surface-2: #262019;

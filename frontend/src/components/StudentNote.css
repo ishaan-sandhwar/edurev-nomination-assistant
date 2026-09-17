@@ -1,0 +1,176 @@
+/* The student's note panel.
+ *
+ * The pointers block sits above the prose and is styled to be scanned, not read:
+ * hosts in mono, one per line, times as small chips. The prose below is styled to
+ * be read, and keeps the line breaks the student typed.
+ */
+
+.note__pointers {
+  padding: calc(var(--step) * 2) calc(var(--step) * 2.5);
+  margin-bottom: calc(var(--step) * 3);
+  background: var(--surface-2);
+  border-radius: calc(var(--step) * 0.75);
+}
+
+.note__links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--step);
+}
+
+.note__link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: calc(var(--step) * 1.5);
+  font-size: 0.82rem;
+}
+
+.note__link a {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* The label is context, not the link. It must never look more clickable. */
+.note__label {
+  color: var(--ink-faint);
+  overflow-wrap: anywhere;
+}
+
+.note__times {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--step);
+  margin: calc(var(--step) * 2) 0 0;
+}
+
+.note__times-label {
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-right: var(--step);
+}
+
+.note__time {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  padding: 0 calc(var(--step) * 1.25);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--step) * 0.5);
+  background: var(--surface);
+}
+
+/* pre-wrap, because the student's own line breaks are how the note is organised
+   and collapsing them would be a small rewrite of it. */
+.note__text {
+  white-space: pre-wrap;
+  margin: 0 0 calc(var(--step) * 2);
+  font-size: 0.9rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------- checking it before it goes */
+
+/* The English version, boxed away from the field it came from. Two texts of the
+   same note on one screen need a visible seam, or a student skims past the one
+   that is actually going to be read. */
+.note__check {
+  margin-top: calc(var(--step) * 4);
+  padding: calc(var(--step) * 4);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--brand);
+  border-radius: calc(var(--step) * 2);
+  background: var(--surface-2);
+}
+
+.note__checkhead {
+  margin: 0 0 calc(var(--step) * 3);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.note__uncertain {
+  margin: calc(var(--step) * 3) 0;
+}
+
+.note__uncertain ul {
+  margin: calc(var(--step) * 1) 0 0;
+  padding-left: calc(var(--step) * 5);
+  font-size: 0.82rem;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+/* Closed by default on the reviewer's screen. The English is what they are meant
+   to read; the original is there for the moment they doubt it, not before. */
+.note__original {
+  margin-top: calc(var(--step) * 3);
+  padding-top: calc(var(--step) * 3);
+  border-top: 1px solid var(--rule-soft);
+}
+
+.note__original summary {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.note__original summary:hover {
+  color: var(--ink);
+}
+
+.note__original .note__text {
+  margin-top: calc(var(--step) * 2);
+  color: var(--ink-soft);
+}
+
+/* ------------------------------------------------------- the scan points */
+
+/* Set apart from the prose below it, and quieter than it. These are an index:
+   they should be the first thing found and never the thing quoted. */
+.note__claims {
+  margin: calc(var(--step) * 3) 0;
+  padding: calc(var(--step) * 3) calc(var(--step) * 4);
+  background: var(--surface-2);
+  border-radius: calc(var(--step) * 2);
+}
+
+.note__claimshead {
+  margin: 0 0 calc(var(--step) * 2);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.note__claims ul {
+  margin: 0;
+  padding-left: calc(var(--step) * 4);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 1.5);
+}
+
+.note__claims li {
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.note__claims li::marker {
+  color: var(--brand);
+}

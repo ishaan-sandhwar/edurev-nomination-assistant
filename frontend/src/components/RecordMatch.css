@@ -1,0 +1,84 @@
+/* The record comparison panel.
+ *
+ * Quiet like the name panel beside it, and for the same reason: a field that
+ * differs from the record has not been found false, so the interface must not
+ * shout where the words are careful (design rules §2, rule 2). A difference gets
+ * the same "unknown" amber the rest of the app uses for something a person still
+ * has to settle, and nothing here is ever red.
+ *
+ * Every colour comes from the shared tokens; none is defined here.
+ */
+
+.match {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.match__row {
+  padding: calc(var(--step) * 2) calc(var(--step) * 3);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.match__row:last-child {
+  border-bottom: 0;
+}
+
+/* A field a reviewer still has to settle is marked on the edge rather than by
+   filling the row: one glance down the left tells them how much is left. */
+.match__row[data-outcome="differs"] {
+  border-left: 2px solid var(--unknown);
+  background: var(--unknown-wash);
+}
+
+.match__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: calc(var(--step) * 2);
+}
+
+.match__field {
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.match__value {
+  margin: calc(var(--step)) 0 0;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+/* Both values side by side, because a reviewer shown only "does not match" has
+   to go and look anyway. Stacks on a narrow screen rather than shrinking two
+   columns into unreadable ones. */
+.match__pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: calc(var(--step) * 2);
+  margin-top: calc(var(--step) * 1.5);
+}
+
+.match__pair b {
+  display: block;
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.match__caption {
+  display: block;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.match__note {
+  margin: calc(var(--step) * 1.5) 0 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
