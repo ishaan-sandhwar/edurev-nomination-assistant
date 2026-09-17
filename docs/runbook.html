@@ -505,9 +505,9 @@
     </p>
     <div class="stamp">
       <span><b>Updated</b> 17 September 2026</span>
-      <span><b>Tests</b> 1,152 passing</span>
+      <span><b>Tests</b> 1,173 passing</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
-      <span><b>Issuers</b> 19 of 19 routed</span>
+      <span><b>Issuers</b> 19 of 19 routed, 1 checked by signature</span>
     </div>
   </header>
 
@@ -593,6 +593,10 @@
             <tr>
               <td><code>VERIFICATION_MAILBOX_CHECK=1</code></td>
               <td>Oracle, through the CertView share mail. Nothing arrives until the certificate has been shared to the inbox.</td>
+            </tr>
+            <tr>
+              <td><code>VERIFICATION_SIGNED_QR_CHECK</code></td>
+              <td>Infosys Springboard. <b>On by default and needs no switch</b>: the record signed into the certificate&rsquo;s QR code is checked on this laptop against the key Infosys publishes, and nothing is sent anywhere. Set it to <code>0</code> only to turn the check off.</td>
             </tr>
           </tbody>
         </table>
@@ -1060,6 +1064,11 @@
               <td><span class="chip chip--unknown">all routed, forms unproven</span></td>
             </tr>
             <tr>
+              <td>Signed QR &mdash; Infosys Springboard</td>
+              <td>Signature on the record in the QR code, checked offline against the published key</td>
+              <td><span class="chip chip--unknown">proven on the issuer&rsquo;s sample, not yet a real certificate</span></td>
+            </tr>
+            <tr>
               <td>Standing on screen</td>
               <td>CGPA and attendance compared against a record</td>
               <td><span class="chip chip--unknown">example record, no UMS read</span></td>
@@ -1115,8 +1124,17 @@
           publish only a search form are filled in a headless browser, and those recipes were
           written from each form's published shape and have not yet been run against a real
           credential &mdash; so a stale one reports <em>unreachable</em>, never <em>no
-          record</em>. Oracle publishes nothing a machine may use; its route is the CertView
-          share mail, and the inbox is live but no share has reached it yet.
+          record</em>. Oracle confirms a certification to nobody without the holder: the
+          student publishes it from CertView, and Oracle mails a link and, separately, a
+          password. The inbox is live but no share has reached it yet. Oracle&rsquo;s public
+          badge page needs a badge id, which is not the certificate id printed on the PDF.
+        </p>
+        <p>
+          Infosys Springboard is the strongest check in the system. Its QR code carries the
+          record itself, signed by Infosys, and the signature is checked on this laptop
+          against the key Infosys publishes &mdash; the same check its own verification page
+          makes, with no network. Proven against the signed sample that page ships; not yet
+          run on a real certificate, so rehearse with one before showing it.
         </p>
         <p>
           Some documents have no register anywhere &mdash; an NGO certificate is the usual
@@ -1219,7 +1237,9 @@
             document already backed an accepted claim &mdash; is a lookup with no model in it,
             and it is automatic: those points arrive settled. <b>Asking the issuer</b> is real
             verification, stronger than any classifier, and it is automatic wherever the
-            issuer publishes a way to be asked. <b>Judging authenticity</b> from the document
+            issuer publishes a way to be asked &mdash; and where the issuer signs the record
+            into the certificate, as Infosys Springboard does, the check is a signature and
+            needs no network at all. <b>Judging authenticity</b> from the document
             alone cannot be trained, and not because of a rule: nobody holds a set of
             confirmed forgeries, so a detector has no negative class to learn from.
           </p>
@@ -1316,6 +1336,31 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">17 Sep 2026</div>
+          <p class="log__what">
+            <b>Infosys Springboard is checked by its own signature, offline.</b>
+            Its QR code opens nothing in a phone scanner because it is not an address: it is
+            a ZIP holding the certificate record, signed by Infosys with Ed25519, and its
+            verification page checks the signature in the browser. This system now makes the
+            same check on upload &mdash; the code&rsquo;s raw bytes read with zxing-cpp, the
+            record canonicalised with pyld, the signature checked against the key Infosys
+            publishes, and the name it was signed for compared with the name on the page.
+            A match is <b>Issuer-confirmed</b>. It was proven against the signed sample the
+            verification page itself ships: that sample checks, and moving one date stops it
+            checking (<code>scripts/check_signed_qr_vector.py</code> repeats it live).
+            Two things were decided on purpose. The issuer is known by its key, never by the
+            organisation name, so an Infosys internship offer letter is never taken for a
+            Springboard certificate. And a name is read only if the signature covers it,
+            because JSON-LD silently drops fields its vocabulary does not define &mdash; a
+            test adds one after signing and the signature still checks.
+            Also found today, for Oracle: its FAQ says it verifies to nobody without the
+            holder, CertView&rsquo;s publish option sends a link and a password as two
+            separate mails, and its public badge page needs a badge id rather than the
+            certificate id printed on the PDF.
+            <b>1,173 tests.</b>
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">17 Sep 2026</div>
           <p class="log__what">

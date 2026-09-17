@@ -4,6 +4,54 @@ What was tried, what the numbers were, what it changed. Newest first.
 
 ---
 
+## 2026-09-17 - a signature checked offline, proven on the issuer's own sample
+
+**Goal:** automatic verification for Infosys Springboard certificates, raised by Ishaan
+for Recognition of Prior Learning. Its QR code opens nothing in a phone scanner; only
+verify.onwingspan.com reads it.
+
+**What the code turned out to be.** The verify page is an Angular build of Sunbird RC
+(the stack behind DIVOC and CoWIN certificates). Its public bundle showed the QR holds a
+ZIP containing `certificate.json`, a W3C Verifiable Credential signed with
+Ed25519Signature2018, checked in the browser against one published Ed25519 key
+(`DaipNW4x…`). There is no revocation call and no lookup: the check is the signature.
+The bundle also ships a signed sample credential - a test vector from the issuer's own
+signer.
+
+**Method.** Canonicalise the proof options (under the credential's `@context`) and the
+credential with URDNA2015 (pyld 3.3.0), SHA-256 each, and check the detached JWS
+(`EdDSA`, `b64: false`) over `header + "." + sha256(proof) + sha256(document)` with
+`cryptography`'s Ed25519.
+
+| Input | Result |
+|---|---|
+| Issuer's signed sample, as shipped | **checks** |
+| Same sample, `endDate` moved one year | does not check |
+| Same sample, `issuanceDate` changed (live script) | does not check |
+| Key in the page today vs key pinned | identical |
+
+The first run matched byte for byte, so no canonicalisation variants had to be tried.
+Reproducible with `python scripts/check_signed_qr_vector.py`, which downloads the page,
+lifts the key and the sample, and never prints the sample's demonstration name.
+
+**What it found that a first reading would have missed.** JSON-LD drops any term its
+context does not define before canonicalising, so a field added to a signed credential
+leaves the signature intact. A test proves it: `studentName` added after signing, and
+the signature still checks. The holder name is therefore read only when it appears as a
+literal in the canonical form the signature covers.
+
+**Two design choices, and why.** The issuer is identified by the key a signature checks
+against, not by the organisation name - the issuer registry matches names by containment,
+so registering "Infosys Springboard" there would have sent every Infosys internship offer
+letter to a QR scanner. And the JSON-LD contexts are vendored, never fetched: a fetched
+context lets a document decide what its own words mean.
+
+**What is still unproven:** a real Springboard certificate end to end - that its code
+survives rendering from the PDF at `RENDER_SCALE` 3.0 and that the name field Infosys
+writes is one the reader looks for. The sample uses `issuedTo`. Asked for one.
+
+**Tests:** 21 new, 1,173 total; ruff clean.
+
 ## 2026-09-02 (later still) - worked examples, and a measurement that was simply wrong
 
 **Goal:** the Category Incharge demonstration ends on `Download decisions`, and that
