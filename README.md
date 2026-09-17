@@ -277,7 +277,7 @@ src/
     evaluate.py           task-level scoring: completion, correctness, step count
   extraction/
     schema.py             the fixed field set, closed by construction
-    security.py           magic bytes, injection defence, PII redaction, bounds
+    security.py           magic bytes, injection defence, bounds; PII redaction (not called yet)
     cache.py              content-addressed; stores results, never documents
     registry.py           known provider layouts, read by pattern for nothing
     ocr.py                scans read locally; never leaves the machine

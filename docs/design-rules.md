@@ -217,14 +217,25 @@ external reference resolution disabled; malware scan before processing.
 
 ### Data protection
 
-TLS in transit, encryption at rest. **PII redaction before anything reaches a third-party
-API** — names, registration numbers, account numbers, contact details. Source documents deleted
-after processing. Institutional data anonymised: pseudonymous IDs, CGPA and attendance as
-**bands**, never exact values.
+TLS in transit, encryption at rest. Source documents deleted after processing. Institutional
+data anonymised: pseudonymous IDs, CGPA and attendance as **bands**, never exact values.
 
-Redaction is honest about its limits: structured identifiers are removed by pattern, a person's
-name is not reliably detectable by rule, and an image cannot be pattern-redacted at all.
-Documents read locally never leave the machine, which is the stronger guarantee.
+**PII redaction is written but not wired.** `redact_pii` in `src/extraction/security.py` removes
+structured identifiers by pattern (email, phone, PAN, Aadhaar, IFSC, account and registration
+numbers), and a person's name only when the caller supplies it, because a name is not reliably
+detectable by rule. No code path calls it yet, so what reaches a hosted provider today leaves
+as it is:
+
+- **Stage A's vision route** sends the file itself, and only for a document with no usable text
+  layer that local OCR could not read either. An image cannot be pattern-redacted at all, so
+  wiring `redact_pii` would not change this path.
+- **The note rewriter's hosted fallback** sends the student's note as written. It is reached
+  only when the local model is off or could not manage the note, and it is the one text path
+  redaction would cover.
+- **Claim drafts and the Stage E planner** have no hosted route; they run on the local model.
+
+Documents read locally never leave the machine, and with no provider key configured nothing
+leaves at all. That is the stronger guarantee, and the one to state.
 
 ### Access control and audit
 
@@ -234,8 +245,10 @@ log: who, when, what.
 
 ### Implement now vs document only
 
-**Implemented:** file validation, prompt-injection defences, schema constraints, PII redaction,
-audit log, basic RBAC.
+**Implemented:** file validation, prompt-injection defences, schema constraints, audit log,
+basic RBAC.
+**Written, not wired:** PII redaction of text sent to a hosted provider. `redact_pii` exists and
+has no caller.
 **Documented as production requirements:** encryption at rest, malware scanning, retention
 automation, full RBAC matrix.
 
