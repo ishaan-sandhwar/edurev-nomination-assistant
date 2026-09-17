@@ -199,10 +199,18 @@ class IssuerLink:
     issuer_name: str
     is_search_form: bool = False
     identifier: str = ""
+    # The issuer's page checks the certificate by reading its QR code rather than
+    # by looking an identifier up (src/verification/signed_qr.py).
+    scans_qr: bool = False
 
     @property
     def instruction(self) -> str:
         """What the reviewer does once the page is open."""
+        if self.scans_qr:
+            return (
+                f"{self.issuer_name} checks a certificate by scanning its QR code on "
+                "the page that opens."
+            )
         if not self.is_search_form:
             return f"Opens {self.issuer_name}'s record for this identifier."
         if self.identifier:
@@ -246,6 +254,18 @@ class DocumentVerification:
     # page before any lookup - automatic or manual - means anything.
     identifier_confirmed: bool = True
 
+    # What the tier and the check came to, where the generic sentences would
+    # misdescribe them. A signature read off a QR code was not an endpoint
+    # answering, and its link opens a scanner rather than a record - saying
+    # otherwise would be a small untruth on the lines a reviewer reads first.
+    tier_detail: str = ""
+    outcome_detail: str = ""
+
+    # True when the check ended somewhere only a person can settle that no outcome
+    # names - a signature that does not check against the key held, or one that
+    # checks for a name written differently from the page's.
+    asks_for_a_person: bool = False
+
     @property
     def badge(self) -> str:
         """Short text for the reviewer's list."""
@@ -265,13 +285,14 @@ class DocumentVerification:
             self.outcome in (CheckOutcome.NO_RECORD, CheckOutcome.UNREACHABLE)
             or self.printed_link_origin.steer_to_registry_url
             or not self.identifier_confirmed
+            or self.asks_for_a_person
         )
 
     def lines(self) -> tuple[str, ...]:
         """The reviewer-facing explanation, in reading order."""
-        parts = [self.tier.committee_note]
+        parts = [self.tier_detail or self.tier.committee_note]
         if self.tier.is_source_backed:
-            parts.append(self.outcome.message)
+            parts.append(self.outcome_detail or self.outcome.message)
         if self.printed_link_origin is not LinkOrigin.ABSENT:
             parts.append(self.printed_link_origin.message)
         parts.extend(self.notes)

@@ -65,12 +65,13 @@ from src.extraction.pipeline import (
     field_rows,
     read_pdf_text,
 )
-from src.extraction.qr import read_urls as read_qr_urls
+from src.extraction.qr import read_codes as read_qr_codes
 from src.extraction.security import MAX_IMAGE_PIXELS, validate_upload
 from src.schemas import Category
 from src.suggest.route import suggest as suggest_categories
 from src.verification.live import check as check_issuer
 from src.verification.router import check_document as route_check
+from src.verification.signed_qr import check_signed_credential
 from src.verification.verify import verify_extraction
 from src.workflow import identity
 from src.workflow.export import decision_rows, filename_for, to_xlsx
@@ -268,19 +269,27 @@ async def extract_document(
     # thirteen issuers that publish a search form rather than a per-record URL,
     # this is the only per-record address that exists - and it came from them, not
     # from us guessing one. Checked against their registered domains before it is
-    # used for anything.
-    codes = read_qr_urls(data, validate_upload(data, file.filename or "").detected_kind)
-    # Three stages, each doing what the one before it cannot. `verify_extraction`
+    # used for anything. The same rendering also yields each code's raw bytes, for
+    # issuers that print a signed record rather than an address.
+    codes, payloads = read_qr_codes(
+        data, validate_upload(data, file.filename or "").detected_kind
+    )
+    # Four stages, each doing what the one before it cannot. `verify_extraction`
     # decides offline what is checkable and builds the address. `check_issuer`
     # asks the six issuers that publish a per-record URL and reads the status
     # line. `route_check` reads the page that status line came from - so an
     # issuer's own page carrying the holder's name becomes a confirmation - and
     # takes the routes that are not a fetch at all, such as Oracle's credential
-    # arriving by mail. Each is gated separately and each returns its input
-    # untouched when its gate is off.
-    provenance = route_check(
-        check_issuer(verify_extraction(extraction, text, qr_urls=codes)),
+    # arriving by mail. `check_signed_credential` checks a record the issuer signed
+    # into the QR code itself, offline, against the key the issuer publishes. Each
+    # is gated separately and each returns its input untouched when its gate is off.
+    provenance = check_signed_credential(
+        route_check(
+            check_issuer(verify_extraction(extraction, text, qr_urls=codes)),
+            extraction,
+        ),
         extraction,
+        payloads,
     )
     suggested = suggest_categories(extraction, text)
 

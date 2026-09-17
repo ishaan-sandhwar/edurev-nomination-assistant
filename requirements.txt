@@ -70,3 +70,11 @@ beautifulsoup4>=4.12     # reads the issuer's verification page in src/verificat
 playwright>=1.45          # Handler D drives the twelve issuers that publish a search
                           # form and nothing else. Off unless VERIFICATION_BROWSER_CHECK
                           # is set; needs "playwright install chromium" once.
+
+pyld>=2.0.4               # canonicalises a signed credential (URDNA2015) so its Ed25519
+                          # signature can be checked - src/verification/signed_qr.py.
+                          # Resolves only the contexts vendored beside that module.
+
+zxing-cpp>=2.2            # reads a QR code's raw bytes. Infosys Springboard prints a
+                          # signed record as a ZIP file in its code, and OpenCV hands a
+                          # binary payload back as text, which a ZIP does not survive.

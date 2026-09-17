@@ -12,6 +12,11 @@ because the issuer very often prints one on the certificate itself, as a QR code
 Decoding it turns a search-form issuer into a direct address for that one
 document - and the address did not come from us guessing, it came from the issuer.
 
+Some issuers go further and print the record itself. Infosys Springboard's code
+holds a signed credential as a small ZIP file rather than an address, which is
+why a phone scanner shows nothing readable. Those raw bytes are read too, and go
+to exactly one place: the signature check in ``src/verification/signed_qr.py``.
+
 Two properties make this safe to act on.
 
 **The domain is checked, never assumed.** A decoded URL is a string a document
@@ -22,16 +27,20 @@ not own is reported as a mismatch for a person to look at - a comparison of two
 strings, not a claim about anybody (design rules §2, rules 2 and 8).
 
 **Nothing is executed.** A QR can encode anything: a payload, a deep link, a
-command. Only ``http`` and ``https`` are kept, everything else is discarded
-without being reported as content, and the value never enters the extraction
-schema - that schema is closed as an injection defence and widening it to carry a
-document-supplied URL would hand a document a field it could aim (§5).
+command. Only ``http`` and ``https`` are kept as addresses; raw payloads are only
+ever parsed as a signed record and checked, never opened or run; and neither
+value enters the extraction schema - that schema is closed as an injection
+defence and widening it to carry a document-supplied value would hand a document
+a field it could aim (§5).
 
-The decoder is OpenCV's, which arrives with rapidocr and needs no system library.
+Addresses are decoded by OpenCV, which arrives with rapidocr and needs no system
+library. Raw bytes are decoded by zxing-cpp, because OpenCV hands a binary payload
+back as text and a ZIP file does not survive that.
 """
 
 from __future__ import annotations
 
+import io
 import logging
 import re
 
@@ -50,11 +59,24 @@ RENDER_SCALE = 3.0
 # verification address and all of it is document-supplied.
 URL_SCHEME = re.compile(r"^https?://", re.IGNORECASE)
 
+# The most a QR code can hold is 2,953 bytes. Anything claiming more did not come
+# from one.
+MAX_PAYLOAD_BYTES = 3_000
+
 
 def available() -> bool:
-    """Whether a decoder is present. Absence is a quieter answer, never an error."""
+    """Whether an address decoder is present. Absence is a quieter answer, never an error."""
     try:
         import cv2  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def payload_decoder_available() -> bool:
+    """Whether a decoder that returns raw bytes is present."""
+    try:
+        import zxingcpp  # noqa: F401
     except ImportError:
         return False
     return True
@@ -74,6 +96,72 @@ def _decode(frame) -> list[str]:
     return [value.strip() for value in decoded if value and value.strip()]
 
 
+def _render(data: bytes, kind: str) -> list:
+    """The pages worth scanning, as RGB images; empty when nothing renders."""
+    try:
+        from PIL import Image
+    except ImportError:  # pragma: no cover - a declared dependency
+        return []
+
+    images = []
+    try:
+        if kind == "pdf":
+            import pypdfium2
+
+            document = pypdfium2.PdfDocument(data)
+            try:
+                for index in range(min(len(document), MAX_PAGES)):
+                    bitmap = document[index].render(scale=RENDER_SCALE)
+                    images.append(bitmap.to_pil().convert("RGB"))
+            finally:
+                document.close()
+        else:
+            images.append(Image.open(io.BytesIO(data)).convert("RGB"))
+    except Exception as error:  # noqa: BLE001 - an unreadable page yields no codes
+        logger.info("Could not render for QR reading: %s", type(error).__name__)
+        return []
+    return images
+
+
+def _urls_on(images: list) -> tuple[str, ...]:
+    """Every http(s) address in the QR codes on these rendered pages."""
+    if not available() or not images:
+        return ()
+    import numpy
+
+    found: list[str] = []
+    for image in images:
+        for value in _decode(numpy.array(image)):
+            if URL_SCHEME.match(value) and value not in found:
+                found.append(value)
+    if found:
+        logger.info("Read %d verification address(es) from a QR code.", len(found))
+    return tuple(found)
+
+
+def _payloads_on(images: list) -> tuple[bytes, ...]:
+    """The raw bytes of every QR code on these rendered pages."""
+    if not payload_decoder_available() or not images:
+        return ()
+    import numpy
+    import zxingcpp
+
+    found: list[bytes] = []
+    for image in images:
+        try:
+            results = zxingcpp.read_barcodes(
+                numpy.array(image.convert("L")), formats=zxingcpp.BarcodeFormat.QRCode
+            )
+        except Exception as error:  # noqa: BLE001 - a decoder failure is not a finding
+            logger.info("QR byte decoding failed on a page: %s", type(error).__name__)
+            continue
+        for result in results:
+            raw = bytes(result.bytes)
+            if raw and len(raw) <= MAX_PAYLOAD_BYTES and raw not in found:
+                found.append(raw)
+    return tuple(found)
+
+
 def read_urls(data: bytes, kind: str) -> tuple[str, ...]:
     """Every http(s) address encoded in a QR code on this document.
 
@@ -84,40 +172,19 @@ def read_urls(data: bytes, kind: str) -> tuple[str, ...]:
     """
     if not available():
         return ()
+    return _urls_on(_render(data, kind))
 
-    try:
-        import numpy
-        from PIL import Image
-    except ImportError:  # pragma: no cover - both are declared dependencies
+
+def read_payloads(data: bytes, kind: str) -> tuple[bytes, ...]:
+    """The raw bytes of every QR code on this document, for records that are not text."""
+    if not payload_decoder_available():
         return ()
+    return _payloads_on(_render(data, kind))
 
-    frames = []
-    try:
-        if kind == "pdf":
-            import io
 
-            import pypdfium2
-
-            document = pypdfium2.PdfDocument(data)
-            try:
-                for index in range(min(len(document), MAX_PAGES)):
-                    bitmap = document[index].render(scale=RENDER_SCALE)
-                    frames.append(numpy.array(bitmap.to_pil().convert("RGB")))
-            finally:
-                document.close()
-        else:
-            import io
-
-            frames.append(numpy.array(Image.open(io.BytesIO(data)).convert("RGB")))
-    except Exception as error:  # noqa: BLE001 - an unreadable page yields no codes
-        logger.info("Could not render for QR reading: %s", type(error).__name__)
-        return ()
-
-    found: list[str] = []
-    for frame in frames:
-        for value in _decode(frame):
-            if URL_SCHEME.match(value) and value not in found:
-                found.append(value)
-    if found:
-        logger.info("Read %d verification address(es) from a QR code.", len(found))
-    return tuple(found)
+def read_codes(data: bytes, kind: str) -> tuple[tuple[str, ...], tuple[bytes, ...]]:
+    """Addresses and raw payloads together, from one rendering of the document."""
+    if not (available() or payload_decoder_available()):
+        return (), ()
+    images = _render(data, kind)
+    return _urls_on(images), _payloads_on(images)
