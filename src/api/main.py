@@ -48,6 +48,7 @@ from src.eligibility.constants import (
     DOCUMENTED_CATEGORIES,
 )
 from src.env import load as load_env
+from src.mapping import syllabus
 from src.mapping.corpus import CourseCorpus, load_corpus
 from src.mapping.retrieval import EmbeddingRetriever, Retriever, TfidfRetriever
 from src.schemas import Category
@@ -395,8 +396,29 @@ def suggest_courses(achievement, top_k: int) -> dict[str, Any]:
     if not query.strip():
         return {"matches": [], "reportable": False, "blocking_reasons": blocking}
 
+    # A title with nothing else is widened with topics the local model imagines for
+    # it (src/mapping/syllabus.py). Off unless switched on, and never a reportable
+    # figure: the topics are synthetic, and a query-side change does not move the
+    # corpus gate above.
+    expansion = None
+    if syllabus.expansion_enabled() and not (achievement.description or "").strip():
+        expansion = syllabus.synthesize_syllabus(achievement.title)
+        if expansion.topics:
+            query = expansion.text
+
     ranked = get_retriever().rank(query, k=top_k)
     return {
+        "query_expansion": (
+            {
+                **expansion.to_json(),
+                "note": (
+                    "Topics a local model imagined from the title to widen the search. "
+                    "Not a syllabus from the issuer or from the University."
+                ),
+            }
+            if expansion is not None
+            else None
+        ),
         "matches": [
             {
                 "course_code": item.course_code,

@@ -86,6 +86,7 @@ from src.suggest.route import suggest as suggest_categories
 from src.verification.live import check as check_issuer
 from src.verification.router import check_document as route_check
 from src.verification.signed_qr import check_signed_credential
+from src.verification.simplilearn import check_simplilearn
 from src.verification.verify import verify_extraction
 from src.workflow import identity
 from src.workflow.export import decision_rows, filename_for, to_xlsx
@@ -306,6 +307,10 @@ async def extract_document(
         extraction,
         payloads,
     )
+    # Simplilearn's certificates are Accredible credentials behind a JavaScript page,
+    # so they are rendered and checked with controls first (src/verification/simplilearn.py).
+    # Off unless VERIFICATION_BROWSER_CHECK is on.
+    provenance = await check_simplilearn(provenance, extraction)
     # An issuer the registry does not know may still have a verification method the
     # discovery agent found and the Internal Team approved. And where it has none,
     # the agent can go and look - after this response, so the student waits for none

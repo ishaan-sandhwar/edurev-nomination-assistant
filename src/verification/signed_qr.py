@@ -90,10 +90,14 @@ MAX_CREDENTIAL_BYTES = 64_000
 CREDENTIAL_FILENAME = "certificate.json"
 ZIP_MAGIC = b"PK\x03\x04"
 
-SIGNATURE_SUITE = "Ed25519Signature2018"
 PROOF_PURPOSE = "assertionMethod"
-# The only header Ed25519Signature2018 writes: EdDSA over detached, unencoded content.
-EXPECTED_JWS_HEADER: dict[str, Any] = {"alg": "EdDSA", "b64": False, "crit": ["b64"]}
+# The two JWS suites Sunbird RC and DIVOC issue, and the only header each writes:
+# detached, unencoded content (RFC 7797) - EdDSA for Ed25519, RSASSA-PSS with
+# SHA-256 for RSA. Infosys Springboard signs with the first.
+SIGNATURE_HEADERS: dict[str, dict[str, Any]] = {
+    "Ed25519Signature2018": {"alg": "EdDSA", "b64": False, "crit": ["b64"]},
+    "RsaSignature2018": {"alg": "PS256", "b64": False, "crit": ["b64"]},
+}
 
 BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
@@ -120,11 +124,14 @@ class SigningIssuer:
     key: str
     name: str
     verify_url: str
-    public_key_base58: str
     key_source: str
     # The context that marks a credential as written in this issuer's format, so a
     # record whose signature does not check can still be named as that format.
     context_marker: str
+    # The published key, in whichever form the issuer publishes it: a raw Ed25519
+    # key in base58, or a PEM public key (Ed25519 or RSA).
+    public_key_base58: str = ""
+    public_key_pem: str = ""
 
 
 INFOSYS_SPRINGBOARD = SigningIssuer(
@@ -159,6 +166,7 @@ class SignedRecord:
     course: str = ""
     issued_on: str = ""
     reason: str = ""
+    suite: str = ""
 
 
 def enabled() -> bool:
@@ -295,18 +303,52 @@ def _signed_value(subject: object, fields: Sequence[str], signed: set[str]) -> s
     return ""
 
 
+def _signature_checks(
+    issuer: SigningIssuer, suite: str, signature: bytes, signing_input: bytes
+) -> bool:
+    """True when this issuer's published key checks the signature under this suite."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    keys: list[Any] = []
+    try:
+        if issuer.public_key_base58:
+            keys.append(Ed25519PublicKey.from_public_bytes(base58_decode(issuer.public_key_base58)))
+        if issuer.public_key_pem:
+            keys.append(serialization.load_pem_public_key(issuer.public_key_pem.encode("ascii")))
+    except (ValueError, TypeError):
+        logger.warning("The published key for %s could not be loaded", issuer.key)
+        return False
+
+    for key in keys:
+        try:
+            if suite == "Ed25519Signature2018" and isinstance(key, Ed25519PublicKey):
+                key.verify(signature, signing_input)
+                return True
+            if suite == "RsaSignature2018" and isinstance(key, rsa.RSAPublicKey):
+                key.verify(
+                    signature,
+                    signing_input,
+                    padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.AUTO),
+                    hashes.SHA256(),
+                )
+                return True
+        except (InvalidSignature, ValueError):
+            continue
+    return False
+
+
 def check_signature(
     credential: dict[str, Any], issuers: Sequence[SigningIssuer] | None = None
 ) -> SignedRecord:
-    """Check one credential's Ed25519Signature2018 proof against the pinned keys.
+    """Check one credential's Ed25519Signature2018 or RsaSignature2018 proof against held keys.
 
     The signing input is the JWS header, a dot, then SHA-256 of the canonical
     proof options followed by SHA-256 of the canonical credential - the proof
     canonicalised under the credential's own contexts, as Sunbird's verifier does.
     """
-    from cryptography.exceptions import InvalidSignature
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-
     issuers = SIGNING_ISSUERS if issuers is None else issuers
     in_format = _issuer_by_format(credential, issuers)
 
@@ -314,8 +356,10 @@ def check_signature(
         return SignedRecord(SignatureOutcome.CANNOT_CHECK, in_format, reason=reason)
 
     proof = credential.get("proof")
-    if not isinstance(proof, dict) or proof.get("type") != SIGNATURE_SUITE:
-        return cannot("its proof is not an Ed25519Signature2018")
+    suite = str(proof.get("type") or "") if isinstance(proof, dict) else ""
+    expected_header = SIGNATURE_HEADERS.get(suite)
+    if expected_header is None:
+        return cannot("its proof is neither an Ed25519Signature2018 nor an RsaSignature2018")
     if proof.get("proofPurpose") != PROOF_PURPOSE:
         return cannot("its proof is not an assertion")
 
@@ -330,8 +374,10 @@ def check_signature(
         signature = _base64url_decode(encoded_signature)
     except ValueError:
         return cannot("its signature could not be decoded")
-    if header != EXPECTED_JWS_HEADER:
-        return cannot("its signature header is not EdDSA over unencoded content")
+    if header != expected_header:
+        return cannot(
+            f"its signature header is not {expected_header['alg']} over unencoded content"
+        )
 
     if any(url not in PINNED_CONTEXTS for url in _context_urls(credential)):
         # Checked before canonicalising so no loader is ever asked for it.
@@ -357,10 +403,7 @@ def check_signature(
         + hashlib.sha256(canonical_document.encode("utf-8")).digest()
     )
     for issuer in issuers:
-        try:
-            key = Ed25519PublicKey.from_public_bytes(base58_decode(issuer.public_key_base58))
-            key.verify(signature, signing_input)
-        except (InvalidSignature, ValueError):
+        if not _signature_checks(issuer, suite, signature, signing_input):
             continue
         signed = _signed_literals(canonical_document)
         subject = credential.get("credentialSubject")
@@ -370,8 +413,11 @@ def check_signature(
             holder_name=_signed_value(subject, HOLDER_FIELDS, signed),
             course=_signed_value(subject, COURSE_FIELDS, signed),
             issued_on=str(credential.get("issuanceDate") or ""),
+            suite=suite,
         )
-    return SignedRecord(SignatureOutcome.DOES_NOT_CHECK, in_format, reason="no pinned key")
+    return SignedRecord(
+        SignatureOutcome.DOES_NOT_CHECK, in_format, reason="no held key checks it", suite=suite
+    )
 
 
 # ---------------------------------------------------------------------------

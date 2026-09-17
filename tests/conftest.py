@@ -31,6 +31,8 @@ OUTBOUND_GATES = (
     # is enough to send a query, so both go.
     "VERIFICATION_DISCOVERY",
     "TAVILY_API_KEY",
+    # Not a socket, but it loads a 3B model into the GPU from a mapping request.
+    "MAPPING_QUERY_EXPANSION",
 )
 
 
