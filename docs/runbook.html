@@ -505,7 +505,7 @@
     </p>
     <div class="stamp">
       <span><b>Updated</b> 17 September 2026</span>
-      <span><b>Tests</b> 1,340 passing</span>
+      <span><b>Tests</b> 1,367 passing</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
       <span><b>Issuers</b> 21 of 21 routed, 1 checked by signature</span>
     </div>
@@ -648,6 +648,12 @@
           share the credential. That is correct behaviour, and it is the weakest-looking
           result the stage produces.
         </p>
+        <p>
+          <b>For Oracle, Microsoft and Credly certificates, have the badge link copied.</b>
+          Oracle: CertView &rarr; share badge (the <code>sharebadge?id=</code> link). Microsoft
+          Learn: Profile &rarr; Credentials &rarr; Share. Credly: the badge&rsquo;s own page. The
+          upload card offers a box for it when the certificate carries no link of its own.
+        </p>
       </div>
     </section>
 
@@ -744,6 +750,22 @@
             &ldquo;Awarded To &hellip; Verified&rdquo; &mdash; but OCR does not read the name off
             that certificate, so its card says <b>Compare by eye</b> until the Committee sees it
             beside the name the nomination gives. Needs <code>VERIFICATION_BROWSER_CHECK=1</code>.
+          </p>
+          <p>
+            <b>A certificate with no QR code</b> &mdash; Oracle is the one to show &mdash; gets a
+            box on its card: <b>Badge or verification link</b>. Paste the Oracle badge link and
+            press <b>Open it</b>. The same file goes back with the link; the link is opened only on
+            Oracle&rsquo;s own domain and only if it has the shape of a badge page, and the card
+            comes back with the picture, captioned as a link the student gave. Paste something
+            else &mdash; <code>oracle.com/education</code>, or any other site &mdash; and the card
+            says why it was not opened.
+          </p>
+          <p class="say">
+            Big companies mostly do not run their own lookup: they issue through a handful of
+            platforms &mdash; Credly, Accredible, Coursera, Microsoft Learn, Oracle&rsquo;s badge
+            pages &mdash; and each keeps a public page per certificate. The system checks that
+            page. Oracle will not confirm anything without the holder, so the holder&rsquo;s one
+            step is sharing the link.
           </p>
           <p class="say">
             The badge is our reading. The picture is the issuer&rsquo;s page itself, as it looked
@@ -1097,7 +1119,12 @@
             <tr>
               <td>Issuer&rsquo;s own page &mdash; picture for the Committee</td>
               <td>The certificate&rsquo;s issuer page opened in a browser, read for the name, kept as a picture with the name outlined</td>
-              <td><span class="chip chip--unknown">proven live on Unstop and Examly; a certificate-page shape is declared only for those two, and the name is found only where OCR reads it off the certificate</span></td>
+              <td><span class="chip chip--unknown">proven live on Unstop and Examly; the name is found only where OCR reads it off the certificate</span></td>
+            </tr>
+            <tr>
+              <td>Badge links &mdash; Oracle, Microsoft Learn, Credly</td>
+              <td>A link printed on the certificate, behind a PDF link, or given by the student, opened like a QR address</td>
+              <td><span class="chip chip--unknown">rendered live through the gate with made-up ids only (each showed its own not-found page); not yet run with a real badge link</span></td>
             </tr>
             <tr>
               <td>Simplilearn &mdash; Accredible credential page</td>
@@ -1239,6 +1266,28 @@
       <h2><span class="num">06</span>Questions you will get</h2>
 
       <div class="qa">
+        <div>
+          <p class="qa__q">How does it verify Oracle, Google or Microsoft certificates?</p>
+          <p class="qa__a">
+            By the platform that issued them, not by the company. <b>Oracle</b>: the badge page
+            the holder shares from CertView, or Oracle&rsquo;s share mail to this system&rsquo;s
+            inbox &mdash; Oracle confirms nothing to a third party without the holder, so that
+            step cannot be skipped. <b>Microsoft</b>: the Microsoft Learn share link.
+            <b>AWS, IBM, Cisco, SAP</b>: the Credly badge page. <b>Google Cloud</b>: the
+            Accredible credential page; <b>Google, Meta and IBM career certificates</b>: Coursera&rsquo;s
+            <code>verify</code> page, printed on the certificate. Each address is opened in a
+            browser only on that platform&rsquo;s own domain, read for the name, and kept as a
+            picture for the Committee.
+          </p>
+          <p class="qa__a">
+            Be exact about what is proven: Unstop and Examly with real certificates; Oracle,
+            Microsoft Learn and Credly pages rendered with made-up ids, each showing its own
+            not-found page. A certificate with no platform behind it &mdash; an NGO letter,
+            LPU&rsquo;s own Centre for Professional Enhancement certificate &mdash; has nothing to
+            open, and the system says so.
+          </p>
+        </div>
+
         <div>
           <p class="qa__q">Couldn&rsquo;t a student print a QR code to a verification page they made?</p>
           <p class="qa__a">
@@ -1386,7 +1435,7 @@
         <div>
           <p class="qa__q">How much of this is tested?</p>
           <p class="qa__a">
-            1,340 tests. The interesting ones are not the happy paths — they are the ones that
+            1,367 tests. The interesting ones are not the happy paths — they are the ones that
             assert a hard rule holds: that no route writes to an institutional system, that
             nothing moves without confirmation, that a returned nomination cannot reach the
             Category Incharge, that one Incharge cannot see another's category, that a
@@ -1427,6 +1476,25 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">17 Sep 2026</div>
+          <p class="log__what">
+            <b>Badge links: Oracle, Microsoft Learn and Credly certificates get the same picture.</b>
+            A certificate with no QR code can now reach its issuer&rsquo;s page three more ways: a
+            link printed on it, a link hidden behind a click in the PDF (read with pdfium), or a
+            badge or share link the student pastes into a box on the upload card, which appears
+            only when no page was opened. A pasted link is the student&rsquo;s string, so it has to
+            be shaped like one certificate&rsquo;s page on the domains of the issuer the document
+            names &mdash; Oracle&rsquo;s <code>sharebadge</code>, Microsoft Learn&rsquo;s credential
+            share, a Credly badge UUID &mdash; and anything else is reported with the reason and
+            never opened. The caption and the card say which kind of address was opened, and a page
+            that could not be opened now says so instead of leaving no trace. Rendered live
+            through the gate with made-up ids: Oracle &ldquo;No Bagde has been issued&rdquo;, Credly
+            &ldquo;Unable to verify badge&rdquo;, Microsoft &ldquo;Profile not found&rdquo; (its
+            share link redirects into the credential-page shape). Not yet run with a real badge
+            link. <b>27 new tests, 1,367 total.</b>
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">17 Sep 2026</div>
           <p class="log__what">
