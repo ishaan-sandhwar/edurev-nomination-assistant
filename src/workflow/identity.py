@@ -143,6 +143,47 @@ EXAMPLE_IDENTITIES: dict[str, StudentIdentity] = {
 }
 
 
+# The academic standing the same worked example carries, kept apart from
+# ``StudentIdentity`` on purpose: that dataclass is documented as holding no
+# history of any kind, and a CGPA is history. Same seam, same swap - when the
+# Division grants a read on UMS these come from the record instead of here.
+#
+# Only the fields UMS would actually hold. ``passport_valid_months_beyond_stay``
+# is absent deliberately: no academic record carries it, the student is its only
+# source, and a blank field is reported as "more information needed" rather than
+# as ineligible - which is the four-state model the form is built around.
+EXAMPLE_STANDING: dict[str, dict[str, object]] = {
+    "anon-0417": {
+        "cgpa": 7.6,
+        "year_of_study": 3,
+        "attendance_excluding_bonus": 78.0,
+        "attendance_excluding_bonus_and_duty_leave": 72.0,
+        "current_term_number": 6,
+        "active_backlogs": 0,
+        "has_indiscipline_record": False,
+    },
+    "anon-0418": {
+        "cgpa": 6.8,
+        "year_of_study": 2,
+        "attendance_excluding_bonus": 71.0,
+        "attendance_excluding_bonus_and_duty_leave": 66.0,
+        "current_term_number": 4,
+        "active_backlogs": 1,
+        "has_indiscipline_record": False,
+    },
+}
+
+
+def example_standing_for(subject_id: str) -> dict[str, object]:
+    """The standing that goes with ``example_for``, or nothing for an unknown handle.
+
+    Returning an empty mapping is the production path and the failure path at
+    once: a handle with no fixture opens the form blank, which is what it did
+    before this existed and what a refused or empty UMS lookup will do after.
+    """
+    return dict(EXAMPLE_STANDING.get((subject_id or "").strip(), {}))
+
+
 def example_for(subject_id: str) -> StudentIdentity:
     """The student's record, as far as this system can obtain one.
 

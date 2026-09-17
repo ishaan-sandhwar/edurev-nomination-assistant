@@ -1,10 +1,17 @@
 """The states a nomination passes through, and who is allowed to move it.
 
 The chain is the one the Division actually runs: a student submits, the Standing
-Committee reviews, and only what the Committee passes reaches the Head of School.
-A nomination the Committee returns stops there and never enters the HoD queue -
-that is not an optimisation, it is how the process works, and the portal would
-misrepresent it by showing rejected work to the HoD.
+Committee reviews, and only what the Committee passes reaches the Category
+Incharge. A nomination the Committee returns stops there and never enters an
+Incharge queue - that is not an optimisation, it is how the process works, and the
+portal would misrepresent it by showing rejected work to the Incharge.
+
+There is no separate Head of School desk. Heads - of School, of Department - sit
+*on* the Standing Committee rather than after it, so the software models one
+committee whose membership this system does not enumerate. The desk after it is
+the Category Incharge, and there is one per nomination category: the person who
+holds Revenue Generation is not the person who holds Grade Upgradation. Which
+category an Incharge is acting for is carried by their session, not inferred.
 
 Three things this module is careful about:
 
@@ -31,8 +38,12 @@ class Role(str, Enum):
     """Who is acting. Roles are disjoint - nobody holds two at once."""
 
     STUDENT = "student"
-    COMMITTEE = "committee"  # the Standing Committee
-    HOD = "hod"  # Head of School
+    # The Standing Committee. Heads of School and of Department sit on it; this
+    # system does not model its membership, only that it acts as one desk.
+    COMMITTEE = "committee"
+    # Holder of one nomination category. Always acting for exactly one category
+    # at a time - see Session.category, which every Incharge session carries.
+    INCHARGE = "incharge"
     # The Division's internal team. Maintains the benefit catalogue (src/admin/)
     # and takes no part in the nomination workflow: there is no transition in
     # TRANSITIONS for this role, so it cannot submit, approve or return anything.
@@ -42,7 +53,7 @@ class Role(str, Enum):
 ROLE_LABELS: dict[Role, str] = {
     Role.STUDENT: "Student",
     Role.COMMITTEE: "Standing Committee",
-    Role.HOD: "Head of School",
+    Role.INCHARGE: "Category Incharge",
     Role.ADMIN: "Internal Team",
 }
 
@@ -52,21 +63,29 @@ class Stage(str, Enum):
 
     DRAFT = "draft"  # with the student, not yet submitted
     COMMITTEE_REVIEW = "committee_review"
-    HOD_REVIEW = "hod_review"  # reached only by passing the Committee
+    # Reached only by passing the Committee. Which Incharge sees it follows from
+    # the nomination's own category, which is fixed when it is created.
+    INCHARGE_REVIEW = "incharge_review"
     ACCEPTED = "accepted"
     RETURNED = "returned"  # sent back with a reason; terminal until resubmitted
+    # Settled against the student. Unlike RETURNED there is no way back into
+    # DRAFT, which is the whole difference between the two: a return says "fix
+    # this and send it again", a rejection says this claim is finished. The
+    # student may still prepare a fresh nomination - nothing here bars that.
+    REJECTED = "rejected"
 
 
 STAGE_LABELS: dict[Stage, str] = {
     Stage.DRAFT: "Draft",
     Stage.COMMITTEE_REVIEW: "With the Standing Committee",
-    Stage.HOD_REVIEW: "With the Head of School",
+    Stage.INCHARGE_REVIEW: "With the Category Incharge",
     Stage.ACCEPTED: "Accepted",
     Stage.RETURNED: "Returned for changes",
+    Stage.REJECTED: "Rejected",
 }
 
 # Stages a nomination can still move out of. Anything else is settled.
-OPEN_STAGES = frozenset({Stage.DRAFT, Stage.COMMITTEE_REVIEW, Stage.HOD_REVIEW})
+OPEN_STAGES = frozenset({Stage.DRAFT, Stage.COMMITTEE_REVIEW, Stage.INCHARGE_REVIEW})
 
 
 class Action(str, Enum):
@@ -75,6 +94,7 @@ class Action(str, Enum):
     SUBMIT = "submit"  # student sends a draft into review
     APPROVE = "approve"  # this reviewer passes it on
     RETURN = "return"  # this reviewer sends it back, with a reason
+    REJECT = "reject"  # this reviewer settles it against the claim, with a reason
     REOPEN = "reopen"  # student takes a returned nomination back into draft
 
 
@@ -94,12 +114,12 @@ class Transition:
 #
 # Note what is absent: no route from COMMITTEE_REVIEW to ACCEPTED, so the
 # Committee cannot grant a benefit on its own; and no route from any stage to
-# HOD_REVIEW except through the Committee, so a returned nomination cannot reach
-# the Head of School by any path.
+# INCHARGE_REVIEW except through the Committee, so a returned nomination cannot
+# reach a Category Incharge by any path.
 ALLOWED: tuple[Transition, ...] = (
     Transition(Role.STUDENT, Action.SUBMIT, Stage.DRAFT, Stage.COMMITTEE_REVIEW),
     Transition(
-        Role.COMMITTEE, Action.APPROVE, Stage.COMMITTEE_REVIEW, Stage.HOD_REVIEW
+        Role.COMMITTEE, Action.APPROVE, Stage.COMMITTEE_REVIEW, Stage.INCHARGE_REVIEW
     ),
     Transition(
         Role.COMMITTEE,
@@ -108,11 +128,34 @@ ALLOWED: tuple[Transition, ...] = (
         Stage.RETURNED,
         requires_reason=True,
     ),
-    Transition(Role.HOD, Action.APPROVE, Stage.HOD_REVIEW, Stage.ACCEPTED),
+    Transition(Role.INCHARGE, Action.APPROVE, Stage.INCHARGE_REVIEW, Stage.ACCEPTED),
     Transition(
-        Role.HOD, Action.RETURN, Stage.HOD_REVIEW, Stage.RETURNED, requires_reason=True
+        Role.INCHARGE,
+        Action.RETURN,
+        Stage.INCHARGE_REVIEW,
+        Stage.RETURNED,
+        requires_reason=True,
     ),
     Transition(Role.STUDENT, Action.REOPEN, Stage.RETURNED, Stage.DRAFT),
+    # Rejection is a person's decision that this system records, the same way
+    # acceptance is (design rules section 2, rule 1 forbids the system deciding,
+    # not the committee). Both reviewers can reach it, both must give a reason,
+    # and no transition leads out of it - which is what makes it different from
+    # a return rather than a harsher word for one.
+    Transition(
+        Role.COMMITTEE,
+        Action.REJECT,
+        Stage.COMMITTEE_REVIEW,
+        Stage.REJECTED,
+        requires_reason=True,
+    ),
+    Transition(
+        Role.INCHARGE,
+        Action.REJECT,
+        Stage.INCHARGE_REVIEW,
+        Stage.REJECTED,
+        requires_reason=True,
+    ),
 )
 
 

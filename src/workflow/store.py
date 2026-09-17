@@ -7,9 +7,11 @@ to inspect by hand when something looks wrong.
 Two properties this module is responsible for:
 
 * **Visibility is enforced here, not in the interface.** ``visible_to`` is the
-  only way to list nominations, and it takes the role. A Head of School cannot
-  see a nomination the Standing Committee returned, because the query never
-  selects it - not because a screen declines to draw it (design rules §5).
+  only way to list nominations, and it takes the role and, for a Category
+  Incharge, the category they hold. An Incharge cannot see a nomination the
+  Standing Committee returned, nor one in another Incharge category, because the
+  query never selects it - not because a screen declines to draw it (design
+  rules §5).
 * **History is append-only.** ``events`` is written on every transition and never
   updated or deleted. A stage change without a recorded actor is not possible:
   they are written in the same transaction.
@@ -32,9 +34,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from src.schemas import Category
 from src.workflow.identity import StudentIdentity, from_json
+from src.workflow.ledger import ClaimHistory, MatchKind, PriorUse, normalise_credential
 from src.workflow.models import (
     ROLE_LABELS,
+    STAGE_LABELS,
     Action,
     Event,
     Role,
@@ -43,9 +48,31 @@ from src.workflow.models import (
     next_stage,
 )
 
+# Stages with no further review outstanding. Reaching one purges the evidence and
+# stamps the ledger, and those two happen in the same transaction as the move
+# itself so a settled nomination can never be missing one of them.
+SETTLED_STAGES = frozenset({Stage.ACCEPTED, Stage.REJECTED})
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_DB = Path("outputs") / "nominations.sqlite"
+
+# What a stored media type means to a decoder. The evidence table holds the media
+# type it serves with; the feature extractor wants the file kind.
+MEDIA_TYPE_KINDS: dict[str, str] = {
+    "application/pdf": "pdf",
+    "image/png": "png",
+    "image/jpeg": "jpg",
+}
+
+# Why an edit is refused. Lives here because the stage rule lives here, and the
+# API needs the same sentence: it checks the stage before it checks the draft's
+# contents, so that a student editing something already with a reviewer is told
+# that, rather than being asked to fix a note that was never the problem.
+NOT_A_DRAFT = (
+    "This nomination is with a reviewer, so its contents cannot change. "
+    "A returned nomination can be reopened and edited."
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS nominations (
@@ -77,8 +104,50 @@ CREATE TABLE IF NOT EXISTS evidence (
     media_type    TEXT NOT NULL,
     label         TEXT NOT NULL,
     body          BLOB NOT NULL,
+    -- The credential identifier Stage A read off the page, folded to its
+    -- comparable form. Held here so the claim ledger can be written from rows
+    -- that already exist, without re-reading a file at submission time.
+    credential_id TEXT NOT NULL DEFAULT '',
+    -- What Stage A made of the page. Held here so a decision can write the
+    -- learning corpus (src/learning/) from rows that already exist, in the one
+    -- moment the page and the decision are both in hand.
+    document_type TEXT NOT NULL DEFAULT '',
+    issuer        TEXT NOT NULL DEFAULT '',
     added_at      TEXT NOT NULL,
     PRIMARY KEY (nomination_id, document_id)
+);
+
+-- Which document has already backed which nomination.
+--
+-- The one table here that outlives a decision. ``evidence`` is purged the moment
+-- a nomination settles, which is correct retention (design rules §5) and is also
+-- what leaves an approved prior claim with no row to match against - the only
+-- case docs/data_gaps.md §7 is really about. This table closes that without
+-- weakening the retention property, because it holds a hash and an identifier
+-- and never a page.
+--
+-- It records; it does not rule. The guide does not say whether one achievement
+-- may support more than one benefit, so nothing reads this table and decides a
+-- second claim is disallowed (the project notes §4).
+--
+-- ``student_id`` is here only so a report can say whether the earlier nomination
+-- was the same student's. It is already the pseudonymous handle every other
+-- table carries, and no output built from it names a person
+-- (design rules §2, rule 8).
+CREATE TABLE IF NOT EXISTS claim_ledger (
+    entry_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    content_hash  TEXT NOT NULL,
+    credential_id TEXT NOT NULL DEFAULT '',
+    label         TEXT NOT NULL DEFAULT '',
+    nomination_id TEXT NOT NULL,
+    student_id    TEXT NOT NULL,
+    category      TEXT NOT NULL,
+    -- The stage that nomination stands at now. Not a claim that this particular
+    -- page carried the decision: a nomination is settled as a whole.
+    outcome       TEXT NOT NULL,
+    recorded_at   TEXT NOT NULL,
+    settled_at    TEXT NOT NULL DEFAULT '',
+    UNIQUE (nomination_id, content_hash)
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -117,6 +186,10 @@ CREATE TABLE IF NOT EXISTS sessions (
     token      TEXT PRIMARY KEY,
     role       TEXT NOT NULL,
     subject_id TEXT NOT NULL,
+    -- Which nomination category a Category Incharge signed in to hold. Empty for
+    -- every other role. An Incharge holds one category per session, so this is
+    -- the scope of everything they can see and every action they can take.
+    category   TEXT NOT NULL DEFAULT '',
     opened_at  TEXT NOT NULL
 );
 
@@ -164,6 +237,9 @@ CREATE INDEX IF NOT EXISTS idx_events_nomination ON events(nomination_id);
 CREATE INDEX IF NOT EXISTS idx_checks_nomination ON checks(nomination_id);
 CREATE INDEX IF NOT EXISTS idx_benefits_category ON benefits(category);
 CREATE INDEX IF NOT EXISTS idx_benefit_audit_benefit ON benefit_audit(benefit_id);
+CREATE INDEX IF NOT EXISTS idx_ledger_hash ON claim_ledger(content_hash);
+CREATE INDEX IF NOT EXISTS idx_ledger_credential ON claim_ledger(credential_id);
+CREATE INDEX IF NOT EXISTS idx_ledger_nomination ON claim_ledger(nomination_id);
 """
 
 
@@ -198,6 +274,8 @@ class EvidenceFile:
     body: bytes
     added_at: str
     size: int = 0
+    # Folded credential identifier, empty when the document printed none.
+    credential_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -207,6 +285,11 @@ class Session:
     token: str
     role: Role
     subject_id: str
+    # The category a Category Incharge is holding, or None for anyone else. Set
+    # when the session opens and never changed: to act for another category, an
+    # Incharge signs in again. That keeps the scope of a session a fixed fact
+    # rather than something a request can widen.
+    category: Category | None = None
 
 
 def _now() -> str:
@@ -252,6 +335,55 @@ class Store:
             connection.execute(
                 "ALTER TABLE nominations ADD COLUMN identity TEXT NOT NULL DEFAULT '{}'"
             )
+
+        in_evidence = {
+            row["name"] for row in connection.execute("PRAGMA table_info(evidence)")
+        }
+        if "credential_id" not in in_evidence:
+            logger.info("Adding the credential_id column to an existing evidence table.")
+            connection.execute(
+                "ALTER TABLE evidence ADD COLUMN credential_id TEXT NOT NULL DEFAULT ''"
+            )
+        for column in ("document_type", "issuer"):
+            if column not in in_evidence:
+                logger.info("Adding the %s column to an existing evidence table.", column)
+                connection.execute(
+                    f"ALTER TABLE evidence ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
+                )
+
+        in_sessions = {
+            row["name"] for row in connection.execute("PRAGMA table_info(sessions)")
+        }
+        if "category" not in in_sessions:
+            logger.info("Adding the category column to an existing sessions table.")
+            connection.execute(
+                "ALTER TABLE sessions ADD COLUMN category TEXT NOT NULL DEFAULT ''"
+            )
+
+        # A database written before the chain was corrected holds "hod" roles and
+        # "hod_review" stages. Those strings are not members of the enums any
+        # more, so Role(row["role"]) would raise on the first read of an old demo
+        # database. Rewriting them is safe because the desk did not change hands:
+        # what this software called the Head of School is the desk the Division
+        # runs as the Category Incharge, and a nomination category - fixed when it
+        # is created - already says which Incharge that is.
+        connection.execute(
+            "UPDATE nominations SET stage = ? WHERE stage = ?",
+            (Stage.INCHARGE_REVIEW.value, "hod_review"),
+        )
+        for column in ("source", "destination"):
+            connection.execute(
+                f"UPDATE events SET {column} = ? WHERE {column} = ?",  # noqa: S608
+                (Stage.INCHARGE_REVIEW.value, "hod_review"),
+            )
+        connection.execute(
+            "UPDATE events SET actor_role = ? WHERE actor_role = ?",
+            (Role.INCHARGE.value, "hod"),
+        )
+        # Old sessions are dropped rather than rewritten: an Incharge session
+        # needs a category, and there is no honest way to guess which one a
+        # Head of School token had been holding. Signing in again costs nothing.
+        connection.execute("DELETE FROM sessions WHERE role = ?", ("hod",))
 
     def _open(self) -> sqlite3.Connection:
         """A fresh connection for the calling thread, configured for sharing."""
@@ -300,29 +432,57 @@ class Store:
 
     # -- sessions ----------------------------------------------------------
 
-    def open_session(self, role: Role, subject_id: str) -> Session:
+    def open_session(
+        self, role: Role, subject_id: str, category: Category | None = None
+    ) -> Session:
         """Issue a token for a role. No password is taken and none is stored.
 
         design rules §2, rule 5: the system never collects UMS credentials and
         never authenticates into UMS. This identifies who is acting inside this
         portal, and claims nothing beyond that.
+
+        A Category Incharge must name the category they are holding, because
+        there is one Incharge per category and a session that does not say which
+        one cannot be scoped. Every other role must not name one: silently
+        ignoring a category on a Committee session would let a caller believe
+        the Committee had been narrowed when it had not.
         """
+        if role is Role.INCHARGE and category is None:
+            raise ValueError(
+                "A Category Incharge session must name the category being held. "
+                "There is one Incharge per category, so a session without one "
+                "has no queue to show."
+            )
+        if role is not Role.INCHARGE and category is not None:
+            raise ValueError(
+                f"Only a Category Incharge session carries a category; "
+                f"{ROLE_LABELS[role]} does not."
+            )
+
         token = uuid.uuid4().hex
         self._connection.execute(
-            "INSERT INTO sessions (token, role, subject_id, opened_at) VALUES (?, ?, ?, ?)",
-            (token, role.value, subject_id, _now()),
+            "INSERT INTO sessions (token, role, subject_id, category, opened_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (token, role.value, subject_id, category.value if category else "", _now()),
         )
         self._connection.commit()
-        return Session(token=token, role=role, subject_id=subject_id)
+        return Session(token=token, role=role, subject_id=subject_id, category=category)
 
     def resolve_session(self, token: str) -> Session | None:
         """The session behind a token, or None when there is not one."""
         row = self._connection.execute(
-            "SELECT token, role, subject_id FROM sessions WHERE token = ?", (token,)
+            "SELECT token, role, subject_id, category FROM sessions WHERE token = ?",
+            (token,),
         ).fetchone()
         if row is None:
             return None
-        return Session(token=row["token"], role=Role(row["role"]), subject_id=row["subject_id"])
+        held = row["category"]
+        return Session(
+            token=row["token"],
+            role=Role(row["role"]),
+            subject_id=row["subject_id"],
+            category=Category(held) if held else None,
+        )
 
     def close_session(self, token: str) -> None:
         """Forget a token."""
@@ -392,10 +552,7 @@ class Store:
         if record is None:
             raise KeyError(nomination_id)
         if record.stage is not Stage.DRAFT:
-            raise TransitionError(
-                "This nomination is with a reviewer, so its contents cannot change. "
-                "A returned nomination can be reopened and edited."
-            )
+            raise TransitionError(NOT_A_DRAFT)
         self._connection.execute(
             "UPDATE nominations SET payload = ?, title = ?, identity = ?, updated_at = ?"
             " WHERE id = ?",
@@ -410,16 +567,20 @@ class Store:
         self._connection.commit()
         return self.get(nomination_id)  # type: ignore[return-value]
 
-    def visible_to(self, role: Role, subject_id: str) -> list[Nomination]:
+    def visible_to(
+        self, role: Role, subject_id: str, category: Category | None = None
+    ) -> list[Nomination]:
         """Everything this role is allowed to see, newest first.
 
         A student sees their own work at any stage. The Standing Committee sees
-        what is waiting for it and what it has already handled. The Head of School
-        sees only what the Committee passed on - a returned nomination is absent
-        from this query, so it cannot reach that screen by any route.
+        what is waiting for it and what it has already handled. A Category
+        Incharge sees only what the Committee passed on **in the one category
+        they are holding** - a returned nomination is absent from this query, so
+        it cannot reach that screen by any route, and neither can the work that
+        belongs to a different Incharge.
 
         **Every role is matched explicitly and anything else sees nothing.** This
-        used to end in a bare fallback that returned the Head of School's queue,
+        used to end in a bare fallback that returned the second reviewer queue,
         which meant adding a role to the enum silently granted it that queue -
         exactly what happened when Role.ADMIN was added for the benefit catalogue.
         A visibility rule that widens by default is wrong however carefully the
@@ -434,27 +595,45 @@ class Store:
 
         if role is Role.COMMITTEE:
             rows = self._connection.execute(
-                "SELECT * FROM nominations WHERE stage IN (?, ?, ?, ?)"
+                "SELECT * FROM nominations WHERE stage IN (?, ?, ?, ?, ?)"
                 " ORDER BY updated_at DESC",
                 (
                     Stage.COMMITTEE_REVIEW.value,
-                    Stage.HOD_REVIEW.value,
+                    Stage.INCHARGE_REVIEW.value,
                     Stage.ACCEPTED.value,
                     Stage.RETURNED.value,
+                    Stage.REJECTED.value,
                 ),
             ).fetchall()
             return [_to_nomination(row) for row in rows]
 
-        if role is Role.HOD:
-            # Only what reached this stage or passed through it. A nomination the
-            # Committee returned never entered HOD_REVIEW, so it has no event with
-            # that destination and is not selected.
+        if role is Role.INCHARGE:
+            # An Incharge holding no category holds nothing. open_session refuses
+            # to create such a session, so reaching here means one was built by
+            # another path; an empty queue is the safe reading of that, not the
+            # whole stage.
+            if category is None:
+                logger.warning(
+                    "A Category Incharge session with no category asked for a "
+                    "queue; returning nothing."
+                )
+                return []
+            # Only what reached this stage or passed through it, and only in the
+            # held category. A nomination the Committee returned never entered
+            # INCHARGE_REVIEW, so it has no event with that destination and is not
+            # selected. One belonging to another category fails the first test.
             rows = self._connection.execute(
-                "SELECT n.* FROM nominations n WHERE n.stage IN (?, ?)"
-                " OR EXISTS (SELECT 1 FROM events e WHERE e.nomination_id = n.id"
-                "            AND e.destination = ?)"
+                "SELECT n.* FROM nominations n WHERE n.category = ?"
+                " AND (n.stage IN (?, ?)"
+                "      OR EXISTS (SELECT 1 FROM events e WHERE e.nomination_id = n.id"
+                "                 AND e.destination = ?))"
                 " ORDER BY n.updated_at DESC",
-                (Stage.HOD_REVIEW.value, Stage.ACCEPTED.value, Stage.HOD_REVIEW.value),
+                (
+                    category.value,
+                    Stage.INCHARGE_REVIEW.value,
+                    Stage.ACCEPTED.value,
+                    Stage.INCHARGE_REVIEW.value,
+                ),
             ).fetchall()
             return [_to_nomination(row) for row in rows]
 
@@ -467,9 +646,22 @@ class Store:
         )
         return []
 
-    def can_see(self, role: Role, subject_id: str, nomination_id: str) -> bool:
-        """Whether this role may open this specific nomination."""
-        return any(item.id == nomination_id for item in self.visible_to(role, subject_id))
+    def can_see(
+        self,
+        role: Role,
+        subject_id: str,
+        nomination_id: str,
+        category: Category | None = None,
+    ) -> bool:
+        """Whether this role may open this specific nomination.
+
+        Defined as membership of the queue the screen draws, so there is one
+        visibility rule rather than two that can drift apart.
+        """
+        return any(
+            item.id == nomination_id
+            for item in self.visible_to(role, subject_id, category)
+        )
 
     # -- transitions -------------------------------------------------------
 
@@ -496,6 +688,12 @@ class Store:
         destination = next_stage(role, action, record.stage, reason)
         stamp = _now()
 
+        # Read before the transaction below deletes them. This is the only moment
+        # the page and the decision about it exist together: a minute later the
+        # retention rule has run and the bytes are gone (design rules §5).
+        settling = destination in SETTLED_STAGES
+        held = self._held_for_learning(nomination_id) if settling else []
+
         with self._connection:
             self._connection.execute(
                 "UPDATE nominations SET stage = ?, reason = ?, updated_at = ? WHERE id = ?",
@@ -515,15 +713,42 @@ class Store:
                     stamp,
                 ),
             )
-            # Retention, enforced at the moment it becomes due. ACCEPTED is the
-            # only stage with no further review outstanding, so it is the only one
-            # that purges - a RETURNED nomination keeps its evidence because the
-            # student is expected to resubmit it, and making them re-upload
-            # everything would be a penalty the guide does not impose.
-            if destination is Stage.ACCEPTED:
+            # A submission is the moment a document becomes a claim, so it is
+            # the moment the ledger records one. A draft is not a submission
+            # (design rules §2, rule 3), so nothing is written before this.
+            if action is Action.SUBMIT:
+                self._record_claims(self._connection, record, destination, stamp)
+
+            # The ledger tracks where the nomination it belongs to has got to,
+            # which is the whole of what a later reviewer needs from it.
+            self._connection.execute(
+                "UPDATE claim_ledger SET outcome = ?, settled_at = ? WHERE nomination_id = ?",
+                (
+                    destination.value,
+                    stamp if destination in SETTLED_STAGES else "",
+                    nomination_id,
+                ),
+            )
+
+            # Retention, enforced at the moment it becomes due. ACCEPTED and
+            # REJECTED are the stages with no further review outstanding, so they
+            # are the ones that purge - a RETURNED nomination keeps its evidence
+            # because the student is expected to resubmit it, and making them
+            # re-upload everything would be a penalty the guide does not impose.
+            #
+            # The ledger row survives this deliberately: it holds a hash, not a
+            # page, and the approved prior claim is precisely the case a later
+            # reviewer has no other way to learn about (docs/data_gaps.md §7).
+            if destination in SETTLED_STAGES:
                 self._connection.execute(
                     "DELETE FROM evidence WHERE nomination_id = ?", (nomination_id,)
                 )
+
+        # After the commit, and never inside it. Measuring a page renders it, which
+        # is far too slow to hold a write transaction open for, and a measurement
+        # that fails must lose one training sample rather than a person's decision.
+        if settling and held:
+            self._record_for_learning(record, destination, held)
 
         return self.get(nomination_id)  # type: ignore[return-value]
 
@@ -538,21 +763,43 @@ class Store:
         media_type: str,
         label: str,
         body: bytes,
+        credential_id: str = "",
+        document_type: str = "",
+        issuer: str = "",
     ) -> None:
-        """Hold one document against a live nomination, replacing any earlier copy."""
+        """Hold one document against a live nomination, replacing any earlier copy.
+
+        ``credential_id`` is whatever identifier Stage A read off the page; it is
+        folded here so every row stores the comparable form and no caller has to
+        remember to.
+        """
         with self._connection as connection:
             connection.execute(
                 """
                 INSERT INTO evidence (nomination_id, document_id, media_type, label,
-                                      body, added_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                                      body, credential_id, document_type, issuer,
+                                      added_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (nomination_id, document_id) DO UPDATE SET
-                    media_type = excluded.media_type,
-                    label      = excluded.label,
-                    body       = excluded.body,
-                    added_at   = excluded.added_at
+                    media_type    = excluded.media_type,
+                    label         = excluded.label,
+                    body          = excluded.body,
+                    credential_id = excluded.credential_id,
+                    document_type = excluded.document_type,
+                    issuer        = excluded.issuer,
+                    added_at      = excluded.added_at
                 """,
-                (nomination_id, document_id, media_type, label, body, _now()),
+                (
+                    nomination_id,
+                    document_id,
+                    media_type,
+                    label,
+                    body,
+                    normalise_credential(credential_id),
+                    document_type,
+                    issuer,
+                    _now(),
+                ),
             )
 
     def read_evidence(self, nomination_id: str, document_id: str) -> EvidenceFile | None:
@@ -569,13 +816,15 @@ class Store:
             label=row["label"],
             body=row["body"],
             added_at=row["added_at"],
+            credential_id=row["credential_id"],
         )
 
     def list_evidence(self, nomination_id: str) -> list[EvidenceFile]:
         """What is held against one nomination, without the bytes."""
         rows = self._connection.execute(
             """
-            SELECT document_id, media_type, label, added_at, length(body) AS size
+            SELECT document_id, media_type, label, credential_id, added_at,
+                   length(body) AS size
             FROM evidence WHERE nomination_id = ? ORDER BY added_at
             """,
             (nomination_id,),
@@ -588,6 +837,7 @@ class Store:
                 body=b"",
                 added_at=row["added_at"],
                 size=row["size"],
+                credential_id=row["credential_id"],
             )
             for row in rows
         ]
@@ -605,6 +855,207 @@ class Store:
                 "DELETE FROM evidence WHERE nomination_id = ?", (nomination_id,)
             )
             return cursor.rowcount
+
+    # ----------------------------------------------------------------------
+    # The claim ledger (docs/data_gaps.md §7)
+    # ----------------------------------------------------------------------
+
+    @staticmethod
+    def _record_claims(
+        connection: sqlite3.Connection,
+        record: Nomination,
+        stage: Stage,
+        stamp: str,
+    ) -> None:
+        """Copy this nomination's held documents into the ledger.
+
+        Idempotent: a nomination that is returned, reopened and submitted again
+        writes the same rows a second time, and the conflict clause reopens them
+        rather than duplicating them.
+        """
+        connection.execute(
+            """
+            INSERT INTO claim_ledger (content_hash, credential_id, label,
+                                      nomination_id, student_id, category,
+                                      outcome, recorded_at, settled_at)
+            SELECT document_id, credential_id, label, ?, ?, ?, ?, ?, ''
+            FROM evidence WHERE nomination_id = ?
+            ON CONFLICT (nomination_id, content_hash) DO UPDATE SET
+                credential_id = excluded.credential_id,
+                label         = excluded.label,
+                outcome       = excluded.outcome,
+                settled_at    = ''
+            """,
+            (
+                record.id,
+                record.student_id,
+                record.category,
+                stage.value,
+                stamp,
+                record.id,
+            ),
+        )
+
+    def record_claims(self, nomination_id: str) -> int:
+        """Record a submitted nomination's documents. Returns how many are held.
+
+        Called on submission, and again when a document is attached to a
+        nomination that is already with a reviewer - which is the only other way
+        a page can join a live claim.
+        """
+        record = self.get(nomination_id)
+        if record is None:
+            raise KeyError(nomination_id)
+        if record.stage is Stage.DRAFT:
+            return 0
+        with self._connection as connection:
+            self._record_claims(connection, record, record.stage, _now())
+        return len(self.list_evidence(nomination_id))
+
+    def _held_for_learning(self, nomination_id: str) -> list[tuple[str, str, str, str, bytes]]:
+        """Every held page with what Stage A made of it, bytes included."""
+        rows = self._connection.execute(
+            "SELECT document_id, media_type, document_type, issuer, body FROM evidence"
+            " WHERE nomination_id = ? ORDER BY added_at",
+            (nomination_id,),
+        ).fetchall()
+        return [
+            (
+                row["document_id"],
+                row["media_type"],
+                row["document_type"],
+                row["issuer"],
+                row["body"],
+            )
+            for row in rows
+        ]
+
+    @staticmethod
+    def _record_for_learning(
+        record: Nomination,
+        stage: Stage,
+        held: list[tuple[str, str, str, str, bytes]],
+    ) -> None:
+        """Measure each settled page and add it to the learning corpus.
+
+        Every failure here is swallowed and logged. This is a background
+        improvement to a future suggestion, and nothing about it is worth failing
+        a decision a person just made - so an unrenderable page, a missing
+        optional dependency and a locked database all end the same way: no row,
+        and a line in the log.
+        """
+        try:
+            from src.learning.features import profile_document
+            from src.learning.store import get_learning_store
+
+            corpus = get_learning_store()
+            for document_id, media_type, document_type, issuer, body in held:
+                kind = MEDIA_TYPE_KINDS.get(media_type, "")
+                if not kind:
+                    continue
+                corpus.record(
+                    profile=profile_document(body, document_id, kind),
+                    nomination_id=record.id,
+                    student_id=record.student_id,
+                    category=record.category,
+                    outcome=stage.value,
+                    document_type=document_type,
+                    issuer=issuer,
+                )
+        except Exception as error:  # noqa: BLE001 - a decision never fails for this
+            logger.warning(
+                "The learning corpus was not written for %s: %s",
+                record.id,
+                type(error).__name__,
+            )
+
+    def prior_uses(
+        self,
+        content_hash: str,
+        credential_id: str = "",
+        exclude_nomination_id: str = "",
+        student_id: str = "",
+    ) -> list[PriorUse]:
+        """Earlier nominations holding this document, oldest first.
+
+        Two equalities, never a similarity: the same bytes, or the same credential
+        identifier printed on a differently-encoded file. Nothing is scored and
+        nothing is inferred, which is why this check carries no false-positive
+        cost (contrast design rules §8).
+        """
+        folded = normalise_credential(credential_id)
+        rows = self._connection.execute(
+            """
+            SELECT * FROM claim_ledger
+            WHERE (content_hash = ? OR (credential_id <> '' AND credential_id = ?))
+              AND nomination_id <> ?
+            ORDER BY recorded_at, entry_id
+            """,
+            (content_hash, folded, exclude_nomination_id),
+        ).fetchall()
+
+        found: list[PriorUse] = []
+        for row in rows:
+            matched = (
+                MatchKind.CONTENT_HASH
+                if row["content_hash"] == content_hash
+                else MatchKind.CREDENTIAL_ID
+            )
+            stage = Stage(row["outcome"])
+            found.append(
+                PriorUse(
+                    nomination_id=row["nomination_id"],
+                    category=row["category"],
+                    outcome=stage.value,
+                    outcome_label=STAGE_LABELS[stage],
+                    recorded_at=row["recorded_at"],
+                    settled_at=row["settled_at"],
+                    matched_on=matched,
+                    same_student=bool(student_id) and row["student_id"] == student_id,
+                )
+            )
+        return found
+
+    def claim_history(self, nomination_id: str) -> list[ClaimHistory]:
+        """What every document in one packet has already been claimed for.
+
+        Documents are read from the evidence held against the nomination, and -
+        once that has been purged - from the nomination's own ledger rows, so the
+        report survives the decision that deletes the pages.
+        """
+        record = self.get(nomination_id)
+        if record is None:
+            raise KeyError(nomination_id)
+
+        held = [
+            (item.document_id, item.label, item.credential_id)
+            for item in self.list_evidence(nomination_id)
+        ]
+        if not held:
+            held = [
+                (row["content_hash"], row["label"], row["credential_id"])
+                for row in self._connection.execute(
+                    "SELECT content_hash, label, credential_id FROM claim_ledger"
+                    " WHERE nomination_id = ? ORDER BY entry_id",
+                    (nomination_id,),
+                )
+            ]
+
+        return [
+            ClaimHistory(
+                document_id=document_id,
+                label=label,
+                uses=tuple(
+                    self.prior_uses(
+                        content_hash=document_id,
+                        credential_id=credential_id,
+                        exclude_nomination_id=nomination_id,
+                        student_id=record.student_id,
+                    )
+                ),
+            )
+            for document_id, label, credential_id in held
+        ]
 
     def set_check(
         self,

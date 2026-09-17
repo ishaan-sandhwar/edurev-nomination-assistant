@@ -51,20 +51,48 @@ def _text_route():
     return _tfidf
 
 
+def _with_precedent(ranking: SuggestionSet, extraction: Extraction) -> SuggestionSet:
+    """Add what the committee has accepted before, when there is enough of it.
+
+    A fourth layer on the cascade, and the only one that improves on its own. It
+    adds and never removes: a category the rules put forward keeps its place, and
+    precedent can only introduce categories or raise them. The self-fulfilling
+    filter that would otherwise follow is designed against in
+    src/learning/precedent.py, and rule 7 is why.
+
+    Degrades to the ranking it was given if the corpus is unavailable for any
+    reason. A student who uploaded a certificate must never see an error because a
+    background improvement could not be consulted.
+    """
+    try:
+        from src.learning.precedent import apply_precedent
+        from src.learning.store import get_learning_store
+
+        return apply_precedent(
+            ranking,
+            get_learning_store(),
+            document_type=extraction.document_type.value,
+            issuer=extraction.value("organization") or "",
+        )
+    except Exception as error:  # noqa: BLE001 - any failure degrades to the ranking
+        logger.info("No precedent available: %s", type(error).__name__)
+        return ranking
+
+
 def suggest(extraction: Extraction, document_text: str = "") -> SuggestionSet:
     """Rank the categories one document could support, by the strongest route available."""
     from_rules = suggest_from_extraction(extraction)
     if from_rules.suggestions:
-        return from_rules
+        return _with_precedent(from_rules, extraction)
 
     if not document_text.strip():
-        return from_rules
+        return _with_precedent(from_rules, extraction)
 
     route = _text_route()
     if route is None:
-        return from_rules
+        return _with_precedent(from_rules, extraction)
 
-    return route.suggest(extraction.document_id, document_text)
+    return _with_precedent(route.suggest(extraction.document_id, document_text), extraction)
 
 
 def reset_cache() -> None:
