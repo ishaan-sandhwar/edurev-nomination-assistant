@@ -34,6 +34,12 @@ CRITERIA: Final[str] = "criteria.md"
 # amount of text matching outranks a known document type.
 WEIGHT_DOCUMENT_TYPE: Final[float] = 1.0
 WEIGHT_SECONDARY_TYPE: Final[float] = 0.55
+# A route the criteria admit only once a further condition holds - a school's
+# recommendation, a proctored examination, a grade already on record - none of
+# which a document type can confirm on its own. Ranked below a secondary reading
+# rather than dropped, because the condition may well hold and closing the route
+# would decide against the student on a fact nobody has checked yet.
+WEIGHT_CONDITIONED_TYPE: Final[float] = 0.40
 WEIGHT_FIELD: Final[float] = 0.7
 WEIGHT_TEXT: Final[float] = 0.3
 
@@ -54,8 +60,11 @@ DOCUMENT_TYPE_ROUTES: Final[dict[DocumentType, tuple[tuple[Category, float, str]
         ),
         (
             Category.GRADE_UPGRADATION,
-            WEIGHT_SECONDARY_TYPE,
-            f"{CRITERIA} §8 row 5 covers completed national and international certifications",
+            WEIGHT_CONDITIONED_TYPE,
+            f"{CRITERIA} §8 rows 5 and 6 admit a completed certification, but only as "
+            "the school recommends it, or as a proctored certification with at least "
+            "B+ already held in the mapped course. An ordinary course completion does "
+            "not carry either on its face, so this ranks below prior learning",
         ),
     ),
     DocumentType.INTERNSHIP_OFFER_LETTER: (

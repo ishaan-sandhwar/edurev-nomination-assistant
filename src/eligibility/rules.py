@@ -38,6 +38,7 @@ from src.eligibility.constants import (
     RPL_MAX_EXEMPTED_COURSES,
     RPL_REQUIRED_EXAM_GRADE,
 )
+from src.eligibility.matrices import GradeUpCategory, grade_up_benefit, grade_up_rows
 from src.schemas import (
     Achievement,
     Category,
@@ -530,8 +531,36 @@ def rule_recognition_of_prior_learning(
 # --------------------------------------------------------------------------
 
 
+def _stated_grade_up_route(achievement: Achievement) -> tuple[GradeUpCategory | None, list[Flag]]:
+    """The route the student named, or None with a flag if it is not one we know."""
+    stated = achievement.grade_up_route.strip().lower()
+    if not stated:
+        return None, []
+    try:
+        return GradeUpCategory(stated), []
+    except ValueError:
+        return None, [
+            Flag(
+                code="GRADE_UP_ROUTE_UNRECOGNISED",
+                kind=FlagKind.MISSING_INPUT,
+                message=(
+                    f"{stated!r} is not one of the achievement types the published table "
+                    f"grades. The nine it does grade are: "
+                    f"{', '.join(item.label for item in GradeUpCategory)}."
+                ),
+                source=f"{GUIDE} section 8",
+            )
+        ]
+
+
 def rule_grade_upgradation(profile: StudentProfile, achievement: Achievement) -> RuleOutput:
-    """Grade Upgradation: CGPA floor and the mark-sheet timing bar."""
+    """Grade Upgradation: CGPA floor, mark-sheet timing, and the published benefit cell.
+
+    The category is nine different schemes sharing one name. Which one applies, and
+    the level within it, decide the whole benefit - so where the student names the
+    route this returns the printed row rather than a generic sentence. The matrix
+    that does the lookup was transcribed and tested long before anything called it.
+    """
     requirements = [
         cgpa_requirement(profile, Category.GRADE_UPGRADATION),
         flag_requirement(
@@ -548,11 +577,47 @@ def rule_grade_upgradation(profile: StudentProfile, achievement: Achievement) ->
             field_label="Final mark sheet status",
         ),
     ]
-    advisories = [
-        "Publications and patents are graded on external markers: Scopus quartile (Q1-Q4) "
-        "for papers, and filed / published / granted status for patents.",
-    ]
-    return requirements, ["Grade upgradation in a mapped course"], advisories, []
+
+    route, flags = _stated_grade_up_route(achievement)
+
+    if route is None:
+        # The advisory used to name publications and patents only, which read as
+        # though those were the routes. They are two of nine, and not the common
+        # two: an industry certification carrying an examination, revenue already
+        # earned, and a top-three finish in a technical competition all reach the
+        # same benefit.
+        return (
+            requirements,
+            ["Grade upgradation in a mapped course"],
+            [
+                "The published table grades nine different achievements, each on its own "
+                "scale: " + ", ".join(item.label for item in GradeUpCategory) + ".",
+                "Naming which one this is, and its level, returns the exact benefit the "
+                "table prints instead of this general answer.",
+            ],
+            flags,
+        )
+
+    row, row_flags = grade_up_benefit(route, achievement.grade_up_level)
+    flags.extend(row_flags)
+
+    if row is None:
+        levels = ", ".join(item.level for item in grade_up_rows(route))
+        return (
+            requirements,
+            ["Grade upgradation in a mapped course"],
+            [
+                f"No row of the published table covers {route.label} at "
+                f"{achievement.grade_up_level.strip() or 'an unstated level'}. "
+                f"The levels it grades are: {levels or 'none - this route is not tabled'}."
+            ],
+            flags,
+        )
+
+    advisories = [f"Published row: {route.label} - {row.level}."]
+    if row.course_note:
+        advisories.append(row.course_note)
+    return requirements, [row.benefit], advisories, flags
 
 
 # --------------------------------------------------------------------------

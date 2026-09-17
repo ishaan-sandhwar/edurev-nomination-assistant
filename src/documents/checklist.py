@@ -27,6 +27,37 @@ from enum import Enum
 from src.eligibility.constants import CATEGORY_LABELS, GUIDE
 from src.schemas import Achievement, Category, Flag, FlagKind
 
+# The checklist codes some trained document type can answer, and so the codes an
+# upload can tick off by itself.
+#
+# Written out as strings rather than derived from the classifier's own map,
+# because importing anything under src.extraction from here closes an import
+# cycle: src/extraction/__init__.py loads the pipeline, and the pipeline reads
+# this module's codes. So the two lists are bound by a test instead -
+# ``test_the_readable_codes_match_the_classifier`` in tests/test_checklist.py
+# fails the build if a document type is mapped and this set is not updated.
+#
+# The gap this leaves is the point of ``is_machine_readable`` below. Most codes in
+# CHECKLISTS have no document type at all - a syllabus, an hours record, a business
+# registration - and no upload can ever tick them off.
+MACHINE_READABLE_CODES: frozenset[str] = frozenset(
+    {
+        "ACHIEVEMENT_CERTIFICATE",
+        "SCORECARD",
+        "OFFER_LETTER",
+        "BANK_STATEMENT",
+        "STIPEND_PROOF",
+        "ITR",
+        "ORG_80G_CERTIFICATE",
+        "UNDERTAKING",
+        "ADMIT_CARD",
+        "GEOTAGGED_PHOTOS",
+        "PUBLICATION_PROOF",
+        "PATENT_PROOF",
+    }
+)
+
+
 
 class Necessity(str, Enum):
     """How firmly a document is needed."""
@@ -90,6 +121,19 @@ class DocumentRequirement:
         return self.evidence_kind is EvidenceKind.UPLOAD
 
     @property
+    def is_machine_readable(self) -> bool:
+        """True when Stage A can recognise a file as satisfying this requirement.
+
+        The distinction the packet meter turns on. A student who uploads an offer
+        letter has it read and ticked off; a student who uploads the course syllabus
+        has it held for the reviewer and nothing else, because no classifier types a
+        syllabus. Both are uploads. Only the first can be
+        confirmed by machine, and a meter that does not know the difference tells
+        the second student they have supplied nothing.
+        """
+        return self.is_upload and self.code in MACHINE_READABLE_CODES
+
+    @property
     def is_supplyable_now(self) -> bool:
         """False for a condition that cannot exist yet, so it is never a gap."""
         return self.evidence_kind is not EvidenceKind.FUTURE_EVENT
@@ -97,11 +141,24 @@ class DocumentRequirement:
 
 @dataclass(frozen=True)
 class ChecklistResult:
-    """The packet status for one category."""
+    """The packet status for one category.
+
+    ``supplied`` is everything present, however that was established. ``read`` and
+    ``stated`` say which of the two ways it was: a document Stage A recognised, or
+    a file the student uploaded against a requirement no classifier can type. They
+    are kept apart because they are not the same evidence - one is the system's
+    reading, the other is the student saying which row a file answers - and an
+    interface that renders them identically is overstating the second. Nothing
+    here treats the student's assignment as verified.
+    """
 
     category: Category
     required: list[DocumentRequirement] = field(default_factory=list)
     supplied: list[DocumentRequirement] = field(default_factory=list)
+    # A document Stage A classified as answering this requirement.
+    read: list[DocumentRequirement] = field(default_factory=list)
+    # A requirement the student uploaded a file against. Their assignment, not a reading.
+    stated: list[DocumentRequirement] = field(default_factory=list)
     missing: list[DocumentRequirement] = field(default_factory=list)
     not_applicable: list[DocumentRequirement] = field(default_factory=list)
     # Conditions that cannot be met yet. Held apart from `missing` so a student is
@@ -134,19 +191,45 @@ class ChecklistResult:
         applicable = len(self.supplied) + len(self.missing)
         return len(self.supplied) / applicable if applicable else 0.0
 
+    # -- the upload meter --------------------------------------------------
+    #
+    # What the bar on the student's screen counts, and it is deliberately not
+    # everything above. A CGPA is not uploaded - it is typed into the form and
+    # confirmed against UMS by the Committee - and an RPL examination sat after
+    # acceptance cannot exist yet. Counting either against a student produces a
+    # bar that cannot reach the end however much they do, which reads as "you
+    # have done nothing" and is the opposite of what design rules §2 rule 7 asks
+    # this interface to say.
+
+    @property
+    def upload_required(self) -> list[DocumentRequirement]:
+        """The applicable requirements a file can actually satisfy."""
+        return [
+            item for item in self.required if item.is_upload and item.is_supplyable_now
+        ]
+
+    @property
+    def upload_supplied(self) -> list[DocumentRequirement]:
+        """Those of them that are present."""
+        codes = {item.code for item in self.supplied}
+        return [item for item in self.upload_required if item.code in codes]
+
+    @property
+    def upload_ratio(self) -> float:
+        """Fraction of the upload requirements present. Reaches 1.0, by design."""
+        needed = len(self.upload_required)
+        return len(self.upload_supplied) / needed if needed else 1.0
+
+    @property
+    def on_record_outstanding(self) -> list[DocumentRequirement]:
+        """Academic-record values not yet stated. Listed, never in the bar."""
+        codes = {item.code for item in self.supplied}
+        return [item for item in self.stated_on_record if item.code not in codes]
+
 
 # --------------------------------------------------------------------------
 # Shared entries
 # --------------------------------------------------------------------------
-
-NOMINATION_FORM = DocumentRequirement(
-    code="NOMINATION_FORM",
-    label="Completed nomination form",
-    necessity=Necessity.REQUIRED,
-    provenance=Provenance.PROVISIONAL,
-    note="The prescribed forms have been requested from the Division of Academic Affairs "
-    "but not received. Confirm the current form before submitting.",
-)
 
 UNDERTAKING = DocumentRequirement(
     code="UNDERTAKING",
@@ -240,7 +323,6 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             provenance=Provenance.PUBLISHED,
             serves_requirement="GEOTAGGED_EVIDENCE",
         ),
-        NOMINATION_FORM,
     ),
     Category.REVENUE_GENERATION: (
         DocumentRequirement(
@@ -260,11 +342,32 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             serves_requirement="REVENUE_SLAB",
         ),
         DocumentRequirement(
+            code="BUSINESS_REGISTRATION",
+            label="Business licence or registration (GST, Udyam, firm or trade registration)",
+            necessity=Necessity.CONDITIONAL,
+            provenance=Provenance.PUBLISHED,
+            condition="the revenue was earned through a registered business rather than "
+            "individual freelance or professional work",
+            serves_requirement="INCOME_NOT_FAMILY_BUSINESS",
+            note="The criteria name a licence and a registration among the accepted proofs. "
+            "A registration in the student's own name is also the document that separates "
+            "their venture from the family business the criteria exclude.",
+        ),
+        DocumentRequirement(
             code="FAMILY_BUSINESS_DECLARATION",
             label="Declaration that the revenue is not family business income",
             necessity=Necessity.REQUIRED,
             provenance=Provenance.DERIVED,
             serves_requirement="INCOME_NOT_FAMILY_BUSINESS",
+        ),
+        DocumentRequirement(
+            code="REVENUE_ACTIVITY_DESCRIPTION",
+            label="Description of the revenue-generating activity",
+            necessity=Necessity.REQUIRED,
+            provenance=Provenance.DERIVED,
+            note="Stage C maps the revenue claim to a course from this text. The amount "
+            "fixes the slab and says nothing about which course fits, so without the "
+            "activity described there is nothing for the mapping to read.",
         ),
         DocumentRequirement(
             code="CLIENT_INVOICES",
@@ -275,7 +378,6 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             "consistency is the only available signal. Additional independent evidence "
             "strengthens the packet.",
         ),
-        NOMINATION_FORM,
     ),
     Category.INTERNSHIP_BEYOND_CURRICULUM: (
         DocumentRequirement(
@@ -309,7 +411,6 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             provenance=Provenance.DERIVED,
             note="Stage C maps the internship to a course from this text.",
         ),
-        NOMINATION_FORM,
     ),
     Category.NPTEL_MOOC: (
         _certificate(
@@ -333,7 +434,27 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             provenance=Provenance.DERIVED,
             note="Stage C maps the certification to a course from its syllabus units.",
         ),
-        NOMINATION_FORM,
+        # The Manual names these two in the category's eligibility, beside proof of
+        # completion (which the certificate already is), and requires both for a
+        # complete course equivalence. They stand where an invented "nomination
+        # form" stood until 14 September 2026 - see _condition_holds.
+        DocumentRequirement(
+            code="UNDERTAKING",
+            label="Signed undertaking form",
+            necessity=Necessity.CONDITIONAL,
+            provenance=Provenance.PUBLISHED,
+            condition="complete course equivalence is claimed",
+            note="Listed in the Manual's NPTEL / Proctored MOOC criteria with proof of "
+            "registration and completion, and required for complete course equivalence.",
+        ),
+        DocumentRequirement(
+            code="EXAM_REGISTRATION_PROOF",
+            label="Proof of registration for the proctored examination",
+            necessity=Necessity.CONDITIONAL,
+            provenance=Provenance.PUBLISHED,
+            condition="complete course equivalence is claimed",
+            note="Required with the undertaking for complete course equivalence.",
+        ),
     ),
     Category.PROJECTS: (
         _certificate("Certificate showing the position secured"),
@@ -360,9 +481,40 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             note="Carried over from the Duty Leave checklist, which the guide publishes in "
             "full and which requires geo-tagged photographs.",
         ),
-        NOMINATION_FORM,
     ),
+    # The criteria list nine routes to a grade upgradation, and only two of them
+    # are a publication or a patent. Certifications, proctored certifications,
+    # hackathon positions and copyrights are evidenced by the achievement document
+    # itself, so a checklist holding only PUBLICATION_PROOF and PATENT_PROOF asks a
+    # student with an Oracle certificate for two things they do not have and counts
+    # the certificate they did attach as nothing. Routes 7-9 - recruitment exam,
+    # full-term placement, industry grade assessment - are reached through UMS
+    # Placement Services rather than through this nomination, so no document is
+    # listed for them here.
     Category.GRADE_UPGRADATION: (
+        DocumentRequirement(
+            code="ACHIEVEMENT_CERTIFICATE",
+            label="Certificate of the achievement claimed",
+            necessity=Necessity.CONDITIONAL,
+            provenance=Provenance.PUBLISHED,
+            condition="the claim rests on a certification, a hackathon position, a "
+            "copyright or a design rather than on a publication or a patent",
+            note="For a certification, the level (international or national). For a "
+            "hackathon, the position: the criteria grant nothing for participation "
+            "alone, only 1st, 2nd or 3rd. For a copyright or design, that it is "
+            "published.",
+        ),
+        DocumentRequirement(
+            code="MAPPED_COURSE_GRADE",
+            label="Grade already held in the course to be upgraded",
+            necessity=Necessity.CONDITIONAL,
+            provenance=Provenance.PUBLISHED,
+            condition="the claim rests on a proctored certification",
+            evidence_kind=EvidenceKind.ACADEMIC_RECORD,
+            note="That route requires at least B+ in the mapped course. The grade is "
+            "already held by the University: state it and the Standing Committee "
+            "confirms it against UMS. This system does not read UMS.",
+        ),
         DocumentRequirement(
             code="PUBLICATION_PROOF",
             label="Publication record showing the Scopus quartile (Q1-Q4)",
@@ -379,7 +531,6 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             condition="the claim rests on a patent",
             note="Verifiable against the patent office record.",
         ),
-        NOMINATION_FORM,
     ),
     # Recognition of Prior Learning is the category where the packet is mostly not
     # documents. An exemption decided on the academic record needs no upload at
@@ -402,8 +553,8 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             necessity=Necessity.CONDITIONAL,
             provenance=Provenance.PROVISIONAL,
             evidence_kind=EvidenceKind.ACADEMIC_RECORD,
-            condition="Applies where the criteria sheet names prerequisite subjects for "
-            "the course claimed.",
+            condition="the criteria sheet names prerequisite subjects for the course "
+            "claimed",
             note="Which subjects gate which course is set by the RPL criteria sheet. It "
             "has been requested from the Division of Academic Affairs and not received, "
             "so no subject list is stated here rather than one being guessed.",
@@ -413,17 +564,17 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             label="Evidence of prior learning held outside the University record",
             necessity=Necessity.CONDITIONAL,
             provenance=Provenance.PUBLISHED,
-            condition="Applies when the claim rests on a certificate, employment or "
-            "training the University does not already hold. A claim resting on the "
-            "academic record alone needs no file.",
+            condition="the claim rests on a certificate, employment or training the "
+            "University does not already hold; a claim resting on the academic "
+            "record alone needs no file",
         ),
         DocumentRequirement(
             code="COURSE_SYLLABUS",
             label="Syllabus of the prior learning, for mapping",
             necessity=Necessity.CONDITIONAL,
             provenance=Provenance.DERIVED,
-            condition="Applies with the prior-learning evidence: Stage C maps a "
-            "syllabus, and a claim on the academic record has none to map.",
+            condition="prior-learning evidence is being supplied - Stage C maps a "
+            "syllabus, and a claim on the academic record has none to map",
             note="Not named in the guide. Derived from the rule that the exemption is "
             "granted in a mapped course: identifying candidate courses needs the "
             "syllabus of what was learned.",
@@ -438,7 +589,6 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             note="Sat after the nomination is accepted, so it cannot be supplied now and "
             "is not counted against the packet. The exemption still depends on it.",
         ),
-        NOMINATION_FORM,
     ),
     Category.SEMESTER_ABROAD: (
         DocumentRequirement(
@@ -463,7 +613,6 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             provenance=Provenance.DERIVED,
             serves_requirement="NO_BACKLOGS",
         ),
-        NOMINATION_FORM,
     ),
     Category.ATTENDANCE_BENEFIT_10_PERCENT: (
         DocumentRequirement(
@@ -475,7 +624,6 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             "granted against an achievement, so evidence of that achievement is the one "
             "document it necessarily needs.",
         ),
-        NOMINATION_FORM,
     ),
 }
 
@@ -496,6 +644,20 @@ CHECKLIST_NOT_PUBLISHED_FLAG = Flag(
 # --------------------------------------------------------------------------
 
 
+# Which Grade Upgradation routes each route-specific document belongs to. The route
+# values are GradeUpCategory members; they are written out rather than imported so
+# this module keeps no dependency on the eligibility matrices, and
+# tests/test_checklist.py asserts the two stay in step.
+_GRADE_UP_ROUTE_DOCUMENTS: dict[str, frozenset[str]] = {
+    "PUBLICATION_PROOF": frozenset({"research_publication"}),
+    "PATENT_PROOF": frozenset({"patent"}),
+    "ACHIEVEMENT_CERTIFICATE": frozenset(
+        {"certification", "proctored_certification", "hackathon", "copyright_design"}
+    ),
+    "MAPPED_COURSE_GRADE": frozenset({"proctored_certification"}),
+}
+
+
 def _condition_holds(document: DocumentRequirement, achievement: Achievement) -> bool | None:
     """Decide whether a conditional document applies to this achievement.
 
@@ -510,14 +672,32 @@ def _condition_holds(document: DocumentRequirement, achievement: Achievement) ->
         return achievement.seeks_duty_leave
     if document.code == "ITR":
         return None  # depends on what the bank statement shows
-    if document.code in ("PUBLICATION_PROOF", "PATENT_PROOF"):
-        return None  # depends on which claim the student is making
+    if document.code == "BUSINESS_REGISTRATION":
+        # Nothing on the achievement says whether the revenue came from a registered
+        # business or from freelance work, and inventing a field to guess with would
+        # be worse than listing the document. A freelancer sees it with its condition
+        # attached; a business owner sees the proof their packet actually needs.
+        return None
+    if document.code in _GRADE_UP_ROUTE_DOCUMENTS:
+        # These four were undecidable while nothing on the achievement said which
+        # of the nine tabled routes was being claimed, so all four were listed and
+        # a student with a certificate was asked for a publication and a patent.
+        # The route is an input now. Where it is stated the answer is exact; where
+        # it is not, the old behaviour stands - listed, with its condition shown.
+        stated = achievement.grade_up_route.strip().lower()
+        if not stated:
+            return None
+        return stated in _GRADE_UP_ROUTE_DOCUMENTS[document.code]
     if document.code in ("PRIOR_LEARNING_EVIDENCE", "COURSE_SYLLABUS"):
         # A claim resting wholly on the academic record has no document behind it
         # and no syllabus to map. Asking for either would invent a requirement.
         return not achievement.rests_on_academic_record
     if document.code == "PREREQUISITE_SUBJECT_MARKS":
         return None  # the criteria sheet naming the subjects has not been received
+    if document.code in ("UNDERTAKING", "EXAM_REGISTRATION_PROOF"):
+        # The Manual ties both to complete course equivalence, and the achievement
+        # says whether that is what is sought.
+        return achievement.seeks_full_course_equivalence
     return None
 
 
@@ -542,14 +722,28 @@ def missing_documents(
     category: Category,
     achievement: Achievement,
     supplied_codes: set[str] | None = None,
+    stated_codes: set[str] | None = None,
 ) -> ChecklistResult:
     """Compare the packet against the checklist for this category.
 
-    ``supplied_codes`` holds the document codes already present in the packet;
-    in the assembled system these come from Stage A's classification of each
-    uploaded file.
+    ``supplied_codes`` holds the document codes Stage A read out of the uploaded
+    files. ``stated_codes`` holds the requirements the student uploaded a file
+    against by hand - the syllabus, a business registration, a record of hours
+    served: files no classifier can type, so the row they were attached to is the
+    only thing that says what they are.
+
+    The two are counted the same and reported apart. Counted the same because a
+    requirement the student holds is met whether or not this system can read it,
+    and a meter that ignored them could never reach its end. Reported apart
+    because they are not equally established, and the reviewer is entitled to see
+    which is which. Nothing here calls a student's mark verified.
     """
     supplied_codes = supplied_codes or set()
+    stated_codes = stated_codes or set()
+    # A code claimed both ways is a read document: the stronger evidence wins the
+    # label, and the student is not shown their own tick where a file was read.
+    stated_codes = stated_codes - supplied_codes
+    present = supplied_codes | stated_codes
     all_documents = CHECKLISTS.get(category, ())
     applicable = build_checklist(category, achievement)
     applicable_codes = {document.code for document in applicable}
@@ -557,12 +751,14 @@ def missing_documents(
     supplied = [
         document
         for document in applicable
-        if document.code in supplied_codes and document.is_supplyable_now
+        if document.code in present and document.is_supplyable_now
     ]
+    read = [document for document in supplied if document.code in supplied_codes]
+    stated = [document for document in supplied if document.code in stated_codes]
     missing = [
         document
         for document in applicable
-        if document.code not in supplied_codes and document.is_supplyable_now
+        if document.code not in present and document.is_supplyable_now
     ]
     # A condition nobody could have met yet is reported, not counted as a gap.
     pending = [document for document in applicable if not document.is_supplyable_now]
@@ -591,6 +787,8 @@ def missing_documents(
         category=category,
         required=applicable,
         supplied=supplied,
+        read=read,
+        stated=stated,
         missing=missing,
         not_applicable=not_applicable,
         pending=pending,

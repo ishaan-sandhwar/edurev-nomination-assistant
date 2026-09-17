@@ -26,8 +26,8 @@ STATUS_MARK: dict[RequirementStatus, str] = {
 
 DISCLAIMER = (
     "This is a preparation aid. It reports published criteria only. Every nomination "
-    "is decided by the Standing Committee, the Head of School and the Category "
-    "Incharge; nothing here is an approval or a rejection."
+    "is decided by the Standing Committee and then the Category Incharge; nothing "
+    "here is an approval or a rejection."
 )
 
 

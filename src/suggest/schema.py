@@ -37,6 +37,11 @@ class Evidence(str, Enum):
 
     DOCUMENT_TYPE = "document_type"  # the kind of document it turned out to be
     EXTRACTED_FIELD = "extracted_field"  # a value the document actually carried
+    # What the Standing Committee accepted before, for documents like this one.
+    # A count of decisions people made, so it is a fact - but a fact about other
+    # nominations rather than about this document, which is why it ranks below the
+    # two above and why its wording always says so (src/learning/precedent.py).
+    APPROVED_PRECEDENT = "approved_precedent"
     TEXT_MATCH = "text_match"  # wording in the document resembles the category
     NONE = "none"
 

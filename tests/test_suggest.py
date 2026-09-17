@@ -276,3 +276,43 @@ class TestNothingIsExcluded:
         result = suggest_from_extraction(extraction(document_type))
         assert not hasattr(result, "excluded")
         assert not hasattr(result, "ineligible")
+
+
+class TestGradeUpgradationIsConditioned:
+    """A completed course is prior learning first and a grade upgradation last.
+
+    criteria.md §8 admits a certification only as the school recommends it (row 5)
+    or as a proctored certification with at least B+ already held in the mapped
+    course (row 6). The portal's own achievement-type list for the category says
+    "Industry Certifications", not certifications at large. So an ordinary platform
+    course completion - a free Infosys Springboard course, say - supports prior
+    learning and MOOC equivalence outright, and grade upgradation only if a
+    condition nobody has checked yet turns out to hold.
+
+    The route is ranked, not removed. Dropping it would decide against the student
+    on that unchecked fact, which is the discouragement design rules §2 rule 7
+    forbids.
+    """
+
+    def suggestions(self) -> list:
+        return suggest_from_extraction(extraction(DocumentType.MOOC_CERTIFICATE)).suggestions
+
+    def test_prior_learning_outranks_grade_upgradation(self):
+        order = [item.category for item in self.suggestions()]
+        assert order.index(Category.RECOGNITION_OF_PRIOR_LEARNING) < order.index(
+            Category.GRADE_UPGRADATION
+        )
+
+    def test_mooc_equivalence_leads(self):
+        assert self.suggestions()[0].category is Category.NPTEL_MOOC
+
+    def test_grade_upgradation_is_still_offered(self):
+        """Ranked last is not the same as refused."""
+        assert Category.GRADE_UPGRADATION in {item.category for item in self.suggestions()}
+
+    def test_the_reason_names_the_condition_rather_than_the_refusal(self):
+        why = next(
+            item for item in self.suggestions() if item.category is Category.GRADE_UPGRADATION
+        ).why
+        assert "proctored" in why.lower()
+        assert "recommend" in why.lower()

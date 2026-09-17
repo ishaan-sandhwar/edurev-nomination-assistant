@@ -671,3 +671,58 @@ class TestHardRules:
                 assert result.unmet_reasons, f"{result.category} gave no reason"
                 assert len(result.unmet_reasons) == len(unsatisfied)
                 assert all(reason.strip() for reason in result.unmet_reasons)
+
+
+class TestGradeUpgradationRoutes:
+    """The category is nine schemes under one name, and the benefit is the row.
+
+    The matrix in ``matrices.py`` was transcribed and tested well before anything
+    called it: the rule returned one generic sentence and an advisory naming only
+    publications and patents, which are two of the nine and not the common two. An
+    industry certification carrying an examination, revenue already earned and a
+    top-three finish in a technical competition all reach the same benefit.
+    """
+
+    def evaluate(self, route: str = "", level: str = ""):
+        return evaluate_category(
+            STRONG_PROFILE,
+            Achievement(
+                category=Category.GRADE_UPGRADATION,
+                grade_up_route=route,
+                grade_up_level=level,
+                final_marksheet_issued=False,
+            ),
+            Category.GRADE_UPGRADATION,
+        )
+
+    def test_an_unstated_route_names_every_scheme_rather_than_two(self):
+        advisories = " ".join(self.evaluate().advisories).lower()
+        for scheme in ("proctored certification", "technical competition", "patent"):
+            assert scheme in advisories, scheme
+
+    def test_a_proctored_certification_returns_its_printed_row(self):
+        result = self.evaluate("proctored_certification", "B+ or above in the mapped course")
+        assert any("4 credits" in benefit for benefit in result.benefits)
+
+    def test_a_first_place_finish_returns_the_o_grade_row(self):
+        result = self.evaluate("hackathon", "Tier-I, 1st position")
+        assert any("O grade" in benefit for benefit in result.benefits)
+
+    def test_participation_alone_is_flagged_rather_than_refused(self):
+        """The table has no row for it. That is a flag, never a rejection."""
+        result = self.evaluate("hackathon", "participated")
+        assert "COMPETITION_PARTICIPATION_ONLY" in flag_codes(result)
+        assert result.status is not EligibilityStatus.NOT_YET_ELIGIBLE
+        assert result.benefits
+
+    def test_an_unknown_route_flags_and_lists_the_nine_that_are_graded(self):
+        result = self.evaluate("something_else", "x")
+        assert "GRADE_UP_ROUTE_UNRECOGNISED" in flag_codes(result)
+        message = next(
+            flag.message for flag in result.flags if flag.code == "GRADE_UP_ROUTE_UNRECOGNISED"
+        )
+        assert "Proctored certification" in message
+
+    def test_a_level_the_table_does_not_grade_says_which_levels_it_does(self):
+        advisories = " ".join(self.evaluate("research_publication", "Q9").advisories)
+        assert "Q1" in advisories

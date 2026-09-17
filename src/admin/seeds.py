@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.eligibility import constants
+from src.eligibility import constants, matrices
 from src.schemas import Category
 
 
@@ -52,6 +52,68 @@ def _revenue_entries() -> list[dict[str, Any]]:
                     f"the last teaching day."
                 ),
                 "source_reference": "criteria.md §3 (Manual p.7-8, revenue slab table)",
+            }
+        )
+    return entries
+
+
+_GRADE_UP_GROUP_TITLES: dict[str, str] = {
+    "patent": "Patent",
+    "research_publication": "Research publication (Scopus-indexed)",
+    "copyright_design": "Copyright or design registration",
+    "hackathon": "Hackathon placing",
+    "certification": "Certification, completed",
+    "proctored_certification": "Proctored certification",
+    "recruitment_exam": "Qualified national recruitment exam",
+    "full_term_internship": "Full-term paid internship or placement",
+    "industry_assessment": "Industry grade assessment",
+}
+
+
+def _grade_upgradation_entries() -> list[dict[str, Any]]:
+    """One catalogue entry per achievement route in the published matrix.
+
+    Derived from ``GRADE_UPGRADATION_MATRIX`` for the same reason
+    ``_revenue_entries`` is derived from ``REVENUE_SLABS``: that tuple is the
+    transcription the rule engine applies, so a catalogue built from it cannot
+    offer a route the engine does not honour, and cannot fall out of date behind
+    it either.
+
+    Grouped by route rather than emitted per row. The matrix has 22 rows and nine
+    routes; 22 catalogue cards would list "1 grade upgradation, up to A" seven
+    times over and bury the distinction that matters, which is *what you did*.
+    The levels within a route stay visible in ``description``, one line each.
+
+    This replaces a single hand-written entry that squashed all 22 rows into one
+    card reading "a 22-row matrix over patents, publications ...". That card was
+    accurate and told a student nothing they could act on.
+    """
+    grouped: dict[str, list[Any]] = {}
+    for row in matrices.GRADE_UPGRADATION_MATRIX:
+        grouped.setdefault(row.category.value, []).append(row)
+
+    entries: list[dict[str, Any]] = []
+    for route, rows in grouped.items():
+        levels = "; ".join(f"{row.level} - {row.benefit}" for row in rows)
+        entries.append(
+            {
+                "title": _GRADE_UP_GROUP_TITLES.get(route, route.replace("_", " ").title()),
+                "description": levels,
+                "criteria_summary": (
+                    f"CGPA {constants.MIN_CGPA[Category.GRADE_UPGRADATION]} or above. Claimed "
+                    "before programme completion and before the final mark sheet is "
+                    "issued; grades are updated at end of semester only. "
+                    + (
+                        "Only 1st, 2nd or 3rd position qualifies - participation alone "
+                        "earns no benefit. Tier-I: IITs, IISc, AIIMS, IISERs, DRDO, "
+                        "CSIR, DBT, ISRO and similar. Tier-II: central and state "
+                        "universities, NITs, top private universities by NIRF and NAAC. "
+                        "Tier-III: recognised colleges outside Tier I and II."
+                        if route == "hackathon"
+                        else ""
+                    )
+                ).strip(),
+                "source_reference": "criteria.md §8 (Manual grade upgradation matrix)",
             }
         )
     return entries
@@ -147,22 +209,7 @@ PUBLISHED_SEEDS: dict[Category, list[dict[str, Any]]] = {
             "source_reference": "criteria.md §7",
         },
     ],
-    Category.GRADE_UPGRADATION: [
-        {
-            "title": "Grade upgradation by achievement level",
-            "description": (
-                "A 22-row matrix over patents, Scopus-indexed publications, copyright "
-                "and design registrations, and Tier-I hackathon placings."
-            ),
-            "criteria_summary": (
-                "CGPA 5.0 or above. Claimed before programme completion and before the "
-                "final mark sheet is issued. Grades are updated at end of semester only. "
-                "The benefit ranges from one grade up to an O grade depending on the "
-                "achievement and the credit weight of the course."
-            ),
-            "source_reference": "criteria.md §8 (Manual grade upgradation matrix)",
-        },
-    ],
+    Category.GRADE_UPGRADATION: _grade_upgradation_entries(),
     Category.COMMUNITY_SERVICE: [
         {
             "title": constants.COMMUNITY_SERVICE_FIRST_YEAR_BENEFIT,
