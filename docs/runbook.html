@@ -505,7 +505,7 @@
     </p>
     <div class="stamp">
       <span><b>Updated</b> 17 September 2026</span>
-      <span><b>Tests</b> 1,173 passing</span>
+      <span><b>Tests</b> 1,211 passing</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
       <span><b>Issuers</b> 19 of 19 routed, 1 checked by signature</span>
     </div>
@@ -595,6 +595,10 @@
               <td>Oracle, through the CertView share mail. Nothing arrives until the certificate has been shared to the inbox.</td>
             </tr>
             <tr>
+              <td><code>VERIFICATION_DISCOVERY=1</code> and <code>TAVILY_API_KEY</code></td>
+              <td>The discovery agent. With the switch on, an upload whose issuer nothing covers starts a background run, at most once a week per issuer. Without a Tavily key the agent never searches: it works only from a QR address or one the Internal Team gives it. The Internal Team&rsquo;s <b>Research this issuer</b> button runs it whatever the switch says.</td>
+            </tr>
+            <tr>
               <td><code>VERIFICATION_SIGNED_QR_CHECK</code></td>
               <td>Infosys Springboard. <b>On by default and needs no switch</b>: the record signed into the certificate&rsquo;s QR code is checked on this laptop against the key Infosys publishes, and nothing is sent anywhere. Set it to <code>0</code> only to turn the check off.</td>
             </tr>
@@ -623,7 +627,7 @@
             <tr><td>Student</td><td><code>anon-0417</code></td><td>Prepare a nomination, attach evidence, save a draft, submit</td></tr>
             <tr><td>Standing Committee</td><td><code>sc-01</code></td><td>First review; pass on or return with a reason</td></tr>
             <tr><td>Category Incharge</td><td><code>incharge-01</code> + pick a category</td><td>Final decision on what the Committee passed on, in that one category; download the decision sheet</td></tr>
-            <tr><td>Internal Team</td><td><code>team-01</code></td><td>Maintain the benefit catalogue</td></tr>
+            <tr><td>Internal Team</td><td><code>team-01</code></td><td>Maintain the benefit catalogue; research unknown issuers and approve or reject the verification methods the agent finds</td></tr>
           </tbody>
         </table>
       </div>
@@ -1064,6 +1068,11 @@
               <td><span class="chip chip--unknown">all routed, forms unproven</span></td>
             </tr>
             <tr>
+              <td>Discovery agent &mdash; unknown issuers</td>
+              <td>LangGraph: QR or search &rarr; portal &rarr; recipe &rarr; control run &rarr; candidate for approval</td>
+              <td><span class="chip chip--unknown">built and tested; not yet run on a real unknown issuer</span></td>
+            </tr>
+            <tr>
               <td>Signed QR &mdash; Infosys Springboard</td>
               <td>Signature on the record in the QR code, checked offline against the published key</td>
               <td><span class="chip chip--unknown">proven on the issuer&rsquo;s sample, not yet a real certificate</span></td>
@@ -1246,6 +1255,26 @@
         </div>
 
         <div>
+          <p class="qa__q">Can it verify an issuer it has never seen? Could this be built in one prompt?</p>
+          <p class="qa__a">
+            It has an agent for exactly that: given a QR address or an issuer&rsquo;s name, it finds
+            the verification portal, reads the page, writes a recipe for looking a certificate up,
+            tests it, and keeps it. The one-prompt version of that agent tests the recipe with the
+            certificate under review and keeps it when the holder&rsquo;s name appears &mdash; and a
+            portal that says &ldquo;no record found for Asha Verma&rdquo; carries the name. On such a
+            portal a forged certificate passes, and every later one from that issuer passes with it.
+          </p>
+          <p class="qa__a">
+            So this agent runs every recipe first with an identifier that cannot exist. If the name
+            shows up for that, the page repeats its input and the recipe is refused &mdash; a test in
+            the suite builds that exact portal and shows the one-prompt check passing it and this one
+            refusing. What survives is a <b>candidate</b>, and only the Internal Team&rsquo;s approval,
+            with a stated reason, lets it confirm anything. Say that last part plainly: the agent finds
+            and tests; a person approves once; after that it runs on its own.
+          </p>
+        </div>
+
+        <div>
           <p class="qa__q">Is this just an API wrapper?</p>
           <p class="qa__a">
             The eligibility engine has no model in it at all. The page classifier is trained
@@ -1326,6 +1355,7 @@
         <li><span><b>"It verifies every certificate automatically."</b> It asks every issuer that publishes a way to be asked. Oracle waits on a share, and some documents have no register anywhere.</span></li>
         <li><span><b>"It reads your CGPA from UMS."</b> The standing on screen is an example record for the handle. The system never signs in to UMS.</span></li>
         <li><span><b>"Personal data is redacted before it reaches the AI."</b> Nothing is redacted yet. Say what leaves the laptop instead.</span></li>
+        <li><span><b>"It learns to verify any issuer by itself."</b> It finds and tests a method. A person approves it once, and only then does it confirm anything.</span></li>
       </ul>
     </section>
 
@@ -1336,6 +1366,26 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">17 Sep 2026</div>
+          <p class="log__what">
+            <b>A discovery agent for unknown issuers, built so a forged certificate cannot teach it.</b>
+            A LangGraph graph in <code>src/discovery/</code>: a QR address goes straight to reading
+            the portal, and only without one does it search (Tavily, when a key is set). The address
+            is screened first &mdash; https only, nothing private or local &mdash; and the browser
+            refuses every request off the portal&rsquo;s domain. The page, stripped of scripts and
+            hidden values, goes to whichever model <code>.env</code> configures, or to a rule-based
+            form reader; the recipe that comes back is refused if it points anywhere but the portal.
+            Then the sandbox: a control identifier shaped like the real one runs first, and a page
+            that shows the holder&rsquo;s name for it is an echo and is refused. What passes is saved
+            as a candidate, with no name, identifier or page text kept, and the Internal Team
+            approves or rejects it in their portal with a reason and an explicit confirmation. Only
+            an approved method is used at upload, for exactly that issuer. Run live through the
+            server: example.com via QR read by the real browser, the model reported no lookup, ended
+            at &ldquo;needs a person&rdquo;; a QR address to <code>127.0.0.1</code> was refused
+            unopened. <b>38 new tests.</b>
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">17 Sep 2026</div>
           <p class="log__what">

@@ -4,6 +4,47 @@ What was tried, what the numbers were, what it changed. Newest first.
 
 ---
 
+## 2026-09-17 (later) - a discovery agent, and the attack the one-prompt version falls to
+
+**Goal:** verify issuers the registry has never seen. Prompted by a batch coordinator's
+claim that the project could be rebuilt "in one prompt with 100% verification", and by a
+Gemini-written spec for a LangGraph agent: search for the portal, read the DOM, have
+GPT-4o write a recipe, test it with the certificate under review, save it when the name
+appears.
+
+**The flaw in that spec, demonstrated.** A portal that repeats its input - "No record
+found for Asha Verma" - carries the holder's name for a certificate that does not exist.
+`test_a_portal_that_echoes_the_name_never_becomes_a_candidate` builds that portal and a
+forged identifier:
+
+| Check | Forged identifier on an echoing portal |
+|---|---|
+| The spec's test: name appears after running the recipe | **passes** - and the recipe would be saved for every later certificate |
+| This agent: control identifier first | name appears for an identifier that cannot exist → recipe refused; the forged identifier is never sent |
+
+**What was built** (`src/discovery/`, LangGraph `StateGraph`): entry routes a QR address
+straight to `inspect_dom` and searches only without one (Ishaan's rule); addresses are
+screened before any fetch (https only, no private, loopback, link-local or credentialed
+hosts, DNS answers checked); the browser aborts every request off the portal's domain;
+the DOM is stripped of scripts and hidden values before a model sees it and
+instruction-shaped text is flagged; the recipe schema is closed and refuses any address
+off the portal's domain whatever the model says; the model is `providers.py`'s, with a
+rule-based form reader when none answers; the sandbox runs a shape-preserving control
+identifier first; what passes is a **candidate** until the Internal Team approves it with
+an explicit confirmation; only approved recipes are used at upload; no name, identifier
+or page text is stored.
+
+**Live, through the running server:** a QR address to example.com was read by the real
+async browser inside uvicorn, the model answered that the page has no lookup, and the run
+ended at "needs a person" in about 12 s. A QR address to `https://127.0.0.1:8000/…` was
+refused before anything opened. The model's honest "no form here" was first reported as a
+schema failure; fixed the same hour, with a test.
+
+**Not yet proven:** a real unknown issuer end to end (search needs `TAVILY_API_KEY`, not
+set on this laptop), and a recipe driven on a real portal with a real credential.
+
+**Tests:** 38 new; ruff and tsc clean.
+
 ## 2026-09-17 - a signature checked offline, proven on the issuer's own sample
 
 **Goal:** automatic verification for Infosys Springboard certificates, raised by Ishaan
