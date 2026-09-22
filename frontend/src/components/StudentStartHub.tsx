@@ -84,7 +84,7 @@ export function StudentStartHub({
             </div>
             <h2 className="start-hub__card-title">Option 1: Drop Document &amp; Let AI Detect</h2>
             <p className="start-hub__card-sub">
-              Upload your evidence first. Our Deep Document Intelligence will automatically identify your eligible category, extract candidate details &amp; biometrics, and build your draft.
+              Upload your evidence first. Our Deep Document Intelligence will suggest the category that fits, read your details, photo &amp; signature, and build your draft.
             </p>
           </div>
 

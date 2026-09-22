@@ -401,7 +401,7 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
             </div>
 
             <div className="stack">
-              <JourneyStepper stage={open.stage} stageLabel={open.stage_label} />
+              <JourneyStepper stage={open.stage} stageLabel={open.stage_label} history={open.history} />
 
               <IdentityPanel
                 identity={open.identity}

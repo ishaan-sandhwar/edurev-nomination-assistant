@@ -39,13 +39,16 @@ const BADGE: Record<MatchOutcome, string> = {
   no_record: "No record",
 };
 
-function Row({ item }: { item: FieldMatch }) {
+function Row({ item, onUms }: { item: FieldMatch; onUms: boolean }) {
   const both = item.outcome === "differs";
+  /* A match against the demo record says so, like every other badge built on it. */
+  const badge =
+    item.outcome === "matched" && !onUms ? "Matches demo record" : BADGE[item.outcome];
   return (
     <li className="match__row" data-outcome={item.outcome}>
       <div className="match__head">
         <span className="match__field">{item.label}</span>
-        <span className={`chip ${CHIP[item.outcome]}`}>{BADGE[item.outcome]}</span>
+        <span className={`chip ${CHIP[item.outcome]}`}>{badge}</span>
       </div>
 
       {both ? (
@@ -72,10 +75,11 @@ export function RecordMatchPanel({ match }: { match?: RecordMatch }) {
   if (!match || match.fields.length === 0) return null;
 
   const { matched, total, no_record_available: noRecord } = match.summary;
+  const onUms = match.record_source === "ums";
 
   // When all fields match and a record was available, the Candidate Profile card already displays
-  // the consolidated "✓ UMS Record Verified" badge. Showing another duplicate 5 rows in a separate
-  // card is redundant and clutters the reviewer's viewport.
+  // the consolidated match badge, named by the record it compared against. Showing another
+  // duplicate 5 rows in a separate card is redundant and clutters the reviewer's viewport.
   if (matched === total && !noRecord) {
     return null;
   }
@@ -83,7 +87,9 @@ export function RecordMatchPanel({ match }: { match?: RecordMatch }) {
   return (
     <section className="panel">
       <header className="panel__head">
-        <h2 className="panel__title">Checked against the record</h2>
+        <h2 className="panel__title">
+          {onUms ? "Checked against the UMS record" : "Checked against the demo record"}
+        </h2>
         <span className={`chip ${matched === total ? "chip--met" : "chip--unknown"}`}>
           {noRecord ? "no record" : `${matched} of ${total} match`}
         </span>
@@ -98,7 +104,7 @@ export function RecordMatchPanel({ match }: { match?: RecordMatch }) {
       ) : (
         <ul className="match">
           {match.fields.map((item) => (
-            <Row item={item} key={item.field} />
+            <Row item={item} onUms={onUms} key={item.field} />
           ))}
         </ul>
       )}

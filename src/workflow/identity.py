@@ -174,6 +174,31 @@ EXAMPLE_STANDING: dict[str, dict[str, object]] = {
 }
 
 
+# Which record the two functions below return, said wherever a comparison against
+# it is reported. Today it is the fixture above, so every such line says "demo
+# record". When the Division grants a read on UMS, the seam's body changes and so
+# does this one constant - the badges, the settled points and the notes all flip
+# with it, and no screen has to be edited on the day.
+RECORD_SOURCE_DEMO = "demo"
+RECORD_SOURCE_UMS = "ums"
+RECORD_SOURCE: str = RECORD_SOURCE_DEMO
+
+RECORD_LABELS: dict[str, str] = {
+    RECORD_SOURCE_DEMO: "the demo record (UMS link pending)",
+    RECORD_SOURCE_UMS: "the UMS record",
+}
+
+
+def record_source() -> str:
+    """Where the seam's record comes from: "demo" until the Division grants a UMS read."""
+    return RECORD_SOURCE
+
+
+def record_label() -> str:
+    """How a reviewer-facing line names that record, e.g. "checked against <this>"."""
+    return RECORD_LABELS[RECORD_SOURCE]
+
+
 def example_standing_for(subject_id: str) -> dict[str, object]:
     """The standing that goes with ``example_for``, or nothing for an unknown handle.
 

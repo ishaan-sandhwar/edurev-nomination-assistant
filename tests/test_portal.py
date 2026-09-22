@@ -23,6 +23,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.api.main import app
+from src.workflow import identity
 from src.workflow.models import (
     ALLOWED,
     Action,
@@ -35,6 +36,10 @@ from src.workflow.models import (
 from tests.pdf_builder import NPTEL_CERTIFICATE_TEXT, make_pdf, make_scan
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
+
+# What a point settled on the fixture says it was checked against, until the seam
+# reads UMS (src/workflow/identity.py, RECORD_SOURCE).
+DEMO_RECORD = "the demo record (UMS link pending)"
 
 MOOC = {
     "category": "nptel_mooc",
@@ -829,26 +834,54 @@ class TestAutomaticVerificationAgainstRecord:
         by_code = {p["code"]: p for p in points}
 
         # Identity points
-        assert by_code["identity:registration_number"]["settled_by"] == "the student record"
+        assert by_code["identity:registration_number"]["settled_by"] == DEMO_RECORD
         assert by_code["identity:registration_number"]["settled_value"] == "12416912"
-        assert by_code["identity:full_name"]["settled_by"] == "the student record"
+        assert by_code["identity:full_name"]["settled_by"] == DEMO_RECORD
         assert by_code["identity:full_name"]["settled_value"] == "Ishaan Sandhwar"
 
         # Academic standing checks
-        assert by_code["record:CGPA_MIN"]["settled_by"] == "the student record"
+        assert by_code["record:CGPA_MIN"]["settled_by"] == DEMO_RECORD
         assert by_code["record:CGPA_MIN"]["settled_value"] == "7.6"
 
-        assert by_code["record:ATTENDANCE_FLOOR"]["settled_by"] == "the student record"
+        assert by_code["record:ATTENDANCE_FLOOR"]["settled_by"] == DEMO_RECORD
         assert by_code["record:ATTENDANCE_FLOOR"]["settled_value"] == "78.0%"
 
-        assert by_code["record:SENIOR_YEAR_ONLY"]["settled_by"] == "the student record"
+        assert by_code["record:SENIOR_YEAR_ONLY"]["settled_by"] == DEMO_RECORD
         assert by_code["record:SENIOR_YEAR_ONLY"]["settled_value"] == "yr 3"
 
-        assert by_code["record:NO_INDISCIPLINE"]["settled_by"] == "the student record"
+        assert by_code["record:NO_INDISCIPLINE"]["settled_by"] == DEMO_RECORD
         assert by_code["record:NO_INDISCIPLINE"]["settled_value"] == "none"
 
         # All 6 points are automatically settled with no checkboxes needed
-        assert all(p.get("settled_by") == "the student record" for p in points)
+        assert all(p.get("settled_by") == DEMO_RECORD for p in points)
+        assert nom["record_match"]["record_source"] == "demo"
+
+    def test_the_labels_follow_the_record_source(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Flip the one constant at the seam and every label names UMS - no screen edited."""
+        monkeypatch.setattr(identity, "RECORD_SOURCE", identity.RECORD_SOURCE_UMS)
+        student = sign_in(client, "student", "anon-0417")
+        committee = sign_in(client, "committee", "sc-auto-3")
+        nom_id = create(
+            client,
+            student,
+            identity={
+                "full_name": "Ishaan Sandhwar",
+                "registration_number": "12416912",
+                "programme": "B.Tech CSE (AI & ML)",
+            },
+        )
+        act(client, student, nom_id, "submit")
+
+        nom = client.get(f"/api/nominations/{nom_id}", headers=committee).json()
+        assert nom["record_match"]["record_source"] == "ums"
+        by_code = {p["code"]: p for p in nom["verification_points"]}
+        assert by_code["identity:full_name"]["settled_by"] == "the UMS record"
+
+    def test_the_sign_in_screen_is_told_the_record_source(self, client: TestClient) -> None:
+        body = client.get("/api/login/demo-accounts").json()
+        assert body["record_source"] == "demo"
 
     def test_unregistered_student_leaves_manual_checkboxes(
         self, client: TestClient

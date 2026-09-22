@@ -620,8 +620,14 @@ export interface RecordMatch {
     /* No record reached this system for this handle: every manual prompt stands. */
     no_record_available: boolean;
   };
+  /* Which record the comparison ran against. "demo" is the fixture this prototype
+     holds; it becomes "ums" when the Division grants a read and the seam changes.
+     Every badge built on this comparison names the record by it. */
+  record_source?: RecordSource;
   source_note: string;
 }
+
+export type RecordSource = "demo" | "ums";
 
 export interface NominationDetail extends NominationSummary {
   payload: PrepareResponse | Record<string, never>;
@@ -983,6 +989,8 @@ export interface DemoAccount {
 export interface DemoAccountList {
   accounts: DemoAccount[];
   note: string;
+  /* Which record the portal's comparisons run against, for the sign-in screen. */
+  record_source?: RecordSource;
 }
 
 /* An account as the Internal Team sees it. Never carries a code or its hash. */

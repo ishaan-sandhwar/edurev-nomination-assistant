@@ -151,6 +151,13 @@ export function IdentityPanel({ identity, cgpa, attendance, photo, recordMatch }
   const rows = FIELDS.filter((field) => String(identity[field.key] ?? "").trim());
   const effectivePhoto = identity.photo || photo;
 
+  /* Every line below names the record it compared against. Until the Division
+     grants a UMS read that is the demo record this prototype holds, and a badge
+     saying "UMS" over it would tell a reviewer a check had been done that had not.
+     The server flips record_source when the seam reads UMS; nothing here changes. */
+  const onUms = recordMatch?.record_source === "ums";
+  const recordName = onUms ? "UMS record" : "demo record";
+
   const isMatchAvailable = Boolean(recordMatch && !recordMatch.summary.no_record_available);
   const isFullMatch = Boolean(isMatchAvailable && recordMatch!.summary.matched === recordMatch!.summary.total);
   const discrepancies = isMatchAvailable ? recordMatch!.fields.filter((f) => f.outcome === "differs") : [];
@@ -163,16 +170,22 @@ export function IdentityPanel({ identity, cgpa, attendance, photo, recordMatch }
           <h2 className="panel__title">Candidate Profile</h2>
           {effectivePhoto && !identity.photo && (
             <span className="badge badge--success" style={{ fontSize: "11px", padding: "2px 8px" }}>
-              ✓ Extracted from Admit Card
+              ✓ Photo read from an uploaded document
             </span>
           )}
         </div>
         {isFullMatch ? (
-          <span className="chip chip--met">✓ UMS Record Verified</span>
+          <span className="chip chip--met">
+            {onUms ? "✓ UMS Record Verified" : "✓ Matches demo record · UMS link pending"}
+          </span>
         ) : hasDiscrepancy ? (
-          <span className="chip chip--gap">⚠️ Discrepancy with UMS</span>
+          <span className="chip chip--gap">
+            {onUms ? "⚠️ Discrepancy with UMS" : "⚠️ Differs from the demo record"}
+          </span>
         ) : recordMatch?.summary.no_record_available ? (
-          <span className="chip chip--unknown">stated, no UMS record</span>
+          <span className="chip chip--unknown">
+            {onUms ? "stated, no UMS record" : "stated, no record held"}
+          </span>
         ) : (
           <span className="chip chip--unknown">stated</span>
         )}
@@ -181,8 +194,7 @@ export function IdentityPanel({ identity, cgpa, attendance, photo, recordMatch }
       <div className="who">
         {effectivePhoto ? (
           <div className="who__avatar-wrap">
-            <img className="avatar avatar--lg avatar--verified" src={effectivePhoto} alt={identity.display_name} />
-            <span className="who__avatar-badge" title="Identity Verified against Evidence">✓</span>
+            <img className="avatar avatar--lg" src={effectivePhoto} alt={identity.display_name} />
           </div>
         ) : (
           <div className="avatar avatar--lg avatar--empty" aria-hidden="true">
@@ -226,12 +238,12 @@ export function IdentityPanel({ identity, cgpa, attendance, photo, recordMatch }
       {hasDiscrepancy && (
         <div style={{ marginTop: "1rem", padding: "0.75rem 1rem", background: "#fef2f2", border: "1.5px solid #fca5a5", borderRadius: "10px" }}>
           <strong style={{ color: "#991b1b", display: "flex", alignItems: "center", gap: "6px", fontSize: "0.85rem" }}>
-            <span>⚠️</span> UMS Record Discrepancy Detected
+            <span>⚠️</span> {onUms ? "UMS Record Discrepancy Detected" : "Differs from the Demo Record"}
           </strong>
           <ul style={{ margin: "0.4rem 0 0 0", paddingLeft: "1.2rem", fontSize: "0.8rem", color: "#7f1d1d" }}>
             {discrepancies.map((d) => (
               <li key={d.field}>
-                <strong>{d.label}:</strong> Student stated <u>{d.stated || "—"}</u>, but UMS record holds <u>{d.on_record || "—"}</u>
+                <strong>{d.label}:</strong> Student stated <u>{d.stated || "—"}</u>, but the {recordName} holds <u>{d.on_record || "—"}</u>
               </li>
             ))}
           </ul>
@@ -246,9 +258,11 @@ export function IdentityPanel({ identity, cgpa, attendance, photo, recordMatch }
 
       <p className="fineprint">
         {isFullMatch
-          ? `Verified against institutional UMS database (${identity.registration_number}). Identity and academic standing match record exactly.`
+          ? onUms
+            ? `Verified against institutional UMS database (${identity.registration_number}). Identity and academic standing match record exactly.`
+            : `Compared with the demo record this prototype holds (${identity.registration_number}), not with UMS. Identity and academic standing match it; the UMS link is pending.`
           : hasDiscrepancy
-          ? "Discrepancy detected between stated values and UMS record. Review before making decision."
+          ? `Stated values differ from the ${recordName}. Review before making a decision.`
           : "Stated by the student. The “To verify” column on the left is where you review institutional standing."}
       </p>
     </section>

@@ -10,7 +10,8 @@ import itertools
 import re
 from typing import Any
 
-from src.extraction.pipeline import collapse_whitespace
+from src.extraction.pipeline import GENERIC_CONFIDENCE, collapse_whitespace
+from src.extraction.schema import REVIEW_CONFIDENCE_THRESHOLD
 
 # Every pattern here runs on text a student uploaded, inside the request that
 # uploaded it, so none may take more than linear time on it. Two shapes made them
@@ -312,7 +313,7 @@ def dossier_to_fields(dossier: dict[str, Any]) -> list[dict[str, Any]]:
         "academic": "Academic Profile",
         "examination": "Exam Details & Centers",
         "payment": "Fee & Transaction",
-        "security": "Security & Cryptographic Tokens",
+        "security": "Printed Security Identifiers",
     }
 
     for cat_key, cat_label in category_map.items():
@@ -321,14 +322,18 @@ def dossier_to_fields(dossier: dict[str, Any]) -> list[dict[str, Any]]:
             if not value:
                 continue
             display_val = "\n".join(value) if isinstance(value, list) else str(value)
+            # A dossier value is a pattern read off the page, the same kind of signal
+            # as Stage A's generic patterns, so it carries the same confidence and the
+            # same review rule. It used to say 0.95 - above a known-layout read - and
+            # a number the reading cannot back is a label saying more than was done.
             rows.append({
                 "name": name,
                 "label": name.replace("_", " ").title(),
                 "category": cat_label,
                 "value": display_val,
-                "confidence": 0.95,
-                "evidence": "parsed from document",
-                "needs_review": False,
+                "confidence": GENERIC_CONFIDENCE,
+                "evidence": "read by a form pattern, not a known layout",
+                "needs_review": GENERIC_CONFIDENCE < REVIEW_CONFIDENCE_THRESHOLD,
             })
 
     return rows

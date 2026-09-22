@@ -306,6 +306,8 @@ def list_demo_accounts() -> dict[str, Any]:
             "Demo accounts for trying the portal. Their codes are published, so "
             "nothing done with them proves who did it."
         ),
+        # The sign-in screen names the record comparisons it advertises by source.
+        "record_source": identity.record_source(),
     }
 
 
@@ -999,6 +1001,9 @@ def _settled_points(record) -> dict[str, dict[str, str]]:
     reviewer's checkbox stands exactly as it did.
     """
     settled: dict[str, dict[str, str]] = {}
+    # "checked against the demo record (UMS link pending)" until the seam reads
+    # UMS - a point settled on a fixture must not read as settled on UMS.
+    by_record = identity.record_label()
 
     matches = _record_match(record)
     by_field = {item["field"]: item for item in matches["fields"]}
@@ -1006,7 +1011,7 @@ def _settled_points(record) -> dict[str, dict[str, str]]:
         if item["outcome"] != "matched":
             continue
         settled[f"identity:{item['field']}"] = {
-            "by": "the student record",
+            "by": by_record,
             "value": item["on_record"] or item["stated"],
         }
 
@@ -1014,7 +1019,7 @@ def _settled_points(record) -> dict[str, dict[str, str]]:
         item = by_field.get(field)
         if item and item["outcome"] == "matched":
             settled[code] = {
-                "by": "the student record",
+                "by": by_record,
                 "value": item["on_record"] or item["stated"],
             }
 
@@ -1042,7 +1047,7 @@ def _settled_points(record) -> dict[str, dict[str, str]]:
         rec_att = _as_number(rec_standing.get("attendance_excluding_bonus"))
         if rec_att is not None and att_outcome == "matched":
             settled["record:ATTENDANCE_FLOOR"] = {
-                "by": "the student record",
+                "by": by_record,
                 "value": f"{rec_att:.1f}%",
             }
 
@@ -1050,7 +1055,7 @@ def _settled_points(record) -> dict[str, dict[str, str]]:
         rec_att_dl = _as_number(rec_standing.get("attendance_excluding_bonus_and_duty_leave"))
         if rec_att_dl is not None and att_outcome == "matched":
             settled["record:ATTENDANCE_FLOOR_DUTY_LEAVE"] = {
-                "by": "the student record",
+                "by": by_record,
                 "value": f"{rec_att_dl:.1f}%",
             }
 
@@ -1062,12 +1067,12 @@ def _settled_points(record) -> dict[str, dict[str, str]]:
             duration = _as_whole(stated_standing.get("programme_duration_years")) or 4
             if rec_year >= (duration - 1):
                 settled["record:SENIOR_YEAR_ONLY"] = {
-                    "by": "the student record",
+                    "by": by_record,
                     "value": f"yr {rec_year}",
                 }
             if rec_year >= 2:
                 settled["record:NOT_FIRST_YEAR"] = {
-                    "by": "the student record",
+                    "by": by_record,
                     "value": f"yr {rec_year}",
                 }
 
@@ -1076,7 +1081,7 @@ def _settled_points(record) -> dict[str, dict[str, str]]:
         stated_disc = stated_standing.get("has_indiscipline_record")
         if rec_disc is False and stated_disc is False:
             settled["record:NO_INDISCIPLINE"] = {
-                "by": "the student record",
+                "by": by_record,
                 "value": "none",
             }
 
@@ -1085,7 +1090,7 @@ def _settled_points(record) -> dict[str, dict[str, str]]:
         stated_rpl = _as_whole(stated_standing.get("rpl_applications_this_term"))
         if rec_rpl is not None and stated_rpl == rec_rpl and rec_rpl <= 2:
             settled["record:RPL_APPLICATION_CAP"] = {
-                "by": "the student record",
+                "by": by_record,
                 "value": str(rec_rpl),
             }
 
@@ -1094,7 +1099,7 @@ def _settled_points(record) -> dict[str, dict[str, str]]:
         stated_backlogs = _as_whole(stated_standing.get("active_backlogs"))
         if rec_backlogs == 0 and stated_backlogs == 0:
             settled["record:ACTIVE_BACKLOGS_ZERO"] = {
-                "by": "the student record",
+                "by": by_record,
                 "value": "0",
             }
 
@@ -1212,7 +1217,8 @@ def _record_match(record) -> dict[str, Any]:
             standing if isinstance(standing, dict) else {},
             identity.example_for(record.student_id),
             identity.example_standing_for(record.student_id),
-        )
+        ),
+        identity.record_source(),
     )
 
 

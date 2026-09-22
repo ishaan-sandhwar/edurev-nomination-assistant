@@ -126,3 +126,17 @@ class TestLinearTime:
         started = time.perf_counter()
         extract_dossier(text)
         assert time.perf_counter() - started < LINEAR_BUDGET_S
+
+
+class TestTheRowsSayWhatWasDone:
+    """A dossier value is a pattern read, and its row says no more than that."""
+
+    def test_rows_carry_the_generic_pattern_confidence(self) -> None:
+        from src.extraction.dossier import dossier_to_fields
+        from src.extraction.pipeline import GENERIC_CONFIDENCE
+
+        rows = dossier_to_fields(extract_dossier(GATE_FORM))
+        assert rows, "the GATE page should yield dossier rows"
+        assert {row["confidence"] for row in rows} == {GENERIC_CONFIDENCE}
+        assert all(row["evidence"] == "read by a form pattern, not a known layout" for row in rows)
+        assert all("ryptograph" not in row["category"] for row in rows)

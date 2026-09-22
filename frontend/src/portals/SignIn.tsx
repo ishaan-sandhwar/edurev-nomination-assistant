@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useState } from "react";
 import crest from "../assets/lpu-crest.png";
 import { ApiError, fetchDemoAccounts, logIn, normaliseAccessCode } from "../api/client";
-import type { DemoAccount, SessionResponse } from "../api/types";
+import type { DemoAccount, RecordSource, SessionResponse } from "../api/types";
 import "./SignIn.css";
 
 const NOT_A_CODE =
@@ -29,11 +29,17 @@ export function SignIn({ onSignedIn }: { onSignedIn: (session: SessionResponse) 
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [demo, setDemo] = useState<DemoAccount[]>([]);
+  /* Which record the portal compares stated figures with. "demo" until the
+     Division grants a UMS read, and the feature list below says so. */
+  const [recordSource, setRecordSource] = useState<RecordSource>("demo");
 
   useEffect(() => {
     const abort = new AbortController();
     fetchDemoAccounts(abort.signal)
-      .then((response) => setDemo(response.accounts))
+      .then((response) => {
+        setDemo(response.accounts);
+        setRecordSource(response.record_source ?? "demo");
+      })
       .catch(() => undefined);
     return () => abort.abort();
   }, []);
@@ -98,8 +104,8 @@ export function SignIn({ onSignedIn }: { onSignedIn: (session: SessionResponse) 
             </h1>
 
             <p className="signin-hero__desc">
-              Transforming academic merit evaluation with instant biometric &amp; document extraction,
-              cryptographic integrity verification, and transparent dual-desk governance.
+              Transforming academic merit evaluation with instant document reading, signature checks
+              on signed certificates, and transparent dual-desk governance.
             </p>
 
             <div className="signin-hero__features">
@@ -113,8 +119,17 @@ export function SignIn({ onSignedIn }: { onSignedIn: (session: SessionResponse) 
               <div className="feature-item">
                 <div className="feature-icon">🔒</div>
                 <div className="feature-text">
-                  <strong>Automated UMS Cross-Validation</strong>
-                  <span>Instant verification of CGPA, attendance thresholds, and degree eligibility.</span>
+                  {recordSource === "ums" ? (
+                    <>
+                      <strong>Automated UMS Cross-Validation</strong>
+                      <span>Stated CGPA, attendance and year compared with the UMS record.</span>
+                    </>
+                  ) : (
+                    <>
+                      <strong>Automated Record Cross-Check</strong>
+                      <span>Stated CGPA, attendance and year compared with a demo record · UMS link pending.</span>
+                    </>
+                  )}
                 </div>
               </div>
               <div className="feature-item">

@@ -131,8 +131,9 @@ export function DocumentPacket({
               <div className="packet-ai-banner__content">
                 <div className="packet-ai-banner__title">Deep Document Intelligence Active</div>
                 <div className="packet-ai-banner__desc">
-                  Upload your documents below. AI automatically extracts candidate photograph,
-                  handwritten signature, barcode / roll number, and cryptographic integrity hashes for instant UMS validation.
+                  Upload your documents below. AI automatically reads the candidate photograph,
+                  handwritten signature, barcode / roll number and printed digital fingerprint, for the
+                  Standing Committee to compare.
                 </div>
               </div>
             </div>

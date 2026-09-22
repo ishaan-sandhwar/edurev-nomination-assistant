@@ -39,6 +39,7 @@ from enum import Enum
 from typing import Any
 
 from src.committee import names
+from src.workflow import identity
 from src.workflow.identity import StudentIdentity
 
 # How close two figures have to be to count as the same figure. A CGPA is
@@ -319,15 +320,36 @@ def summary(matches: tuple[FieldMatch, ...]) -> dict[str, Any]:
     }
 
 
-def to_json(matches: tuple[FieldMatch, ...]) -> dict[str, Any]:
-    """The whole comparison, as the reviewer portal reads it."""
+SOURCE_NOTES: dict[str, str] = {
+    identity.RECORD_SOURCE_DEMO: (
+        "Compared against the demo record this prototype holds for this handle, "
+        "not against UMS. When the Division grants a read on UMS, the same "
+        "comparison runs against it with no change here. This system never signs "
+        "in to UMS and never stores a credential (design rules §2, rules 4 and 5). "
+        "A reviewer can open the record and override any line below."
+    ),
+    identity.RECORD_SOURCE_UMS: (
+        "Compared against the student's UMS record, read-only. This system never "
+        "stores a credential (design rules §2, rule 5). A reviewer can open the "
+        "record and override any line below."
+    ),
+}
+
+
+def to_json(
+    matches: tuple[FieldMatch, ...],
+    source: str = identity.RECORD_SOURCE_DEMO,
+) -> dict[str, Any]:
+    """The whole comparison, as the reviewer portal reads it.
+
+    ``record_source`` travels with it so that every badge built on this says which
+    record it compared against. "Matches record" on a fixture comparison would
+    tell a reviewer UMS had been read, and a reviewer who trusts that tick skips
+    the check it replaced.
+    """
     return {
         "fields": [item.to_json() for item in matches],
         "summary": summary(matches),
-        "source_note": (
-            "Compared against the student record this system holds. This system "
-            "never signs in to UMS and never stores a credential (design rules "
-            "§2, rules 4 and 5). A reviewer can open the record and override any "
-            "line below."
-        ),
+        "record_source": source,
+        "source_note": SOURCE_NOTES.get(source, SOURCE_NOTES[identity.RECORD_SOURCE_DEMO]),
     }

@@ -1,9 +1,11 @@
-import type { Stage } from "../api/types";
+import type { HistoryEntry, Stage } from "../api/types";
 import "./JourneyStepper.css";
 
 interface StepperProps {
   stage: Stage;
   stageLabel: string;
+  /* The nomination's moves, newest last. Used only to say which desk rejected it. */
+  history?: HistoryEntry[];
 }
 
 interface StepDef {
@@ -20,7 +22,7 @@ const STEPS: StepDef[] = [
     label: "Draft & Submission",
     role: "Student",
     icon: "🎓",
-    desc: "Evidence attached & biometrics extracted",
+    desc: "Evidence attached & details read",
   },
   {
     key: "committee",
@@ -45,20 +47,33 @@ const STEPS: StepDef[] = [
   },
 ];
 
-export function JourneyStepper({ stage, stageLabel }: StepperProps) {
+const COMMITTEE_STEP = 1;
+const INCHARGE_STEP = 2;
+const BENEFIT_STEP = 3;
+
+/* Which desk moved the nomination into "rejected": the Committee can reject
+   before the Incharge ever sees it, and the stepper must not put that on the
+   Incharge's step. Read off the move itself, never guessed from the stage. */
+function rejectingStep(history: HistoryEntry[] | undefined): number {
+  const move = [...(history ?? [])].reverse().find((entry) => entry.to_stage === "rejected");
+  return move?.from_stage === "committee_review" ? COMMITTEE_STEP : INCHARGE_STEP;
+}
+
+export function JourneyStepper({ stage, stageLabel, history }: StepperProps) {
   // Determine current step index
   let activeIndex = 0;
   let isRejected = false;
   let isReturned = false;
+  const isAccepted = stage === "accepted";
 
   if (stage === "committee_review") {
-    activeIndex = 1;
+    activeIndex = COMMITTEE_STEP;
   } else if (stage === "incharge_review") {
-    activeIndex = 2;
-  } else if (stage === "accepted") {
-    activeIndex = 3;
+    activeIndex = INCHARGE_STEP;
+  } else if (isAccepted) {
+    activeIndex = BENEFIT_STEP;
   } else if (stage === "rejected") {
-    activeIndex = 2;
+    activeIndex = rejectingStep(history);
     isRejected = true;
   } else if (stage === "returned") {
     activeIndex = 0;
@@ -66,6 +81,8 @@ export function JourneyStepper({ stage, stageLabel }: StepperProps) {
   } else {
     activeIndex = 0;
   }
+
+  const rejectedBy = activeIndex === COMMITTEE_STEP ? "the Standing Committee" : "the Category Incharge";
 
   return (
     <div className="journey-stepper">
@@ -78,8 +95,14 @@ export function JourneyStepper({ stage, stageLabel }: StepperProps) {
 
       <div className="journey-stepper__track">
         {STEPS.map((step, idx) => {
-          const isCompleted = idx < activeIndex || (idx === 3 && activeIndex === 3);
-          const isCurrent = idx === activeIndex && activeIndex !== 3;
+          /* The last step happens in UMS, outside this system, so it is never
+             marked done here: an accepted nomination has it as the next step. */
+          const isCompleted = idx < activeIndex;
+          const isCurrent = idx === activeIndex;
+          const desc =
+            idx === BENEFIT_STEP && isAccepted
+              ? "Next: applied in UMS by Examination / Attendance · not visible to this system yet"
+              : step.desc;
 
           return (
             <div
@@ -99,7 +122,7 @@ export function JourneyStepper({ stage, stageLabel }: StepperProps) {
                   ) : (
                     <span className="journey-step__icon">{step.icon}</span>
                   )}
-                  {isCurrent && <span className="journey-step__pulse" />}
+                  {isCurrent && !isRejected && <span className="journey-step__pulse" />}
                 </div>
                 {idx < STEPS.length - 1 && <div className="journey-step__line" />}
               </div>
@@ -107,7 +130,7 @@ export function JourneyStepper({ stage, stageLabel }: StepperProps) {
               <div className="journey-step__content">
                 <div className="journey-step__role">{step.role}</div>
                 <div className="journey-step__name">{step.label}</div>
-                <div className="journey-step__desc">{step.desc}</div>
+                <div className="journey-step__desc">{desc}</div>
               </div>
             </div>
           );
@@ -116,7 +139,7 @@ export function JourneyStepper({ stage, stageLabel }: StepperProps) {
 
       {(isReturned || isRejected) && (
         <div className={`journey-stepper__alert ${isReturned ? "journey-stepper__alert--warn" : "journey-stepper__alert--reject"}`}>
-          <span>{isReturned ? "⚠️ Returned to student for remediation" : "❌ Rejected by review desk"}</span>
+          <span>{isReturned ? "⚠️ Returned to student for remediation" : `❌ Rejected by ${rejectedBy}`}</span>
         </div>
       )}
     </div>

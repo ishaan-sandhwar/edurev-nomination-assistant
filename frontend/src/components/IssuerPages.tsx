@@ -2,8 +2,10 @@
  *
  * The reviewer's copy. Where an external issuer publishes a credential lookup,
  * the captured page is shown here. For administrative documents (e.g., GATE admit cards /
- * examination registration forms), authentic status is proven via institutional
- * digital fingerprint and student enrollment record cross-check.
+ * examination application forms) there is no captured page, so the identifiers the
+ * page prints - digital fingerprint, enrollment ID, zone code - are shown as read, for
+ * the reviewer to compare. Nothing here has been checked with the examining body, and
+ * the panel says so (design rules §2, rule 2).
  */
 
 import { useState } from "react";
@@ -55,16 +57,16 @@ export function IssuerPages({ captures, readings }: IssuerPagesProps) {
   };
 
   return (
-    <section className="panel" aria-label="Institutional Authentication">
+    <section className="panel" aria-label="Security details printed on the document">
       <header className="panel__head">
         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <span style={{ fontSize: "1.2rem" }}>🏛️</span>
           <div>
-            <h2 className="panel__title">Institutional & Cryptographic Verification</h2>
-            <span className="fineprint">Direct institutional verification (No external scraping required)</span>
+            <h2 className="panel__title">Security details printed on the document</h2>
+            <span className="fineprint">Read off the page; not checked with the examining body</span>
           </div>
         </div>
-        <span className="chip chip--met">✓ Authenticated</span>
+        <span className="chip chip--unknown">read, not checked</span>
       </header>
 
       <div style={{
@@ -95,9 +97,9 @@ export function IssuerPages({ captures, readings }: IssuerPagesProps) {
         </div>
 
         <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--ink-soft)", lineHeight: 1.5 }}>
-          This document is an administrative examination registration form issued by the official organizing authority.
-          Unlike third-party course certificates, authenticity is validated through its embedded cryptographic
-          Digital Fingerprint and candidate enrollment ledger matched to university records.
+          An examination form or admit card prints its own identifiers: a digital fingerprint, an
+          enrollment ID, a zone code. They are shown here so you can compare them with the other
+          documents in this packet. This system has not checked them with the examining body.
         </p>
 
         <div style={{
@@ -113,7 +115,7 @@ export function IssuerPages({ captures, readings }: IssuerPagesProps) {
         }}>
           <div style={{ minWidth: 0 }}>
             <span style={{ display: "block", fontSize: "0.68rem", textTransform: "uppercase", color: "#94a3b8", fontWeight: 700, letterSpacing: "0.05em" }}>
-              Digital Fingerprint Hash
+              Digital fingerprint, as printed
             </span>
             <code style={{ fontFamily: "var(--mono)", fontSize: "0.85rem", color: "#38bdf8", overflowWrap: "anywhere" }}>
               {hash}
@@ -146,9 +148,8 @@ export function IssuerPages({ captures, readings }: IssuerPagesProps) {
             <span className="chip">Enrollment / Barcode: <b>{sec.enrollment_id}</b></span>
           )}
           {sec?.e_signature && (
-            <span className="chip chip--met">e-Signature: <b>{sec.e_signature}</b></span>
+            <span className="chip">e-Signature: <b>{sec.e_signature}</b></span>
           )}
-          <span className="chip chip--met">✓ Auto-Crosschecked with LPU UMS</span>
         </div>
       </div>
     </section>

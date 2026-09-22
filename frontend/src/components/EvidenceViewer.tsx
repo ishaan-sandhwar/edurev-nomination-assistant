@@ -11,6 +11,34 @@ import { ApiError, listEvidence, openEvidence } from "../api/client";
 import type { CandidateDossier, EvidenceDocument, ExtractionResult, Identity, VisualAssets } from "../api/types";
 import "./EvidenceViewer.css";
 
+/* Words of a name, lower-cased, without punctuation or honorifics. */
+function nameWords(name: string): string[] {
+  const honorifics = new Set(["mr", "mrs", "ms", "miss", "dr", "prof", "shri", "smt", "kumari"]);
+  return name
+    .toLowerCase()
+    .replace(/[^\p{L}\s]/gu, " ")
+    .split(/\s+/)
+    .filter((word) => word && !honorifics.has(word));
+}
+
+/* The same person's name, written the same way or in another order or case.
+   The shorter name must carry at least two words, all of them in the longer one:
+   a first name alone ("Ishaan") is not enough to say two names are the same. */
+function sameName(stated: string, printed: string): boolean {
+  const left = nameWords(stated);
+  const right = nameWords(printed);
+  if (left.length === 0 || right.length === 0) return false;
+  const [shorter, longer] = left.length <= right.length ? [left, right] : [right, left];
+  if (shorter.length < 2) return false;
+  const pool = new Set(longer);
+  return shorter.every((word) => pool.has(word));
+}
+
+/* What a field shows when the page did not yield it. A made-up stand-in here
+   ("Verified Organization", the student's own name) reads as a fact the system
+   found, and a reviewer who trusts it skips the look it replaced. */
+const NOT_READ = "Not read from the page";
+
 function readableSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
@@ -175,11 +203,7 @@ export function EvidenceViewer({
               const candidateName = dossier.identity?.full_name ||
                 activeFields.find((f) => f.name === "holder_name")?.value || "";
 
-              const nameMatchesStudent = Boolean(
-                studentName && candidateName &&
-                (studentName.toLowerCase().includes(candidateName.toLowerCase()) ||
-                 candidateName.toLowerCase().includes(studentName.toLowerCase()))
-              );
+              const nameMatchesStudent = sameName(studentName, candidateName);
 
               const isCert = activeDocType === "mooc_certificate" || Boolean(activeFields.find((f) => f.name === "verification_id" || f.name === "organization_tier" || f.name === "role"));
               const isPub = activeDocType === "publication";
@@ -215,7 +239,7 @@ export function EvidenceViewer({
                     <div className="dossier-banner__right">
                       {dossier.security?.digital_fingerprint ? (
                         <span className="dossier-banner__sec-pill">
-                          🔒 Cryptographic Hash Verified
+                          Fingerprint printed · not checked
                         </span>
                       ) : (
                         <span className="dossier-banner__sec-pill">
@@ -237,12 +261,12 @@ export function EvidenceViewer({
                               alt="Extracted Candidate Photograph"
                               className="dossier-photo-img"
                             />
-                            <span className="dossier-photo-badge">✓ Candidate Photo</span>
+                            <span className="dossier-photo-badge">Photo on this document</span>
                           </div>
                         ) : (
                           <div className="dossier-photo-card dossier-photo-card--placeholder">
                             <span className="dossier-photo-avatar">👤</span>
-                            <span className="dossier-photo-badge">Photo in Document</span>
+                            <span className="dossier-photo-badge">No photo read</span>
                           </div>
                         )}
 
@@ -277,15 +301,21 @@ export function EvidenceViewer({
                               {candidateName || "Candidate Document"}
                             </h3>
                             {nameMatchesStudent && (
-                              <span className="dossier-verified-badge" title="Name matches student profile in UMS">
-                                ✓ UMS Profile Match
+                              <span
+                                className="dossier-verified-badge"
+                                title="The name read off this page is the name stated on the nomination"
+                              >
+                                ✓ Same name as the nomination
                               </span>
                             )}
                           </div>
-                          <p className="dossier-candidate-sub">
-                            {dossier.academic?.degree ? `${dossier.academic.degree} • ` : ""}
-                            {dossier.academic?.institution || "Lovely Professional University"}
-                          </p>
+                          {(dossier.academic?.degree || dossier.academic?.institution) && (
+                            <p className="dossier-candidate-sub">
+                              {[dossier.academic?.degree, dossier.academic?.institution]
+                                .filter(Boolean)
+                                .join(" • ")}
+                            </p>
+                          )}
                         </div>
 
                         {/* Core Demographics Chips */}
@@ -369,7 +399,7 @@ export function EvidenceViewer({
                           <div className="dossier-fingerprint-strip">
                             <div className="dossier-fingerprint-info">
                               <span className="dossier-fingerprint-title">
-                                🔑 Digital Fingerprint (MD5 / SHA Integrity Hash)
+                                Digital fingerprint as printed (read, not checked)
                               </span>
                               <code className="dossier-fingerprint-hash">
                                 {dossier.security.digital_fingerprint}
@@ -444,29 +474,25 @@ export function EvidenceViewer({
                             <div className="dossier-metric-card dossier-metric-card--accent">
                               <span className="dossier-metric-label">Certification / Course Title</span>
                               <strong className="dossier-metric-val">
-                                {activeFields.find((f) => f.name === "role")?.value ||
-                                  activeReading?.source_label ||
-                                  "Professional Certification"}
+                                {activeFields.find((f) => f.name === "role")?.value || NOT_READ}
                               </strong>
                             </div>
                             <div className="dossier-metric-card">
                               <span className="dossier-metric-label">Issuing Authority / Organization</span>
                               <strong className="dossier-metric-val">
-                                {activeFields.find((f) => f.name === "organization")?.value ||
-                                  "Verified Organization"}
+                                {activeFields.find((f) => f.name === "organization")?.value || NOT_READ}
                               </strong>
                             </div>
                             <div className="dossier-metric-card">
                               <span className="dossier-metric-label">Credential / Verification ID</span>
                               <strong className="dossier-metric-val dossier-mono">
-                                {activeFields.find((f) => f.name === "verification_id")?.value ||
-                                  "On Physical / Vector Document"}
+                                {activeFields.find((f) => f.name === "verification_id")?.value || NOT_READ}
                               </strong>
                             </div>
                             <div className="dossier-metric-card">
                               <span className="dossier-metric-label">Candidate Name</span>
                               <strong className="dossier-metric-val">
-                                {candidateName || studentName || "Identified Student"}
+                                {candidateName || NOT_READ}
                               </strong>
                             </div>
                             {activeFields.find((f) => f.name === "organization_tier")?.value && (
@@ -497,19 +523,19 @@ export function EvidenceViewer({
                             <div className="dossier-metric-card">
                               <span className="dossier-metric-label">Examination Name</span>
                               <strong className="dossier-metric-val">
-                                {dossier.examination?.exam_title || "National Competitive Examination"}
+                                {dossier.examination?.exam_title || NOT_READ}
                               </strong>
                             </div>
                             <div className="dossier-metric-card dossier-metric-card--accent">
                               <span className="dossier-metric-label">Appearing Paper / Subject</span>
                               <strong className="dossier-metric-val">
-                                {dossier.examination?.paper || "Subject Paper on Record"}
+                                {dossier.examination?.paper || NOT_READ}
                               </strong>
                             </div>
                             <div className="dossier-metric-card">
                               <span className="dossier-metric-label">Organizing Body</span>
                               <strong className="dossier-metric-val">
-                                {dossier.examination?.organizing_institute || "Organizing Examination Body"}
+                                {dossier.examination?.organizing_institute || NOT_READ}
                               </strong>
                             </div>
                             {dossier.examination?.zonal_office && (
@@ -567,12 +593,6 @@ export function EvidenceViewer({
                                 </strong>
                               </div>
                             )}
-                            <div className="dossier-metric-card">
-                              <span className="dossier-metric-label">UMS Cross-Match Status</span>
-                              <strong className="dossier-metric-val dossier-text-green">
-                                ✓ Authenticated against LPU Student Records
-                              </strong>
-                            </div>
                           </div>
                         </div>
                       )}
@@ -646,7 +666,7 @@ export function EvidenceViewer({
                   🔍 Raw Document Stream: <b>{selected.label}</b>
                 </span>
                 <span className="viewer__frame-badge">
-                  {selected.media_type === "application/pdf" ? "Vector PDF • Native Layers" : "Image Scan"}
+                  {selected.media_type === "application/pdf" ? "PDF" : "Image"}
                 </span>
               </div>
               {selected.media_type === "application/pdf" ? (
@@ -659,7 +679,7 @@ export function EvidenceViewer({
                 <img alt={selected.label} src={source} className="viewer__page viewer__page--img" />
               )}
               <figcaption className="viewer__caption">
-                {selected.label} — Rendered natively from authenticated server store. Nothing on this page has been altered.
+                {selected.label}, shown exactly as it was uploaded.
               </figcaption>
             </figure>
           )}

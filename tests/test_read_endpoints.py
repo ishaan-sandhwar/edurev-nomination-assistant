@@ -25,7 +25,7 @@ from src.workflow.models import Action, Role
 from src.workflow.store import Store, get_store
 from tests.test_capture import UNSTOP_RECORD, a_capture
 from tests.test_claim_ledger import attach, certificate
-from tests.test_portal import act, create, sign_in
+from tests.test_portal import DEMO_RECORD, act, create, sign_in
 
 
 @pytest.fixture
@@ -178,7 +178,7 @@ class TestOnlyAgreementSettles:
         }
         points = points_read(client, "sc-settle-2", standing)
         for code in CODES:
-            assert points[code]["settled_by"] == "the student record", code
+            assert points[code]["settled_by"] == DEMO_RECORD, code
 
     def test_a_figure_that_is_not_a_number_is_not_a_500(self, client: TestClient) -> None:
         standing = {"year_of_study": "third", "active_backlogs": "none",

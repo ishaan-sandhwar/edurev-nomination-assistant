@@ -1026,7 +1026,7 @@ export function StudentPortal({
           <div className="stack">
             {open ? (
               <>
-              <JourneyStepper stage={open.stage} stageLabel={open.stage_label} />
+              <JourneyStepper stage={open.stage} stageLabel={open.stage_label} history={open.history} />
 
               <section className="panel">
                 <header className="panel__head">

@@ -160,3 +160,27 @@ def test_json_carries_the_source_note_and_never_a_verdict() -> None:
     assert "never signs in to UMS" in payload["source_note"]
     # Nothing in the serialised form asserts an approval.
     assert "approved" not in str(payload).lower()
+
+
+def test_json_names_the_demo_record_until_the_seam_reads_ums() -> None:
+    """A fixture comparison says so: a badge built on it must not read as UMS."""
+    payload = to_json(match_against_record(STATED, STATED_STANDING, RECORD, RECORD_STANDING))
+    assert payload["record_source"] == identity.RECORD_SOURCE_DEMO
+    assert "demo record" in payload["source_note"]
+    assert "not against UMS" in payload["source_note"]
+
+
+def test_json_names_ums_once_the_seam_reads_it() -> None:
+    payload = to_json(
+        match_against_record(STATED, STATED_STANDING, RECORD, RECORD_STANDING),
+        identity.RECORD_SOURCE_UMS,
+    )
+    assert payload["record_source"] == identity.RECORD_SOURCE_UMS
+    assert "UMS record" in payload["source_note"]
+    assert "demo" not in payload["source_note"]
+
+
+def test_the_seam_says_demo_today() -> None:
+    """Flipping this is the Division's decision; a test notices if it flips by accident."""
+    assert identity.record_source() == identity.RECORD_SOURCE_DEMO
+    assert identity.record_label() == "the demo record (UMS link pending)"
