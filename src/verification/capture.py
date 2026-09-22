@@ -75,6 +75,30 @@ PAGE_TIMEOUT_MS = 30_000
 RECORD_WAIT_MS = 15_000
 POLL_MS = 500
 SETTLE_TIMEOUT_MS = 5_000
+
+# Pages animate their answer in. Infosys Springboard's result fades and slides in
+# over about 800 ms, and a picture taken the moment the name appeared showed it
+# half-drawn - faded, its last rows not yet in (seen 2026-09-22). So finite
+# animations and images still loading are waited for, never longer than this. An
+# infinite animation - a spinner - is not waited for at all.
+ANIMATION_WAIT_MS = 3_000
+SETTLE_SCRIPT = """(limit) => {
+  const finite = document.getAnimations().filter((animation) => {
+    const timing = animation.effect && animation.effect.getComputedTiming();
+    return !timing || timing.iterations !== Infinity;
+  });
+  const loading = [...document.images].filter((image) => !image.complete);
+  return Promise.race([
+    Promise.all([
+      ...finite.map((animation) => animation.finished.catch(() => null)),
+      ...loading.map((image) => new Promise((done) => {
+        image.addEventListener("load", done);
+        image.addEventListener("error", done);
+      })),
+    ]),
+    new Promise((done) => setTimeout(done, limit)),
+  ]).then(() => true);
+}"""
 # The record is taken to be on screen once the page carries this much text and it
 # has stopped changing. A loading placeholder ("Loading...") is a few characters;
 # Examly's record page is well over a hundred. Waiting for a name that is not there
@@ -342,6 +366,9 @@ async def _wait_for_record(page: Any, candidate_name: str) -> str:
     # Pictures and fonts are still arriving once the words are there.
     with contextlib.suppress(Exception):
         await page.wait_for_load_state("networkidle", timeout=SETTLE_TIMEOUT_MS)
+    # And the answer is still being drawn: animations finishing, images decoding.
+    with contextlib.suppress(Exception):
+        await page.evaluate(SETTLE_SCRIPT, ANIMATION_WAIT_MS)
     return await _visible_text(page) or text
 
 
