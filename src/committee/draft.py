@@ -104,11 +104,80 @@ NOTES: dict[str, str] = {
 
 
 @dataclass(frozen=True)
+class SignedFacts:
+    """The course, issuer and date an issuer signed into a certificate's QR code.
+
+    ``/api/extract`` puts these in its response only for a record whose signature
+    checked against a pinned key (``src/verification/signed_qr.py``), and the
+    portal hands them straight back when it asks for a draft. So on the way out
+    they are verified; on the way back in they are whatever the client sent, the
+    same as ``fields`` beside them, and this module treats both the same way.
+
+    That round trip is worth saying plainly rather than dressing up. It gives a
+    client no reach it did not have: this drafts two form fields the student then
+    edits and can type anything into, nothing here is stored, and the grounding
+    check downstream reads the prompt these values are in - so a value invented
+    by a client grounds a draft only in that client's own form box. What it must
+    never become is a source anything downstream *trusts*; that is why the
+    extraction schema stays closed to it (design rules §5) and why these travel
+    in their own field rather than as fields Stage A appears to have read.
+    """
+
+    issuer: str = ""
+    course: str = ""
+    issued_on: str = ""
+
+
+@dataclass(frozen=True)
 class Reading:
     """What Stage A read from one uploaded file, as the browser holds it."""
 
     document_type: str
     fields: dict[str, str]
+    # The issuer-signed record from the same file, where it carries one.
+    signed: SignedFacts | None = None
+
+    def stated(self) -> dict[str, str]:
+        """The fields to draft from: what was printed, with signed values filling gaps.
+
+        Infosys Springboard's certificate prints the holder, the course and the
+        date - and no issuer name at all, only a logo and a bare
+        ``verify.onwingspan.com``. Stage A reads a name off it and nothing else,
+        so the drafter had no subject and no issuer and returned an empty draft,
+        and the student typed a title under a certificate the system had just
+        confirmed by signature.
+
+        The same QR code that carried that signature carries the course, the
+        issuer and the date, and the signature covers them. They fill what the
+        page did not print.
+
+        Gaps only, never an override. Where the page printed a value and the
+        signed record says something else, that is a difference a person should
+        see rather than one this function settles - and the student is looking at
+        the printed page while they edit, so a draft that matches it is the one
+        they can check.
+        """
+        stated = dict(self.fields)
+        if self.signed is None:
+            return stated
+
+        for name, value in (
+            ("role", self.signed.course),
+            ("organization", self.signed.issuer),
+            # The signed date is an instant - "2026-08-02T17:21:49.833Z". The day
+            # is the part a title or a description wants; the clock time is noise
+            # in a sentence a reviewer reads.
+            ("end_date", self.signed.issued_on[:10]),
+        ):
+            if value.strip() and not (stated.get(name) or "").strip():
+                stated[name] = value.strip()
+        return stated
+
+    def role_is_a_course(self) -> bool:
+        """True when ``role`` holds a course name the signed record supplied."""
+        if self.signed is None or not self.signed.course.strip():
+            return False
+        return not (self.fields.get("role") or "").strip()
 
 
 @dataclass(frozen=True)
@@ -122,19 +191,28 @@ class ClaimDraft:
 
 
 def _field(reading: Reading, name: str) -> str:
-    """One field's text, or "" when it was not read."""
-    return (reading.fields.get(name) or "").strip()
+    """One field's text, or "" when it was neither read nor signed."""
+    return (reading.stated().get(name) or "").strip()
 
 
 def facts(readings: list[Reading]) -> str:
-    """The prompt's fact lines: one per document, fields in a fixed order."""
+    """The prompt's fact lines: one per document, fields in a fixed order.
+
+    ``role`` holds a job title on an offer letter and a course name on a
+    certificate, and the small model writes the field name it is given: fed
+    "role: Database Management System Part - 1" it produced "earned the role of
+    'Database Management System Part - 1' certificate". Where a signed record
+    supplied that value it is a course, and saying so costs nothing and reads
+    better. Only documents carrying a signed course are affected.
+    """
     lines = []
     for reading in readings[:MAX_READINGS]:
         parts = [f"document: {DOCUMENT_LABELS.get(reading.document_type, 'document')}"]
         for name in FACT_FIELDS:
             value = _field(reading, name)
             if value:
-                parts.append(f"{name.replace('_', ' ')}: {value}")
+                label = "course" if name == "role" and reading.role_is_a_course() else name
+                parts.append(f"{label.replace('_', ' ')}: {value}")
         if len(parts) > 1:
             lines.append("; ".join(parts))
     return "\n".join(lines)
@@ -221,6 +299,7 @@ __all__ = [
     "ClaimDraft",
     "INSTRUCTION",
     "Reading",
+    "SignedFacts",
     "draft_claim",
     "facts",
     "template",

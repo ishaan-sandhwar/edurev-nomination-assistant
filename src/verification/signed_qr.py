@@ -2,17 +2,23 @@
 
 Most issuers are checked by asking them: a page per credential, a search form, a
 mail. Some sign the record instead and print it on the certificate. Infosys
-Springboard does this. Its QR code holds a small ZIP file containing
-``certificate.json``, a W3C Verifiable Credential signed with
+Springboard does this. Its QR code holds a W3C Verifiable Credential signed with
 Ed25519Signature2018, and its own page at verify.onwingspan.com checks that
 signature in the browser against a key it publishes. No server is asked - which
 is why an ordinary phone scanner shows nothing readable and only that page can
 read the code.
 
+The record arrives in one of two wrappings, and which one is not a detail worth
+guessing at: the signed sample the issuer ships inside its own verification page
+is a ZIP holding ``certificate.json``, and the certificate a student actually
+downloads carries the JSON bare. This module was written against the sample and
+met the real thing afterwards; both are read, and the wrapping changes nothing
+about the check.
+
 So this module makes the check the issuer's own page makes, offline:
 
 1. the QR code's raw bytes are read (``src/extraction/qr.py``),
-2. ``certificate.json`` is unpacked,
+2. the credential is taken out of the ZIP, or read as it stands,
 3. the credential and its proof are canonicalised (URDNA2015) and the detached
    JWS is checked against the key the issuer publishes,
 4. the name the record was signed for is compared with the name printed on the page.
@@ -70,10 +76,12 @@ from typing import Any
 
 from src.committee import names
 from src.extraction.schema import Extraction
+from src.verification.issuers import domain_of
 from src.verification.schema import (
     CheckOutcome,
     DocumentVerification,
     IssuerLink,
+    LinkOrigin,
     VerificationTier,
 )
 
@@ -128,6 +136,11 @@ class SigningIssuer:
     # The context that marks a credential as written in this issuer's format, so a
     # record whose signature does not check can still be named as that format.
     context_marker: str
+    # The domains this issuer verifies on, in the form ``Issuer.domains`` uses.
+    # Held here because a signing issuer is deliberately absent from the registry
+    # in ``issuers.py``, and without it the address the issuer prints on its own
+    # certificate classifies as unrecognised - see ``_printed_link_origin``.
+    domains: tuple[str, ...] = ()
     # The published key, in whichever form the issuer publishes it: a raw Ed25519
     # key in base58, or a PEM public key (Ed25519 or RSA).
     public_key_base58: str = ""
@@ -141,6 +154,7 @@ INFOSYS_SPRINGBOARD = SigningIssuer(
     public_key_base58="DaipNW4xaH2bh1XGNNdqjnSYyru3hLnUgTBSfSvmZ2hi",
     key_source="published in the verify.onwingspan.com page bundle, read 2026-09-17",
     context_marker="https://verify.onwingspan.com/certificate-context.json",
+    domains=("onwingspan.com",),
 )
 
 SIGNING_ISSUERS: tuple[SigningIssuer, ...] = (INFOSYS_SPRINGBOARD,)
@@ -280,6 +294,33 @@ def _issuer_by_format(
     """The issuer whose record format this credential is written in, if any."""
     named = set(_context_urls(credential))
     return next((issuer for issuer in issuers if issuer.context_marker in named), None)
+
+
+def _printed_link_origin(
+    current: LinkOrigin, printed_link: str, issuer: SigningIssuer
+) -> LinkOrigin:
+    """Re-read a printed address once the signing issuer behind it is known.
+
+    ``classify_printed_link`` runs before any of this, and it can only ask the
+    registry in ``issuers.py`` - which a signing issuer is deliberately absent
+    from. So Infosys Springboard printing its own ``verify.onwingspan.com`` on its
+    own certificate came back as an unrecognised domain, and the card said in one
+    breath that the issuer had signed the record and that the address the issuer
+    printed belonged to nobody it recognised.
+
+    The domain was always registered to this issuer; only the fact was held in
+    this module rather than that one. Matching is the registry's own dotted-suffix
+    rule, so a sibling domain is not a subdomain, and the answer only ever moves
+    towards ISSUER_DOMAIN: a malformed address stays malformed, an absent one
+    absent, and nothing here downgrades a link the registry already recognised.
+    """
+    if current is not LinkOrigin.UNRECOGNISED_DOMAIN:
+        return current
+    host = domain_of(printed_link)
+    if not host:
+        return current
+    on_issuer = any(host == domain or host.endswith(f".{domain}") for domain in issuer.domains)
+    return LinkOrigin.ISSUER_DOMAIN if on_issuer else current
 
 
 def _signed_literals(canonical_document: str) -> set[str]:
@@ -425,29 +466,51 @@ def check_signature(
 # ---------------------------------------------------------------------------
 
 
-def check_signed_credential(
-    verification: DocumentVerification,
-    extraction: Extraction,
-    payloads: Sequence[bytes],
-    issuers: Sequence[SigningIssuer] | None = None,
-) -> DocumentVerification:
-    """Add what a signed QR code proves to one document's verification.
+def read_signed_record(
+    payloads: Sequence[bytes], issuers: Sequence[SigningIssuer] | None = None
+) -> SignedRecord | None:
+    """The one signed record these QR payloads carry, checked, or None for none.
 
-    Additive, like ``router.check_document``: a document whose codes carry no
-    signed record is returned unchanged, an issuer's denial is never overturned,
-    and a tier is never lowered.
+    Separate from ``check_signed_credential`` because two callers want it: that
+    function, and ``/api/extract``, which offers the course and date a *checked*
+    record names to the claim drafter. Reading it once and handing it to both
+    keeps one canonicalisation per upload rather than two.
+
+    A record whose signature checks wins over one that does not, so a page
+    carrying a second unreadable code cannot hide a good one.
     """
-    if not enabled() or not payloads or verification.outcome is CheckOutcome.NO_RECORD:
-        return verification
-
     records = [
         check_signature(credential, issuers)
         for credential in (credential_from_payload(payload) for payload in payloads)
         if credential is not None
     ]
     if not records:
+        return None
+    return next((item for item in records if item.outcome is SignatureOutcome.CHECKS), records[0])
+
+
+def check_signed_credential(
+    verification: DocumentVerification,
+    extraction: Extraction,
+    payloads: Sequence[bytes],
+    issuers: Sequence[SigningIssuer] | None = None,
+    record: SignedRecord | None = None,
+) -> DocumentVerification:
+    """Add what a signed QR code proves to one document's verification.
+
+    Additive, like ``router.check_document``: a document whose codes carry no
+    signed record is returned unchanged, an issuer's denial is never overturned,
+    and a tier is never lowered.
+
+    ``record`` is the already-read record, for a caller that read it itself; left
+    out, it is read here.
+    """
+    if not enabled() or not payloads or verification.outcome is CheckOutcome.NO_RECORD:
         return verification
-    record = next((item for item in records if item.outcome is SignatureOutcome.CHECKS), records[0])
+
+    record = record if record is not None else read_signed_record(payloads, issuers)
+    if record is None:
+        return verification
     if record.issuer is None:
         return replace(
             verification,
@@ -471,6 +534,9 @@ def _apply(
     base = replace(
         verification,
         issuer_name=issuer.name,
+        printed_link_origin=_printed_link_origin(
+            verification.printed_link_origin, verification.printed_link, issuer
+        ),
         link=IssuerLink(url=issuer.verify_url, issuer_name=issuer.name, scans_qr=True),
         tier=VerificationTier.ISSUER_CONFIRMED
         if already_confirmed

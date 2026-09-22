@@ -16,6 +16,7 @@ from src.committee.draft import (
     INSTRUCTION,
     ClaimDraft,
     Reading,
+    SignedFacts,
     draft_claim,
     facts,
     template,
@@ -59,6 +60,62 @@ def local(monkeypatch):
         return fake
 
     return install
+
+
+# The certificate that started this: Infosys Springboard prints the holder, the
+# course and the date, and no issuer name anywhere - only a logo and a bare
+# verify.onwingspan.com. Stage A reads a name off it and nothing else, so the
+# drafter had no subject and no issuer and returned an empty draft. The QR code
+# carries the rest, under the issuer's signature.
+SPRINGBOARD = Reading(
+    document_type="mooc_certificate",
+    fields={"holder_name": "Aarav Mehta"},
+    signed=SignedFacts(
+        issuer="Infosys Springboard",
+        course="Database Management System Part - 1",
+        issued_on="2026-08-02T17:21:49.833Z",
+    ),
+)
+
+
+class TestSignedRecord:
+    def test_a_certificate_that_prints_no_issuer_still_drafts_from_its_signed_record(
+        self,
+    ) -> None:
+        draft = template(Category.NPTEL_MOOC, [SPRINGBOARD])
+        assert draft.title == "Database Management System Part - 1"
+        assert "issued by Infosys Springboard" in draft.description
+        assert draft.source == "template"
+
+    def test_without_the_signed_record_that_page_fills_nothing(self) -> None:
+        """What the student actually hit: a confirmed certificate and an empty title."""
+        printed_only = Reading(
+            document_type=SPRINGBOARD.document_type, fields=dict(SPRINGBOARD.fields)
+        )
+        assert template(Category.NPTEL_MOOC, [printed_only]) == ClaimDraft()
+
+    def test_the_day_is_taken_from_the_signed_instant_and_not_the_clock_time(self) -> None:
+        assert SPRINGBOARD.stated()["end_date"] == "2026-08-02"
+
+    def test_a_printed_value_is_never_replaced_by_a_signed_one(self) -> None:
+        """Gaps only. A difference between the two is for a person, not for this."""
+        both = Reading(
+            document_type="mooc_certificate",
+            fields={"role": "Printed Course Name", "organization": "Printed Issuer"},
+            signed=SPRINGBOARD.signed,
+        )
+        stated = both.stated()
+        assert stated["role"] == "Printed Course Name"
+        assert stated["organization"] == "Printed Issuer"
+
+    def test_the_holders_name_still_never_reaches_the_prompt(self) -> None:
+        assert "Aarav" not in facts([SPRINGBOARD])
+
+    def test_a_signed_course_is_called_a_course_in_the_prompt(self) -> None:
+        """Fed "role: <course name>" the local model wrote "earned the role of ... certificate"."""
+        text = facts([SPRINGBOARD])
+        assert "course: Database Management System Part - 1" in text
+        assert "role:" not in text
 
 
 class TestFacts:
