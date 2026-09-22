@@ -105,6 +105,8 @@ reaches a paid model at all.
 | `<PROVIDER>_MODEL_FAST` / `_CAREFUL` | override a provider's model names | no |
 | `EXTRACTION_CACHE_DIR` | Stage A response cache | no |
 | `AGENT_MODEL` | Stage E local planner (default `Qwen/Qwen2.5-3B-Instruct`) | no |
+| `PORTAL_DEMO_ACCOUNTS` | the published demo accounts; on unless set to `0` — set `0` on any real server | no |
+| `PORTAL_OPEN_SIGN_IN` | the developer door (`POST /api/session`, a role and a handle, no code); off unless set — the test suite turns it on | no |
 
 **Set any one key and it is used.** Set several and they are tried in order;
 a key that answers that it is wrong is set aside for the rest of the run and the
@@ -149,6 +151,32 @@ reviewer's screen without anyone reloading.
 Measured with 20 students and 6 reviewers acting simultaneously: 88 requests per
 second, queue reads at 6ms median and 15ms at the 95th percentile.
 
+**Signing in** takes a login ID and an access code, nothing else
+(`src/workflow/accounts.py`). The code is issued by the system, shaped
+`EDU-XXXX-XXXX`, shown once and stored only as a scrypt hash; five wrong codes lock
+the account for fifteen minutes. The form and the server both refuse anything not
+shaped like a code before it is sent or hashed, so a UMS password cannot enter the
+system (design rules §2, rule 5). The desk — and an Incharge's one category — comes
+from the account, not from the screen.
+
+The **Demo accounts** box under the form fills a published demo account in one
+click. Their codes are in `src/workflow/accounts.py`, so they prove nothing about who
+acted and are tagged "demo account" wherever they appear; start a real server with
+`PORTAL_DEMO_ACCOUNTS=0`.
+
+| Demo account | Login ID | Code |
+|---|---|---|
+| Student — Ishaan Sandhwar | `12416912` | `EDU-DEMO-0417` |
+| Committee — Head of Department / Head of School / Faculty Member | `hod.cse` / `hos.cse` / `faculty.cse` | `EDU-DEMO-HOD1` / `-HOS1` / `-FAC1` |
+| Category Incharge, one per category | `incharge.nptel`, `incharge.grade`, `incharge.attendance`, … | `EDU-INCH-NPTL`, `-GRAD`, `-ATTN`, … |
+| Internal Team | `team.admin` | `EDU-DEMO-TEAM` |
+
+The Category Incharge's queue and nomination say which Committee member passed it
+on, with their designation — "Passed by Dr. Neha Kapoor, Head of Department" — and
+each ticked point says who confirmed it. The event log itself still holds handles
+only; names are looked up from the accounts when a reviewer's screen needs them,
+and a student's own screen names no reviewer.
+
 Sign in three times, in three browser profiles or windows, to walk the chain:
 
 | Sign in as | You get | You can |
@@ -156,7 +184,7 @@ Sign in three times, in three browser profiles or windows, to walk the chain:
 | Student | Prepare, upload evidence, drafts | Save a draft, confirm and submit, reopen a returned one |
 | Standing Committee | The submitted queue | Pass to the Category Incharge, or return with a reason |
 | Category Incharge | Only what the Committee passed on, in the one category they hold | Accept, reject, or return with a reason; download the decision sheet |
-| Internal Team | The benefit catalogue | Add, update and remove benefits under any category |
+| Internal Team | The benefit catalogue, verification methods, people and access | Add, update and remove benefits; approve discovered methods; add people, issue codes, disable accounts |
 
 A nomination the Committee returns stops there. It is absent from the Category
 Incharge's queue, unreachable by id, and refused if requested anyway — enforced by
@@ -368,6 +396,14 @@ a role and a pseudonymous handle, never a person.
 **What it is not.** It maintains this system's own description of the scheme. It
 writes nothing to UMS and reads nothing from it, and it grants nothing to any
 student: whether someone qualifies stays with the rule engine and the committee.
+
+**People and access**, further down the same panel, is who may sign in. Add a person
+with their desk, a designation for Committee members (Head of School, Head of
+Department or Faculty Member — the Category Incharge reads it), a department, and
+for an Incharge the one category they hold. The system generates the code and shows
+it once. A desk never changes on an account: someone moving desk gets a new one, so
+the history of what they decided keeps meaning what it meant. Issuing a new code or
+disabling an account signs the person out at once; every change is audited.
 
 Authorisation is on the routes. A student, a Committee member or the Head of
 School gets a 403 from the server, not a blank screen from React —

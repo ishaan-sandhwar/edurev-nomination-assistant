@@ -75,3 +75,6 @@ frontend/.vite/
 .idea/
 Thumbs.db
 desktop.ini
+
+# Scratch work from other tools (screenshots, text dumps). Never evidence to keep.
+scratch/

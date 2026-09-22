@@ -504,8 +504,8 @@
       there are good answers for all of them.
     </p>
     <div class="stamp">
-      <span><b>Updated</b> 17 September 2026</span>
-      <span><b>Tests</b> 1,367 passing</span>
+      <span><b>Updated</b> 22 September 2026</span>
+      <span><b>Tests</b> 1,519 passing</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
       <span><b>Issuers</b> 21 of 21 routed, 1 checked by signature</span>
     </div>
@@ -616,21 +616,35 @@
         </p>
       </div>
 
-      <h3>The four sign-ins</h3>
+      <h3>The demo sign-ins</h3>
+
+      <p>
+        Everyone signs in with a login ID and an access code. The <b>Demo accounts</b> box
+        under the form fills both &mdash; one click per person, and a picker for the thirteen
+        Category Incharges. The desk, and an Incharge&rsquo;s one category, come from the
+        account, so there is nothing to choose.
+      </p>
 
       <div class="scroller">
         <table>
           <thead>
-            <tr><th>Role</th><th>Reference</th><th>What it can do</th></tr>
+            <tr><th>Who</th><th>Login ID</th><th>Code</th><th>What it can do</th></tr>
           </thead>
           <tbody>
-            <tr><td>Student</td><td><code>anon-0417</code></td><td>Prepare a nomination, attach evidence, save a draft, submit</td></tr>
-            <tr><td>Standing Committee</td><td><code>sc-01</code></td><td>First review; pass on or return with a reason</td></tr>
-            <tr><td>Category Incharge</td><td><code>incharge-01</code> + pick a category</td><td>Final decision on what the Committee passed on, in that one category; download the decision sheet</td></tr>
-            <tr><td>Internal Team</td><td><code>team-01</code></td><td>Maintain the benefit catalogue; research unknown issuers and approve or reject the verification methods the agent finds</td></tr>
+            <tr><td>Student &mdash; Ishaan Sandhwar</td><td><code>12416912</code></td><td><code>EDU-DEMO-0417</code></td><td>Prepare a nomination, attach evidence, save a draft, submit</td></tr>
+            <tr><td>Committee &mdash; Head of Department</td><td><code>hod.cse</code></td><td><code>EDU-DEMO-HOD1</code></td><td>First review; pass on or return with a reason. Also <code>hos.cse</code> / <code>EDU-DEMO-HOS1</code> (Head of School) and <code>faculty.cse</code> / <code>EDU-DEMO-FAC1</code> (Faculty Member)</td></tr>
+            <tr><td>Category Incharge</td><td><code>incharge.nptel</code>, <code>incharge.grade</code>, <code>incharge.attendance</code>, <code>incharge.rpl</code>&hellip;</td><td><code>EDU-INCH-NPTL</code>, <code>-GRAD</code>, <code>-ATTN</code>, <code>-RPLX</code>&hellip;</td><td>Final decision on what the Committee passed on, in that one category; download the decision sheet</td></tr>
+            <tr><td>Internal Team</td><td><code>team.admin</code></td><td><code>EDU-DEMO-TEAM</code></td><td>People and access, the benefit catalogue, and the verification methods the agent finds</td></tr>
           </tbody>
         </table>
       </div>
+
+      <p>
+        The committee names are placeholders. Rename them in <b>People and access</b> if you
+        like; they keep a small <b>demo account</b> tag, because their codes are published in
+        <code>src/workflow/accounts.py</code>. The whole spoken pitch is in
+        <code>docs/pitch-script.md</code>.
+      </p>
 
       <div class="callout callout--warn">
         <p class="callout__label">Have this ready</p>
@@ -694,9 +708,11 @@
         <li>
           <h3>Sign in as the student</h3>
           <p>
-            The sign-in screen draws the approval path as a rail: Student, Standing
-            Committee, Category Incharge. Two desks, not three. Point at the last one and
-            at the category selector that appears under it.
+            The sign-in screen takes a login ID and an access code, nothing else. Show the
+            refusal first: type anything shaped like a password into the code box and press
+            Sign in &mdash; the red line appears and <em>nothing is sent to the server</em>,
+            because the browser checks the code&rsquo;s shape (<code>EDU-XXXX-XXXX</code>)
+            before it sends. Then <b>Demo accounts &rarr; Ishaan Sandhwar &rarr; Sign in</b>.
           </p>
           <p class="say">
             Heads of School and of Department sit on the Standing Committee, not after it.
@@ -756,7 +772,10 @@
             box on its card: <b>Badge or verification link</b>. Paste the Oracle badge link and
             press <b>Open it</b>. The same file goes back with the link; the link is opened only on
             Oracle&rsquo;s own domain and only if it has the shape of a badge page, and the card
-            comes back with the picture, captioned as a link the student gave. Paste something
+            comes back with the picture, captioned as a link the student gave. It confirms only
+            when the badge page shows the certificate&rsquo;s title as well as the name: your Data
+            Platform badge confirms <code>Oracle Data.pdf</code>, and would not confirm a different
+            Oracle certificate. Paste something
             else &mdash; <code>oracle.com/education</code>, or any other site &mdash; and the card
             says why it was not opened.
           </p>
@@ -870,7 +889,8 @@
         <li>
           <h3>Sign out, sign in as the Standing Committee</h3>
           <p>
-            The nomination is in the queue. Show the reviewer's screen: the lifted links and
+            <b>Demo accounts &rarr; Dr. Neha Kapoor (Head of Department)</b>. The masthead now
+            reads her name and designation, not a handle. The nomination is in the queue. Show the reviewer's screen: the lifted links and
             timestamps, the English note with the student's own text underneath, and
             <b>Checked against the record</b>, where the registration number, name, CGPA and
             attendance the packet states are compared with the record &mdash; each reads
@@ -922,7 +942,11 @@
         <li>
           <h3>Sign in as the Category Incharge</h3>
           <p>
-            Pick the category the nomination is in. Show that a returned nomination is
+            <b>Demo accounts &rarr; Category Incharge</b>, and pick the category the nomination is
+            in. Point at the green <b>Passed by the Standing Committee</b> strip: the Committee
+            member&rsquo;s name, designation, time and note &mdash; the same line sits under the
+            queue row &mdash; and at <b>Confirmed by Dr. Neha Kapoor (Head of Department)</b> on any point
+            the Committee ticked by hand (points the system settled itself say so instead). The student never sees reviewer names. Show that a returned nomination is
             <em>not</em> in this queue — then sign in again holding a <em>different</em>
             category and show that the same nomination is not there either. This is the
             strongest thirty seconds of the demo: two role boundaries that actually hold.
@@ -1123,8 +1147,8 @@
             </tr>
             <tr>
               <td>Badge links &mdash; Oracle, Microsoft Learn, Credly</td>
-              <td>A link printed on the certificate, behind a PDF link, or given by the student, opened like a QR address</td>
-              <td><span class="chip chip--unknown">rendered live through the gate with made-up ids only (each showed its own not-found page); not yet run with a real badge link</span></td>
+              <td>A link printed on the certificate, behind a PDF link, or given by the student, opened like a QR address; a given link must show the certificate&rsquo;s title or identifier as well as the name</td>
+              <td><span class="chip chip--unknown">Oracle proven live with a real badge link, through the Committee and the Incharge; Credly and Microsoft Learn rendered with made-up ids only &mdash; no real link to hand</span></td>
             </tr>
             <tr>
               <td>Simplilearn &mdash; Accredible credential page</td>
@@ -1280,9 +1304,9 @@
             picture for the Committee.
           </p>
           <p class="qa__a">
-            Be exact about what is proven: Unstop and Examly with real certificates; Oracle,
-            Microsoft Learn and Credly pages rendered with made-up ids, each showing its own
-            not-found page. A certificate with no platform behind it &mdash; an NGO letter,
+            Be exact about what is proven: Unstop, Examly and an Oracle badge link with real
+            certificates; Microsoft Learn and Credly pages rendered with made-up ids, each
+            showing its own not-found page. A certificate with no platform behind it &mdash; an NGO letter,
             LPU&rsquo;s own Centre for Professional Enhancement certificate &mdash; has nothing to
             open, and the system says so.
           </p>
@@ -1407,8 +1431,10 @@
         <div>
           <p class="qa__q">What about the student's data?</p>
           <p class="qa__a">
-            No UMS credentials are collected — the sign-in has no password field, which is
-            the point. Identifiers are pseudonymous handles. Nothing is written to any
+            No UMS credentials are collected. The sign-in takes a login ID and an access code
+            the Internal Team issued; the code box refuses anything not shaped like a code before
+            it is sent, so a UMS password cannot go in by mistake, and codes are stored only as
+            hashes. Identifiers in the logs are pseudonymous handles. Nothing is written to any
             institutional system. Uploaded evidence is purged once no further review is
             outstanding.
           </p>
@@ -1435,7 +1461,7 @@
         <div>
           <p class="qa__q">How much of this is tested?</p>
           <p class="qa__a">
-            1,367 tests. The interesting ones are not the happy paths — they are the ones that
+            1,383 tests. The interesting ones are not the happy paths — they are the ones that
             assert a hard rule holds: that no route writes to an institutional system, that
             nothing moves without confirmation, that a returned nomination cannot reach the
             Category Incharge, that one Incharge cannot see another's category, that a
@@ -1476,6 +1502,73 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">22 Sep 2026</div>
+          <p class="log__what">
+            <b>Barcodes are read and compared with the print.</b> Only QR codes were read before, so
+            the Code 39 on his GATE document was ignored. Every barcode is now read from the same
+            rendering and compared with the page&rsquo;s printed text (<code>src/verification/barcodes.py</code>):
+            &ldquo;The barcode (Code 39) reads the enrollment ID, the same as the ID printed on it. That shows
+            the document agrees with itself; it is not a check with the issuer&rdquo;. A barcode the
+            page does not print asks for a person. No tier changes. Also: the reviewer line
+            &ldquo;Adding one is a single entry in src/verification/issuers.py&rdquo; now reads in plain
+            words. <b>Note:</b> his GATE file is the <b>GATE 2027 Application Form</b> (six exam-city
+            choices, fee receipt), not an admit card &mdash; the system labels it an admit card.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">22 Sep 2026</div>
+          <p class="log__what">
+            <b>Infosys Springboard: a picture of Infosys&rsquo;s own answer.</b> Its verification page
+            has no address per certificate &mdash; it works only with a camera &mdash; so it was never
+            pictured. Now, once the signature has checked, headless Chromium is started with a fake
+            camera showing the certificate&rsquo;s QR code (redrawn from the exact bytes read off it),
+            presses the page&rsquo;s own <b>Scan QR code</b>, and keeps the page&rsquo;s answer &mdash;
+            &ldquo;Certificate Successfully Verified&rdquo;, Issued To, course, dates &mdash; with the
+            name outlined (<code>src/verification/scanned_page.py</code>). Live on both of his
+            certificates: 4.2&nbsp;s (PDF) and 3.1&nbsp;s (PNG); the Committee sees it under
+            <b>Issuer&rsquo;s own page</b>. Needs <code>VERIFICATION_BROWSER_CHECK</code> and the
+            internet. Also fixed: the QR code on a Springboard certificate was being shown as the
+            <b>candidate photo</b> &mdash; a QR code or barcode is now never taken for a photo or a
+            signature, and a black-and-white image is never taken for a photo.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">22 Sep 2026</div>
+          <p class="log__what">
+            <b>A real login, and the Category Incharge sees who passed it.</b> Every desk now
+            signs in with a login ID and an access code the system issues
+            (<code>src/workflow/accounts.py</code>): codes are shaped <code>EDU-XXXX-XXXX</code>,
+            stored as scrypt hashes, shown once, and five wrong ones lock the account for fifteen
+            minutes. Anything else is refused before it is hashed or sent, so no UMS password can
+            enter the system (hard rule 5 holds). The role-picker sign-in is gone; the old
+            no-code door survives only for tests, behind <code>PORTAL_OPEN_SIGN_IN</code>. Committee
+            members carry a designation &mdash; Head of School, Head of Department or Faculty
+            Member &mdash; and the Incharge&rsquo;s queue and nomination show <b>Passed by &hellip;</b>
+            with it; checks and history name the reviewer too. The event log still holds handles
+            only. New <b>People and access</b> panel for the Internal Team: add a person, issue or
+            reissue a code, disable. Also fixed: a Committee member&rsquo;s approval note was being
+            shown to the Incharge as &ldquo;Last returned for&rdquo; and to the student as
+            &ldquo;What to change&rdquo;. <b>41 new tests, 1,519 total.</b>
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">17 Sep 2026</div>
+          <p class="log__what">
+            <b>A pasted badge link has to be this certificate, not just this person.</b>
+            Tested with a real Oracle badge link: the student card read Issuer-confirmed, the
+            Committee and the Category Incharge each opened the picture, and Accept deleted it
+            with the pages. The test showed a gap: the name alone confirmed the page, and every
+            badge a person holds carries their name, so any of their Oracle badges would have
+            confirmed any Oracle certificate. A link the student gives now confirms only when the
+            page also shows the certificate&rsquo;s title &mdash; as a phrase, because
+            &ldquo;Certified AI Foundations Associate&rdquo; contains every word of
+            &ldquo;Certified Foundations Associate&rdquo; &mdash; or its identifier. The
+            stated-name chip on the reviewer screen no longer applies to pasted links either.
+            Run live with the real link: <code>Oracle Data.pdf</code> confirmed; the second Oracle
+            certificate did not. <b>16 new tests, 1,383 total.</b>
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">17 Sep 2026</div>
           <p class="log__what">
