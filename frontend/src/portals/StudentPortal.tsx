@@ -112,18 +112,17 @@ function detectGradeUpAchievement(evidence: ExtractionResult[]): DetectedGradeUp
         return {
           route: "proctored_certification",
           routeLabel: "Proctored certification",
-          level: "B+ or above in the mapped course",
+          // The grade in the mapped course is the student's to state; no certificate prints it.
+          level: "",
           sourceLabel: item.source_label || "Proctored Certificate",
         };
       }
-      let level = "International, completed";
-      if (/national|state\b/.test(textBlob) && !/international|global|oracle|aws|azure|cisco|google/.test(textBlob)) {
-        level = "National, completed";
-      }
+      // International or national is the school's reading of the certificate, not
+      // something printed on it, so the level stays a choice (decided 14 Sep 2026).
       return {
         route: "certification",
         routeLabel: "Certification",
-        level,
+        level: "",
         sourceLabel: item.source_label || "Certificate",
       };
     }
@@ -137,7 +136,8 @@ function detectGradeUpAchievement(evidence: ExtractionResult[]): DetectedGradeUp
       return {
         route: "recruitment_exam",
         routeLabel: "Recruitment examination",
-        level: "Qualified a national examination",
+        // An admit card or application form does not show that the exam was qualified.
+        level: "",
         sourceLabel: item.source_label || "Admit Card / Exam Form",
       };
     }
@@ -147,9 +147,10 @@ function detectGradeUpAchievement(evidence: ExtractionResult[]): DetectedGradeUp
       item.document_type === "publication" ||
       /scopus|ieee|springer|elsevier|nature|arxiv|doi|issn|isbn|journal|conference proceeding/.test(textBlob)
     ) {
-      let level = "Q3 / Q4 / book chapter / conference";
-      if (/q1|quartile 1/.test(textBlob)) level = "Q1";
-      else if (/q2|quartile 2/.test(textBlob)) level = "Q2";
+      // Only a quartile the document states; a paper rarely prints its own.
+      let level = "";
+      if (/\bq1\b|quartile 1/.test(textBlob)) level = "Q1";
+      else if (/\bq2\b|quartile 2/.test(textBlob)) level = "Q2";
       return {
         route: "research_publication",
         routeLabel: "Research publication (Scopus)",
@@ -163,9 +164,10 @@ function detectGradeUpAchievement(evidence: ExtractionResult[]): DetectedGradeUp
       item.document_type === "patent" ||
       /patent|ipindia|wipo|inventor|patent application/.test(textBlob)
     ) {
-      let level = "Filed";
+      let level = "";
       if (/granted|certificate of grant/.test(textBlob)) level = "Granted";
       else if (/published|publication date/.test(textBlob)) level = "Published";
+      else if (/\bfiled\b|date of filing|application no/.test(textBlob)) level = "Filed";
       return {
         route: "patent",
         routeLabel: "Patent",
@@ -176,15 +178,12 @@ function detectGradeUpAchievement(evidence: ExtractionResult[]): DetectedGradeUp
 
     // 5. Technical competition / Hackathon
     if (/hackathon|coding competition|codechef|leetcode|icpc|smart india hackathon|sih|ideathon|datathon|robotics/.test(textBlob)) {
-      let level = "Tier-I, 1st position";
-      if (/1st|first|winner|champion|gold/.test(textBlob)) level = "Tier-I, 1st position";
-      else if (/2nd|second|runner|silver/.test(textBlob)) level = "Tier-I, 2nd position";
-      else if (/3rd|third|bronze/.test(textBlob)) level = "Tier-I, 3rd position";
-      else level = "Tier-II, 1st position";
+      // The tier follows the organiser (IIT, NIT, college) and the position may not
+      // be printed at all; neither is guessed, so the student picks the level.
       return {
         route: "hackathon",
         routeLabel: "Technical competition / Hackathon",
-        level,
+        level: "",
         sourceLabel: item.source_label || "Hackathon Certificate",
       };
     }
@@ -198,7 +197,10 @@ function detectGradeUpAchievement(evidence: ExtractionResult[]): DetectedGradeUp
       return {
         route: "full_term_internship",
         routeLabel: "Full-term paid internship or placement",
-        level: "Completed",
+        level:
+          item.document_type === "internship_completion" || /completed|completion/.test(textBlob)
+            ? "Completed"
+            : "",
         sourceLabel: item.source_label || "Internship Letter",
       };
     }
@@ -208,7 +210,7 @@ function detectGradeUpAchievement(evidence: ExtractionResult[]): DetectedGradeUp
       return {
         route: "copyright_design",
         routeLabel: "Copyright / Design",
-        level: "Published",
+        level: /published|registered|registration/.test(textBlob) ? "Published" : "",
         sourceLabel: item.source_label || "Copyright Certificate",
       };
     }
@@ -225,6 +227,15 @@ function detectGradeUpAchievement(evidence: ExtractionResult[]): DetectedGradeUp
   }
 
   return null;
+}
+
+/* The category a dropped document opens in. The server has already ranked the
+   categories for this document, and it knows things this file does not - that a
+   plain course completion ranks Recognition of Prior Learning above Grade
+   Upgradation, for one (docs/data_gaps.md §5a). Its first suggestion wins; the
+   pattern match below is only for a reading that came back with none. */
+function startingCategory(read: ExtractionResult): string {
+  return read.suggested_categories?.suggestions?.[0]?.category || detectCategoryFromEvidence(read);
 }
 
 export function detectCategoryFromEvidence(item: ExtractionResult): string {
@@ -608,7 +619,7 @@ export function StudentPortal({
     setIsStartingUpload(true);
     try {
       const read = await extractDocument(file);
-      const cat = detectCategoryFromEvidence(read);
+      const cat = startingCategory(read);
       setAchievement((prior) => ({
         ...prior,
         category: cat,
@@ -793,6 +804,7 @@ export function StudentPortal({
               onUploadDocument={handleSmartStartUpload}
               onOpenAllCategories={() => setIsCatModalOpen(true)}
               isUploading={isStartingUpload}
+              categoryCount={categories.length}
             />
 
             <CategoryGrid
@@ -840,14 +852,14 @@ export function StudentPortal({
                 <div
                   className="selected-category-card"
                   onClick={() => setIsCatModalOpen(true)}
-                  title="Click to browse all 13 categories in executive modal"
+                  title={`Click to browse all ${categories.length} categories`}
                 >
                   <div className="selected-category-card__left">
                     <span className="selected-category-card__badge">
                       {categories.find((item) => item.value === achievement.category)?.label ?? achievement.category}
                     </span>
                     <span className="selected-category-card__sub">
-                      ✦ Click to browse all 13 EDU-Revolution categories
+                      ✦ Click to browse all {categories.length} EDU-Revolution categories
                     </span>
                   </div>
                   <span className="selected-category-card__action">
@@ -1155,6 +1167,14 @@ function GradeUpBranch({
 
   // If detected, render the zero-manual-input AI confirmation card
   if (detected) {
+    /* The route the claim is evaluated on, and its level. A level the document
+       does not state is left for the student to pick right here - never filled in
+       with a guess that reads as something the page said. */
+    const effectiveRoute = routes.find(
+      (route) => route.value === (achievement.grade_up_route || detected.route),
+    );
+    const level = achievement.grade_up_level || detected.level;
+    const levelOptions = effectiveRoute?.levels ?? [];
     return (
       <section className="panel auto-intel-panel">
         <header className="panel__head">
@@ -1177,15 +1197,38 @@ function GradeUpBranch({
 
           <div className="auto-intel-item">
             <span className="auto-intel-item__label">Recognised Merit Level</span>
-            <strong className="auto-intel-item__val auto-intel-item__val--highlight">
-              {achievement.grade_up_level || detected.level}
-            </strong>
+            {level ? (
+              <strong className="auto-intel-item__val auto-intel-item__val--highlight">{level}</strong>
+            ) : levelOptions.length > 0 ? (
+              <select
+                className="field__input"
+                aria-label="Level"
+                value=""
+                onChange={(event) =>
+                  onChange({
+                    ...achievement,
+                    grade_up_route: achievement.grade_up_route || detected.route,
+                    grade_up_level: event.target.value,
+                  })
+                }
+              >
+                <option value="">Choose the level (not printed on the document)</option>
+                {levelOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <strong className="auto-intel-item__val">Not stated</strong>
+            )}
           </div>
         </div>
 
         <div className="auto-intel-footer">
           <span className="auto-intel-source">
-            Verified from <strong>{detected.sourceLabel}</strong> (Zero manual entry required)
+            Read from <strong>{detected.sourceLabel}</strong>
+            {level ? "" : " · pick the level above"}
           </span>
           <button
             type="button"

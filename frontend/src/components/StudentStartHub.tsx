@@ -24,6 +24,8 @@ interface StudentStartHubProps {
   onUploadDocument: (file: File) => Promise<void>;
   onOpenAllCategories: () => void;
   isUploading?: boolean;
+  /* How many categories the server offers - counted, never written in. */
+  categoryCount?: number;
 }
 
 export function StudentStartHub({
@@ -32,6 +34,7 @@ export function StudentStartHub({
   onUploadDocument,
   onOpenAllCategories,
   isUploading = false,
+  categoryCount = 0,
 }: StudentStartHubProps) {
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -185,7 +188,10 @@ export function StudentStartHub({
               className="start-hub__all-btn"
               onClick={onOpenAllCategories}
             >
-              <span>Explore All 13 EDU-Revolution Categories (Internships, Duty Leave, NGOs…)</span>
+              <span>
+                Explore All {categoryCount > 0 ? `${categoryCount} ` : ""}EDU-Revolution Categories
+                (Internships, Duty Leave, NGOs…)
+              </span>
               <span className="start-hub__all-btn-icon">⊞</span>
             </button>
           </div>

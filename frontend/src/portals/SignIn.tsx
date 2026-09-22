@@ -44,8 +44,8 @@ export function SignIn({ onSignedIn }: { onSignedIn: (session: SessionResponse) 
     return () => abort.abort();
   }, []);
 
-  /* The Incharges are thirteen, one per category, so they get a picker of their
-     own rather than thirteen buttons. */
+  /* There is one Incharge per category, so they get a picker of their own rather
+     than a button each. */
   const quick = useMemo(() => demo.filter((item) => item.role !== "incharge"), [demo]);
   const incharges = useMemo(() => demo.filter((item) => item.role === "incharge"), [demo]);
 

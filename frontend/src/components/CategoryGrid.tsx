@@ -14,97 +14,101 @@ interface CategoryMeta {
   benefit: string;
 }
 
+/* The benefit lines follow docs/criteria.md (the Manual as transcribed). A card
+   is the first thing a student reads about a category, so a benefit it names
+   that the Manual does not - or a category it describes that has no criteria -
+   is a promise nobody made. */
 export const CATEGORY_META_MAP: Record<string, CategoryMeta> = {
   attendance_benefit_10_percent: {
     label: "10% Attendance Benefit",
     icon: "🎯",
     tag: "Attendance Relief",
-    blurb: "Attendance relaxation for appearing in premier exams like GATE, CAT, UPSC, GRE, or GMAT.",
-    benefit: "10% Attendance Relaxation",
+    blurb: "Attendance relaxation for appearing in exams like GATE, CAT, UPSC or GMAT, or for another approved activity.",
+    benefit: "Up to 10% attendance relaxation",
   },
   nptel_mooc: {
     label: "NPTEL / MOOC Courses",
     icon: "📜",
     tag: "Course Credit",
     blurb: "Proctored certifications from NPTEL, Swayam, or top global universities offering credit transfer.",
-    benefit: "Course Equivalence & Grade Upgrade",
+    benefit: "Complete or partial course equivalence",
   },
   grade_upgradation: {
     label: "Grade Upgradation",
     icon: "📈",
     tag: "Academic CGPA",
     blurb: "Improve previously earned course grades through technical achievements, research, or patents.",
-    benefit: "Grade Upgrade (Up to O/A+)",
+    benefit: "Grade upgrade, up to O grade",
   },
   recognition_of_prior_learning: {
     label: "Recognition of Prior Learning (RPL)",
     icon: "🎓",
     tag: "Course Exemption",
-    blurb: "Full course exemption based on verified prior certified mastery and industry competency.",
-    benefit: "Course Exemption / Credit Waiver",
+    blurb: "Course waiver for learning done before the course, shown by certificates or earlier marks.",
+    benefit: "Course waiver, after an RPL exam at B+ or above",
   },
   revenue_generation: {
     label: "Revenue Generation",
     icon: "💰",
     tag: "Entrepreneurship",
     blurb: "Recognizes verified commercial income earned during studies via freelancing, open projects, or startups.",
-    benefit: "Duty Leave & Academic Benefits",
+    benefit: "Course equivalence, attendance, grade or CA benefits",
   },
   projects: {
     label: "Projects & Open Innovation",
     icon: "🛠️",
     tag: "Practical Innovation",
     blurb: "Hands-on projects from standardized industry sources, open-source repositories, or labs.",
-    benefit: "Course Equivalence & Evaluation Bonus",
+    benefit: "Course or CA equivalence, attendance or Duty Leave",
   },
   internship_beyond_curriculum: {
     label: "Internship Beyond Curriculum",
     icon: "💼",
     tag: "Industry Work",
     blurb: "Practical industrial internships completed outside regular mandatory curriculum coursework.",
-    benefit: "Duty Leave & Course Credit",
+    benefit: "CA marks or grade upgrade; Duty Leave with prior approval",
   },
   community_service: {
     label: "Community Service",
     icon: "🏆",
     tag: "Social Impact",
-    blurb: "Socially meaningful outreach with 80G registered NGOs, community aid, or public welfare.",
-    benefit: "Attendance Bonus & Service Credits",
+    blurb: "At least 80 hours of service in a term with an 80G-registered or university-approved organisation.",
+    benefit: "CDP course equivalence or one grade up",
   },
   duty_leave: {
     label: "Duty Leave",
     icon: "🗓️",
     tag: "Attendance Exemption",
-    blurb: "Official academic duty leaves for representing LPU in national hackathons, sports, or conferences.",
-    benefit: "Duty Leave Attendance Waiver",
+    blurb: "Leave for recruitment exams, national or international events, and LPU NEST recruitment.",
+    benefit: "Duty Leave for approved days",
   },
   semester_abroad: {
     label: "Semester Abroad",
     icon: "✈️",
     tag: "Global Exchange",
-    blurb: "Formal international student exchange programs, overseas research, and study abroad semesters.",
-    benefit: "Credit Transfer & Global Waiver",
+    blurb: "Listed on the portal, but not described in the EDU Revolution Manual.",
+    benefit: "Criteria not published",
   },
   pending_social_media_presence: {
     label: "Social Media Presence",
     icon: "📱",
     tag: "Academic Visibility",
-    blurb: "Strategic public learning portfolios, technical content creation, and academic community visibility.",
-    benefit: "Special Recommendation",
+    blurb: "Listed on the portal; no criteria sheet has been published for it yet.",
+    benefit: "Criteria not published",
   },
   pending_co_curricular: {
     label: "Co-Curricular & Sports",
     icon: "🤝",
     tag: "Holistic Development",
-    blurb: "High-level accomplishments in university sports, cultural activities, and student leadership.",
-    benefit: "Activity Credit Bonus",
+    blurb: "Listed on the portal; no criteria sheet has been published for it yet.",
+    benefit: "Criteria not published",
   },
   pending_earn_extra_credits: {
     label: "Earn Extra Credits",
     icon: "⭐",
     tag: "Credit Acceleration",
-    blurb: "Accelerate your degree completion through additional honors, minors, or advanced credit modules.",
-    benefit: "Extra Transcript Credits",
+    blurb: "Listed on the portal; no criteria sheet has been published for it yet.",
+    benefit: "Criteria not published",
   },
 };
 
@@ -148,7 +152,7 @@ export function CategoryGrid({
 }: CategoryGridProps) {
   const [filterQuery, setFilterQuery] = useState("");
 
-  // Use API categories if loaded, otherwise standard 13 list
+  // Use API categories if loaded, otherwise the local list
   const effectiveCategories: CategoryOption[] = useMemo(() => {
     if (categories && categories.length > 0) return categories;
     return Object.entries(CATEGORY_META_MAP).map(([val, meta]) => ({
@@ -244,7 +248,7 @@ export function CategoryGrid({
               className="cat-browse-btn"
               onClick={onOpenModal}
             >
-              Browse All (13) ⊞
+              Browse All ({effectiveCategories.length}) ⊞
             </button>
           </div>
         </div>
