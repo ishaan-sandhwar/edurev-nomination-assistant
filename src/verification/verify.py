@@ -235,8 +235,8 @@ def verify_extraction(
     if issuer is None:
         if organization:
             notes.append(
-                f"No verification register is recorded for {organization}. Adding one "
-                "is a single entry in src/verification/issuers.py."
+                f"This system holds no way to check with {organization} yet. The "
+                "Internal Team can add one when that issuer publishes a lookup."
             )
         if given_urls:
             notes.append(_refused_link_note(given_urls[0], None))

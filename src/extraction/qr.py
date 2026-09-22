@@ -36,6 +36,12 @@ a field it could aim (§5).
 Addresses are decoded by OpenCV, which arrives with rapidocr and needs no system
 library. Raw bytes are decoded by zxing-cpp, because OpenCV hands a binary payload
 back as text and a ZIP file does not survive that.
+
+**Barcodes too, as text to compare and nothing more.** An admit card or an
+application form often prints a barcode - GATE's is a Code 39 of the enrollment ID -
+that no issuer lets anyone look up. Its text is read by the same zxing-cpp pass and
+handed to ``src/verification/barcodes.py``, which only compares it with what the page
+prints beside it. It is never opened, fetched or put in the extraction schema.
 """
 
 from __future__ import annotations
@@ -43,6 +49,8 @@ from __future__ import annotations
 import io
 import logging
 import re
+from dataclasses import dataclass
+from typing import NamedTuple
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +170,54 @@ def _payloads_on(images: list) -> tuple[bytes, ...]:
     return tuple(found)
 
 
+@dataclass(frozen=True)
+class PrintedCode:
+    """One barcode printed on the document: its symbology and the text it encodes."""
+
+    symbology: str  # as zxing-cpp names it, e.g. "Code 39"
+    text: str
+
+
+# Codes that are QR in all but name are already read above, as addresses and payloads.
+QR_SYMBOLOGIES = frozenset({"QR Code", "Micro QR Code", "rMQR Code"})
+# Longer than any identifier a certificate prints. A barcode carrying more is
+# something else, and is not reported.
+MAX_BARCODE_TEXT = 120
+
+
+def _barcodes_on(images: list) -> tuple[PrintedCode, ...]:
+    """Every barcode that is not a QR code on these rendered pages, as text."""
+    if not payload_decoder_available() or not images:
+        return ()
+    import numpy
+    import zxingcpp
+
+    found: list[PrintedCode] = []
+    for image in images:
+        try:
+            results = zxingcpp.read_barcodes(numpy.array(image.convert("L")))
+        except Exception as error:  # noqa: BLE001 - a decoder failure is not a finding
+            logger.info("Barcode decoding failed on a page: %s", type(error).__name__)
+            continue
+        for result in results:
+            symbology = str(result.format)
+            value = (result.text or "").strip()
+            if symbology in QR_SYMBOLOGIES or not value or len(value) > MAX_BARCODE_TEXT:
+                continue
+            code = PrintedCode(symbology, value)
+            if code not in found:
+                found.append(code)
+    return tuple(found)
+
+
+class Codes(NamedTuple):
+    """Everything machine-readable on one document, from a single rendering."""
+
+    urls: tuple[str, ...]
+    payloads: tuple[bytes, ...]
+    barcodes: tuple[PrintedCode, ...]
+
+
 def read_urls(data: bytes, kind: str) -> tuple[str, ...]:
     """Every http(s) address encoded in a QR code on this document.
 
@@ -202,12 +258,12 @@ def _urls_in_payloads(payloads: tuple[bytes, ...]) -> tuple[str, ...]:
     return tuple(found)
 
 
-def read_codes(data: bytes, kind: str) -> tuple[tuple[str, ...], tuple[bytes, ...]]:
-    """Addresses and raw payloads together, from one rendering of the document."""
+def read_codes(data: bytes, kind: str) -> Codes:
+    """Addresses, raw payloads and printed barcodes, from one rendering of the document."""
     if not (available() or payload_decoder_available()):
-        return (), ()
+        return Codes((), (), ())
     images = _render(data, kind)
     payloads = _payloads_on(images)
     urls = list(_urls_on(images))
     urls.extend(url for url in _urls_in_payloads(payloads) if url not in urls)
-    return tuple(urls), payloads
+    return Codes(tuple(urls), payloads, _barcodes_on(images))

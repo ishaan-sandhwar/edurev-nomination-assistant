@@ -76,27 +76,85 @@ _DATE_BODY = r"(\d{1,2}[ /\-.][A-Za-z0-9]{2,9}[ /\-.]\d{2,4})"
 # stating no name rather than a document naming "the candidate".
 _NAME_BODY = r"((?-i:[A-Z])[A-Za-z.'\-]{0,20}(?:\s+(?-i:[A-Z])[A-Za-z.'\-]{0,20}){0,4})"
 
-GENERIC_PATTERNS: dict[str, str] = {
+_HORIZONTAL_SPACE = re.compile(r"[^\S\n]+")
+_LINE_BREAKS = re.compile(r" ?\n[\n ]*")
+
+
+def collapse_whitespace(text: str) -> str:
+    """The text with each whitespace run as one character: a newline if it held one.
+
+    For matching, never for display. Patterns such as ``\\s*\\n?\\s*`` can split a
+    long run of whitespace between their parts in every possible way, so a page with
+    a few thousand spaces in a row - which a student can upload - made the generic
+    reader quadratic and the dossier cubic. With every run one character long there
+    is only one way to split it. Both passes are linear: each match either consumes
+    its whole run or fails on the first character.
+    """
+    return _LINE_BREAKS.sub("\n", _HORIZONTAL_SPACE.sub(" ", text))
+
+
+GENERIC_PATTERNS: dict[str, tuple[str, ...] | str] = {
     # Read so there is something to cross-match; never so anything is concluded
     # from it. The award phrases are the ones that appear across issuers rather
     # than any one provider's wording - a layout with its own is added to the
     # registry instead of guessed at here.
+    # Within each field the patterns are tried in order and the first match wins, so
+    # the precise ones go first and the broad ones after: a broad pattern placed
+    # first answers for every document it happens to match.
     "holder_name": (
-        r"(?:this\s+is\s+to\s+certify\s+that"
-        r"|certificate\s+is\s+(?:hereby\s+)?awarded\s+to"
-        r"|(?:awarded|presented|issued)\s+to"
-        r"|(?:candidate|student|holder|participant)(?:'s)?\s+name)"
-        r"[\s:]{0,6}" + _NAME_BODY
+        # Form layout: Name on one line, followed by (Full Name of the Applicant / Candidate)
+        (
+            r"((?-i:[A-Z])[A-Za-z.'\-]{0,20}(?:\s+(?-i:[A-Z])[A-Za-z.'\-]{0,20}){0,4})"
+            r"\s*\n?\s*\((?:full\s+)?name\s+of\s+(?:the\s+)?(?:applicant|candidate|student)\)"
+        ),
+        # Standard certificate award phrases or labelled candidate names:
+        (
+            r"(?:this\s+is\s+to\s+certify\s+that"
+            r"|certificate\s+is\s+(?:hereby\s+)?awarded\s+to"
+            r"|(?:awarded|presented|issued)\s+to"
+            r"|(?:candidate|applicant|student|holder|participant)(?:'s)?\s+(?:full\s+)?name)"
+            r"[\s:]{0,6}" + _NAME_BODY
+        ),
+        # e-Signature : ISHAAN SANDHWAR. Last, because on a certificate the signature
+        # line belongs to the official who signed it, not to the person it is about.
+        # The name stays on the signature's own line and stops before the "Digital
+        # Fingerprint" that forms print after it, on that line or the next.
+        (
+            r"(?:e-signature|electronic\s+signature)\s*[:\-]\s*"
+            r"((?-i:[A-Z])[A-Za-z.'\-]{0,20}"
+            r"(?:[ \t]+(?!digital\s+fingerprint)(?-i:[A-Z])[A-Za-z.'\-]{0,20}){0,4})"
+        ),
     ),
+    "verification_id": (
+        # Certificate ID or verification code: the credential's own identifier, so it
+        # wins over any other number the page prints.
+        r"(?:certificate (?:no|number|id)|verification (?:code|id))[:\s]{1,4}([A-Za-z0-9\-]{6,})",
+        # Form layout: Enrollment ID on one line, followed by (Enrollment ID / Roll No) on next line
+        r"([A-Za-z0-9\-]{5,25})\s*\n?\s*\((?:enrollment\s+id|roll\s+(?:no|number)|registration\s+(?:no|number)|application\s+(?:no|number))\)",
+        # Labelled enrollment / roll / application number. A bare "Registration No:"
+        # is left out: on an offer letter or an NGO certificate it is the
+        # organisation's registration, printed identically on every student's copy,
+        # and this field is what the claim ledger matches earlier claims on.
+        r"(?:enrollment\s+(?:id|no|number)|roll\s+(?:no|number)|application\s+(?:no|number))[:\s]{1,4}([A-Za-z0-9\-]{5,25})",
+        # Transaction reference number (e.g. from payment receipt in form)
+        r"Transaction\s+Ref(?:\.\s*No|\s+No)?[^\n]*\n[^\n]*\b([A-Za-z0-9]{8,25})\b",
+    ),
+    # Money paid *to* the student. A fee the student paid - an application or exam
+    # fee - is not a stipend and is not read into this field; the dossier's payment
+    # section keeps it (src/extraction/dossier.py).
     "stipend_amount_inr": (
-        r"(?:stipend|salary|remuneration)[^\d\n]{0,30}(?:rs\.?|inr|₹)?\s*([\d,]{3,})"
+        r"(?:stipend|salary|remuneration)[^\d\n]{0,30}(?:rs\.?|inr|₹)?\s*([\d,]{3,})",
     ),
     "start_date": r"(?:from|start(?:ing)?\s+date|commencing)[:\s]{1,4}" + _DATE_BODY,
     "end_date": r"(?:to|end(?:ing)?\s+date|until|till)[:\s]{1,4}" + _DATE_BODY,
     "duration_months": r"(?:duration|period)[^\d\n]{0,20}(\d{1,2}\s*(?:months?|weeks?))",
     # "the position of Backend Intern" read as "of Backend Intern" until the optional
     # "of" was allowed for; the role is what follows it, not the preposition.
-    "role": r"(?:position|role|designation|as an?)(?:\s+of)?[:\s]{1,4}([A-Za-z][A-Za-z /\-]{4,60})",
+    "role": (
+        r"(?:position|role|designation|as an?)(?:\s+of)?[:\s]{1,4}([A-Za-z][A-Za-z /\-]{4,60})",
+        r"(?:course|certification|program|training|credential)[:\s]{1,4}([A-Za-z0-9 /()\-]{4,80})",
+        r"\b(?:examination|subject|paper)[:\s]{1,4}([A-Za-z0-9 /()\-]{3,60})",
+    ),
     # The `[A-Z]` here was doing nothing: these patterns are searched with
     # re.IGNORECASE, which made it match any letter, and a certificate carrying
     # "Verify at https://..." therefore read its organisation as "https". The
@@ -106,16 +164,29 @@ GENERIC_PATTERNS: dict[str, str] = {
     # trade: a missing field is UNKNOWN and blocks nothing, while a wrong one is
     # shown to a reviewer as fact.
     "organization": (
-        r"(?:at|with|company|organi[sz]ation)[:\s]{1,4}"
-        r"(?!https?\b|www\b)"
-        r"((?-i:[A-Z])[\w &.\-]{3,60})"
-    ),
-    "verification_id": (
-        r"(?:certificate (?:no|number|id)|verification (?:code|id))[:\s]{1,4}([A-Za-z0-9\-]{6,})"
+        r"\b(Indian\s+Institute\s+of\s+Technology\s+[A-Za-z]+)\b",
+        r"\b(National\s+Institute\s+of\s+Technology\s+[A-Za-z]+)\b",
+        # Organizing Institute or IIT/NIT/University
+        (
+            r"(?:organizing\s+institute|university\s+contact)[:\s]{1,4}"
+            r"(?!https?\b|www\b)((?-i:[A-Z])[\w &.\-]{3,60})"
+        ),
+        (
+            r"\b(?:at|with|company|organi[sz]ation)[:\s]{1,4}"
+            r"(?!https?\b|www\b)"
+            r"((?-i:[A-Z])[\w &.\-]{3,60})"
+        ),
+        # Last resort only. Every student here studies at LPU, so it is printed on
+        # their offer letters and certificates as the student's own university; read
+        # first, it named LPU as the issuer of all of them.
+        r"\b(Lovely\s+Professional\s+University)\b",
     ),
 }
 
-# Words that identify what a document is, when the layout is unknown.
+# Words that identify what a document is, when the layout is unknown. The first type
+# with a matching marker wins, so the types whose markers are specific come first and
+# the certificate type, whose markers ("this is to certify that") are printed on
+# internship and NGO certificates too, comes after them.
 TYPE_MARKERS: tuple[tuple[DocumentType, tuple[str, ...]], ...] = (
     (
         DocumentType.INTERNSHIP_OFFER_LETTER,
@@ -123,7 +194,14 @@ TYPE_MARKERS: tuple[tuple[DocumentType, tuple[str, ...]], ...] = (
     ),
     (
         DocumentType.INTERNSHIP_COMPLETION,
-        ("completion certificate", "has completed the internship"),
+        (
+            "has completed the internship",
+            "internship completion",
+            "completed his internship",
+            "completed her internship",
+            "completed their internship",
+            "completed an internship",
+        ),
     ),
     (
         DocumentType.BANK_STATEMENT,
@@ -134,10 +212,43 @@ TYPE_MARKERS: tuple[tuple[DocumentType, tuple[str, ...]], ...] = (
         ("income tax return", "acknowledgement number", "assessment year"),
     ),
     (DocumentType.NGO_CERTIFICATE, ("80g", "registered under section 80g", "non-governmental")),
+    (
+        DocumentType.MOOC_CERTIFICATE,
+        (
+            "certificate of completion",
+            "has successfully completed",
+            "successfully completed",
+            "certificate of achievement",
+            "certified foundations associate",
+            "certified associate",
+            "certifies that",
+            "this is to certify that",
+            "course certificate",
+            "completion certificate",
+            "proctored certification",
+        ),
+    ),
+    (
+        DocumentType.ADMIT_CARD,
+        (
+            # The exam's own name ("GATE 2025", "Graduate Aptitude Test") is not a
+            # marker here: the score card prints it too, and "gate 20" is a substring
+            # of "aggregate 20" and "delegate 20".
+            "admit card",
+            "hall ticket",
+            "application form",
+            "confirmation page",
+            "exam registration",
+            "examination form",
+            "exam city",
+            "examination city",
+            "allotted center",
+            "examination admit card",
+            "application fee",
+        ),
+    ),
     (DocumentType.SCORE_CARD, ("score card", "scorecard", "consolidated score")),
     (DocumentType.UNDERTAKING, ("undertaking", "i hereby declare")),
-    (DocumentType.ADMIT_CARD, ("admit card", "hall ticket")),
-    (DocumentType.MOOC_CERTIFICATE, ("certificate of completion", "has successfully completed")),
 )
 
 
@@ -169,8 +280,18 @@ def classify(text: str) -> DocumentType:
     comparison no longer describes.
     """
     lowered = text.lower()
+    # Disclaimer text (e.g. "validity of the score card", "generation of my gate... score card")
+    # refers to future results or legal terms, not the document itself being a score card.
+    sanitized_for_score = re.sub(
+        r"(?:until the )?validity of the score card"
+        r"|after generation of (?:my )?gate.*?score card"
+        r"|score card will be issued",
+        "",
+        lowered,
+    )
     for document_type, markers in TYPE_MARKERS:
-        if any(marker in lowered for marker in markers):
+        search_in = sanitized_for_score if document_type is DocumentType.SCORE_CARD else lowered
+        if any(marker in search_in for marker in markers):
             return document_type
     return DocumentType.UNRECOGNISED
 
@@ -208,13 +329,28 @@ def read_generic(text: str, decision=None) -> dict[str, tuple[str, float, str]]:
     difference between one encode and two.
     """
     found: dict[str, tuple[str, float, str]] = {}
-    for name, pattern in GENERIC_PATTERNS.items():
-        match = re.search(pattern, text, flags=re.IGNORECASE | re.MULTILINE)
-        if not match or not match.groups():
-            continue
-        value = match.group(1).strip()
-        if value:
-            found[name] = (value, GENERIC_CONFIDENCE, "generic pattern")
+    matchable = collapse_whitespace(text)
+    for name, patterns in GENERIC_PATTERNS.items():
+        pattern_list = (patterns,) if isinstance(patterns, str) else patterns
+        for pattern in pattern_list:
+            match = re.search(pattern, matchable, flags=re.IGNORECASE | re.MULTILINE)
+            if not match or not match.groups():
+                continue
+            value = match.group(1).strip()
+            if value:
+                if name == "role":
+                    value = re.sub(r"\s*[\d\-*+]{5,}\s*(?:\([^)]*\))?\s*", " ", value)
+                value = re.sub(r"\s+", " ", value).strip()
+                if name == "role":
+                    paper_code_m = re.search(
+                        r"GATE\s+Paper\s+Code[^\n]*\n[^\n]*\b([A-Z0-9]{2,4})\b", matchable, re.I
+                    )
+                    code = paper_code_m.group(1).strip() if paper_code_m else ""
+                    if code and f"({code})" not in value and code not in value:
+                        value = f"{value} ({code})"
+                found[name] = (value, GENERIC_CONFIDENCE, "generic pattern")
+                break
+
     found = in_months(found)
 
     decision = decision if decision is not None else classify_page(text)
@@ -536,15 +672,15 @@ def numeric(raw: str | None) -> float | None:
 # which requirements an upload can tick off by itself, and it cannot import this
 # map without closing a cycle, so the test is what keeps the two in step.
 DOCUMENT_TYPE_TO_CHECKLIST_CODES: dict[DocumentType, set[str]] = {
-    DocumentType.MOOC_CERTIFICATE: {"ACHIEVEMENT_CERTIFICATE"},
-    DocumentType.SCORE_CARD: {"SCORECARD"},
+    DocumentType.MOOC_CERTIFICATE: {"ACHIEVEMENT_CERTIFICATE", "ACHIEVEMENT_EVIDENCE"},
+    DocumentType.SCORE_CARD: {"SCORECARD", "ACHIEVEMENT_EVIDENCE"},
     DocumentType.INTERNSHIP_OFFER_LETTER: {"OFFER_LETTER"},
     DocumentType.INTERNSHIP_COMPLETION: {"ACHIEVEMENT_CERTIFICATE"},
     DocumentType.BANK_STATEMENT: {"BANK_STATEMENT", "STIPEND_PROOF"},
     DocumentType.INCOME_TAX_RETURN: {"ITR"},
     DocumentType.NGO_CERTIFICATE: {"ORG_80G_CERTIFICATE"},
     DocumentType.UNDERTAKING: {"UNDERTAKING"},
-    DocumentType.ADMIT_CARD: {"ADMIT_CARD"},
+    DocumentType.ADMIT_CARD: {"ADMIT_CARD", "ACHIEVEMENT_EVIDENCE"},
     DocumentType.GEOTAGGED_PHOTO: {"GEOTAGGED_PHOTOS"},
     # Grade Upgradation is the category these two carry: a granted patent or a Q1
     # paper is the top of its ladder. Both were trainable, typed correctly, and

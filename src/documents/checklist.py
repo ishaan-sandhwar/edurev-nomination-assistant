@@ -43,6 +43,7 @@ from src.schemas import Achievement, Category, Flag, FlagKind
 MACHINE_READABLE_CODES: frozenset[str] = frozenset(
     {
         "ACHIEVEMENT_CERTIFICATE",
+        "ACHIEVEMENT_EVIDENCE",
         "SCORECARD",
         "OFFER_LETTER",
         "BANK_STATEMENT",

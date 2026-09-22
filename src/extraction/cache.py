@@ -50,8 +50,11 @@ DEFAULT_CACHE_DIR = Path(os.environ.get("EXTRACTION_CACHE_DIR", ".cache/extracti
 # READING_REVISION is folded in for the other way a cached reading goes stale: a
 # field whose *meaning* changed while the field list did not. 2 - duration_months
 # stopped holding the week count off "12 week course". 3 - a role read after
-# "position of" stopped starting with "of".
-READING_REVISION = 3
+# "position of" stopped starting with "of". 4 - generic patterns extended for exam
+# forms, applicant names, roll/enrollment IDs, and organizing bodies.
+# 6 - admit card vs score card classification refinement.
+# 7 - refined role patterns and expanded MOOC certificate classification.
+READING_REVISION = 7
 SCHEMA_DIGEST = hashlib.sha256(
     ("\x1f".join(SCHEMA_FIELDS) + f"\x1e{READING_REVISION}").encode("utf-8")
 ).hexdigest()[:8]

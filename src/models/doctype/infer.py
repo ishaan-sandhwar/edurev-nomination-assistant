@@ -165,6 +165,42 @@ def classify_document(text: str) -> TypeDecision:
             logger.warning("Document-type model failed on a page, falling back: %s", error)
         else:
             if predicted != DocumentType.UNRECOGNISED.value:
+                # An exam application or admit card mentioning future scorecards in a legal
+                # disclaimer must never be classified as a score card without marks or scores.
+                lowered = text.lower()
+                admit_markers = (
+                    "application form",
+                    "admit card",
+                    "hall ticket",
+                    "exam city",
+                    "examination city",
+                    "exam center",
+                    "test center",
+                    "exam details",
+                    "examination details",
+                    "application fee",
+                    "exam registration",
+                )
+                score_markers = (
+                    "marks obtained",
+                    "all india rank",
+                    "gate score",
+                    "qualifying marks",
+                    "percentile",
+                    "consolidated score:",
+                    "assignment score:",
+                )
+                has_admit = any(m in lowered for m in admit_markers)
+                has_score = any(s in lowered for s in score_markers)
+                if has_admit and not has_score:
+                    return TypeDecision(DocumentType.ADMIT_CARD, ROUTE_KEYWORD, 1.0)
+
+                if confidence >= 0.70:
+                    return TypeDecision(DocumentType(predicted), ROUTE_MODEL, confidence)
+                # When model confidence is not high (< 70%), prefer known keyword markers
+                by_keyword = classify_by_keyword(text)
+                if by_keyword is not DocumentType.UNRECOGNISED:
+                    return TypeDecision(by_keyword, ROUTE_KEYWORD, 1.0)
                 return TypeDecision(DocumentType(predicted), ROUTE_MODEL, confidence)
 
     by_keyword = classify_by_keyword(text)
