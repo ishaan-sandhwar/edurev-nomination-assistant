@@ -30,6 +30,9 @@ from __future__ import annotations
 
 import base64
 import logging
+import threading
+from collections import OrderedDict
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 from fastapi import (
@@ -48,6 +51,7 @@ from src.api.models import (
     ActionRequest,
     CheckRequest,
     ClaimDraftRequest,
+    LoginRequest,
     NominationRequest,
     NoteRewriteRequest,
     SessionRequest,
@@ -78,7 +82,8 @@ from src.discovery.use import (
     should_discover,
 )
 from src.eligibility.constants import CATEGORY_LABELS
-from src.extraction.cache import ExtractionCache
+from src.extraction.cache import ExtractionCache, content_hash
+from src.extraction.dossier import dossier_to_fields, extract_dossier
 from src.extraction.links import read_link_annotations
 from src.extraction.pipeline import (
     DOCUMENT_TYPE_TO_CHECKLIST_CODES,
@@ -87,17 +92,32 @@ from src.extraction.pipeline import (
     read_pdf_text,
 )
 from src.extraction.qr import read_codes as read_qr_codes
+from src.extraction.schema import DocumentType, Extraction
 from src.extraction.security import MAX_IMAGE_PIXELS, validate_upload
+from src.extraction.visual import extract_visual_assets
 from src.schemas import Category
 from src.suggest.route import suggest as suggest_categories
+from src.verification.barcodes import compare_barcodes
 from src.verification.capture import capture_enabled, capture_issuer_page, names_the_student
 from src.verification.live import check as check_issuer
 from src.verification.router import check_document as route_check
-from src.verification.schema import CheckOutcome
-from src.verification.signed_qr import check_signed_credential
+from src.verification.scanned_page import capture_scanned_record
+from src.verification.schema import CheckOutcome, DocumentVerification
+from src.verification.signed_qr import (
+    SignatureOutcome,
+    check_signed_credential,
+    read_signed_record,
+)
 from src.verification.simplilearn import check_simplilearn
 from src.verification.verify import verify_extraction
 from src.workflow import identity
+from src.workflow.accounts import (
+    LockedOut,
+    NotAnAccessCode,
+    SignInRefused,
+    get_accounts,
+    open_sign_in_enabled,
+)
 from src.workflow.export import decision_rows, filename_for, to_xlsx
 from src.workflow.identity import LABELS, VERIFY_IN_UMS
 from src.workflow.ledger import POLICY_NOTE as CLAIM_POLICY_NOTE
@@ -108,6 +128,7 @@ from src.workflow.models import (
     ROLE_LABELS,
     STAGE_LABELS,
     Action,
+    Event,
     Role,
     Stage,
     TransitionError,
@@ -115,7 +136,7 @@ from src.workflow.models import (
 )
 from src.workflow.record_match import match_against_record
 from src.workflow.record_match import to_json as matches_to_json
-from src.workflow.store import NOT_A_DRAFT, Nomination, Session, get_store
+from src.workflow.store import NOT_A_DRAFT, Nomination, Session, Store, get_store
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +145,82 @@ router = APIRouter()
 # One cache for the process. The same certificate re-uploaded costs nothing the
 # second time, which during a demo is most of the uploads (design rules §6).
 _cache = ExtractionCache()
+
+
+class _ReadOnlyCache(ExtractionCache):
+    """The shared extraction cache, read but never written.
+
+    For the read endpoints, which read with the model switched off. On a scan that
+    yields a reading the upload path would not have made, and stored, it would be
+    handed to the next upload of the same file as though it were the real one.
+    """
+
+    def put(self, data: bytes, extraction: Extraction) -> None:
+        """Nothing: a reading made without the model is not stored."""
+
+
+@dataclass(frozen=True)
+class _ReaderView:
+    """What a reviewer's copy of one held file shows, derived once from its bytes.
+
+    Shared between requests, so read-only: callers copy before changing anything.
+    """
+
+    extraction: Extraction
+    fields: tuple[dict[str, Any], ...]
+    dossier: dict[str, Any]
+    visual_assets: dict[str, str]
+    suggestions: dict[str, Any]
+
+
+# The read endpoints build a view of every held file on every request. Held per
+# file content, the PDF is parsed once per process rather than once per page load;
+# a reading that failed is not held, so the next request tries again.
+MAX_READER_VIEWS = 64
+_reader_views: OrderedDict[str, _ReaderView] = OrderedDict()
+_reader_views_lock = threading.Lock()
+
+
+def _fields_with_dossier(extraction: Extraction, dossier: dict[str, Any]) -> list[dict[str, Any]]:
+    """Stage A's field rows, then the dossier's rows for names Stage A did not read."""
+    base_fields = field_rows(extraction)
+    names_seen = {row["name"] for row in base_fields}
+    extra = [row for row in dossier_to_fields(dossier) if row["name"] not in names_seen]
+    return [*base_fields, *extra]
+
+
+def _reader_view(body: bytes, label: str) -> _ReaderView:
+    """The reading, dossier and pictures of one held file, for a read endpoint.
+
+    Never calls the model. A reviewer opening a nomination must not spend tokens,
+    and after a schema change empties the cache, re-reading every held scan with
+    the model is what each page load would do. The reading comes from the shared
+    cache when it is there and from the free local routes when it is not.
+    """
+    key = content_hash(body)
+    with _reader_views_lock:
+        view = _reader_views.get(key)
+        if view is not None:
+            _reader_views.move_to_end(key)
+            return view
+
+    extraction = extract(
+        body, filename=label, cache=_ReadOnlyCache(_cache.directory), allow_model=False
+    )
+    dossier = extract_dossier(_printed_text(body))
+    view = _ReaderView(
+        extraction=extraction,
+        fields=tuple(_fields_with_dossier(extraction, dossier)),
+        dossier=dossier,
+        visual_assets=extract_visual_assets(body),
+        suggestions=suggestions_to_json(suggest_categories(extraction)),
+    )
+    if extraction.succeeded:
+        with _reader_views_lock:
+            _reader_views[key] = view
+            while len(_reader_views) > MAX_READER_VIEWS:
+                _reader_views.popitem(last=False)
+    return view
 
 CONFIRMATION_REQUIRED = (
     "Every action that moves a nomination needs an explicit confirmation. "
@@ -136,32 +233,27 @@ CONFIRMATION_REQUIRED = (
 # ---------------------------------------------------------------------------
 
 
-@router.post("/api/session", status_code=status.HTTP_201_CREATED)
-def open_session(request: SessionRequest) -> dict[str, Any]:
-    """Start a session for a role.
+SESSION_NOTE = (
+    "This signs you in to this portal only. It is not a University login, and no "
+    "UMS password is asked for, collected or stored."
+)
 
-    No password is taken, because there is nothing here to authenticate against
-    that would not mean holding UMS credentials. What this does provide is the
-    control §5 asks for: a token the server checks on every subsequent route.
 
-    A Category Incharge names the category they are holding here, and it is fixed
-    for the life of the token. Holding a different one means signing in again,
-    which keeps the scope of a session a fact established at the door rather than
-    something a later request can argue its way out of.
-    """
-    try:
-        session = get_store().open_session(
-            request.role, request.subject_id, request.category
-        )
-    except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+def _session_payload(session: Session) -> dict[str, Any]:
+    """Who a session belongs to, as every sign-in route and the session read report it."""
+    account = get_accounts().by_subject(session.subject_id, session.role)
     return {
-        "token": session.token,
         "role": session.role.value,
         "role_label": ROLE_LABELS[session.role],
         "subject_id": session.subject_id,
         "category": session.category.value if session.category else None,
         "category_label": CATEGORY_LABELS[session.category] if session.category else None,
+        # The person behind the handle, from the account the Internal Team issued.
+        # Null for a session opened through the developer door with a handle no
+        # account holds.
+        "account": (
+            {"login_id": account.login_id, **account.card()} if account is not None else None
+        ),
         # An example record for this handle, so the demonstration does not open on
         # somebody typing their own name. It is a fixture in this repository and
         # the portal says so; nothing here was read from any University system
@@ -171,28 +263,86 @@ def open_session(request: SessionRequest) -> dict[str, Any]:
         # from the identity because that record carries no history, and sent
         # empty for any handle without a fixture.
         "example_standing": identity.example_standing_for(session.subject_id),
+    }
+
+
+@router.post("/api/login", status_code=status.HTTP_201_CREATED)
+def log_in(request: LoginRequest) -> dict[str, Any]:
+    """Sign in with a login ID and the access code the Internal Team issued.
+
+    The role - and for a Category Incharge, the one category held - comes from the
+    account, not from the request, so nobody can sign in to a desk they were not
+    given. The code's shape is checked before anything else: what fails it is not
+    hashed, compared, stored or logged, and the refusal does not repeat it
+    (design rules §2, rule 5). Five wrong codes lock the account for fifteen
+    minutes, and an unknown ID gets the same answer as a wrong code.
+    """
+    try:
+        account = get_accounts().authenticate(request.login_id, request.access_code)
+    except NotAnAccessCode as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    except LockedOut as error:
+        raise HTTPException(status_code=429, detail=str(error)) from None
+    except SignInRefused as error:
+        logger.info("A sign-in was refused.")
+        raise HTTPException(status_code=401, detail=str(error)) from None
+
+    session = get_store().open_session(account.role, account.subject_id, account.category)
+    logger.info("Signed in: %s as %s.", account.subject_id, account.role.value)
+    return {"token": session.token, **_session_payload(session), "note": SESSION_NOTE}
+
+
+@router.get("/api/login/demo-accounts")
+def list_demo_accounts() -> dict[str, Any]:
+    """The published demo accounts and their codes, for the sign-in screen's helper.
+
+    Open without a session because the codes are already public - they are written
+    in src/workflow/accounts.py. Empty when PORTAL_DEMO_ACCOUNTS=0, and an account
+    leaves this list once the Internal Team gives it a code of its own.
+    """
+    return {
+        "accounts": get_accounts().demo_listing(),
         "note": (
-            "This identifies a role inside this portal only. It is not a University "
-            "login, and no institutional credential is collected or stored."
+            "Demo accounts for trying the portal. Their codes are published, so "
+            "nothing done with them proves who did it."
         ),
     }
+
+
+@router.post("/api/session", status_code=status.HTTP_201_CREATED)
+def open_session(request: SessionRequest) -> dict[str, Any]:
+    """The developer door: a session for a role and a handle, with no code.
+
+    Served only when PORTAL_OPEN_SIGN_IN is set - the test suite and local
+    debugging, where a fixture needs "a Committee session" without an account for
+    every handle. Everywhere else it refuses, and signing in means POST /api/login.
+
+    A Category Incharge names the category they are holding here, and it is fixed
+    for the life of the token. Holding a different one means signing in again,
+    which keeps the scope of a session a fact established at the door rather than
+    something a later request can argue its way out of.
+    """
+    if not open_sign_in_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Open sign-in is switched off on this server. Sign in at POST "
+                "/api/login with a login ID and access code."
+            ),
+        )
+    try:
+        session = get_store().open_session(
+            request.role, request.subject_id, request.category
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {"token": session.token, **_session_payload(session), "note": SESSION_NOTE}
 
 
 @router.get("/api/session")
 def read_session(session: CurrentSession) -> dict[str, Any]:
     """Who the caller is signed in as, and for a Category Incharge, what they hold."""
-    return {
-        "role": session.role.value,
-        "role_label": ROLE_LABELS[session.role],
-        "subject_id": session.subject_id,
-        "category": session.category.value if session.category else None,
-        "category_label": CATEGORY_LABELS[session.category] if session.category else None,
-        "example_identity": identity.example_for(session.subject_id).to_json(),
-        # The standing that goes with it - CGPA, attendance, term. Held apart
-        # from the identity because that record carries no history, and sent
-        # empty for any handle without a fixture.
-        "example_standing": identity.example_standing_for(session.subject_id),
-    }
+    return _session_payload(session)
 
 
 @router.delete("/api/session", status_code=status.HTTP_204_NO_CONTENT)
@@ -275,6 +425,71 @@ def _printed_text(data: bytes) -> str:
 MAX_GIVEN_LINK_CHARS = 2_048
 
 
+def _accepts_badge_link(
+    extraction: Extraction,
+    provenance: DocumentVerification,
+    text: str = "",
+) -> bool:
+    """True when a student could meaningfully supply a digital badge or share link.
+
+    Offered for online certificates and digital credentials (e.g. MOOC certificates,
+    Credly badges, Oracle CertView, Microsoft Learn), but never for administrative
+    or examination documents like GATE application forms, admit cards, undertakings,
+    score cards, bank statements, or tax returns.
+    """
+    non_badge_types = {
+        DocumentType.ADMIT_CARD,
+        DocumentType.UNDERTAKING,
+        DocumentType.SCORE_CARD,
+        DocumentType.BANK_STATEMENT,
+        DocumentType.INCOME_TAX_RETURN,
+        DocumentType.GEOTAGGED_PHOTO,
+        DocumentType.INTERNSHIP_OFFER_LETTER,
+        DocumentType.INTERNSHIP_COMPLETION,
+        DocumentType.NGO_CERTIFICATE,
+        DocumentType.PUBLICATION,
+        DocumentType.PATENT,
+    }
+    if extraction.document_type in non_badge_types:
+        return False
+    if extraction.document_type is DocumentType.MOOC_CERTIFICATE:
+        return True
+    if provenance.link is not None and provenance.link.source.value == "given":
+        return True
+    if provenance.issuer_name and provenance.tier.is_source_backed:
+        return True
+    # For unrecognised documents, check if it looks like an exam or administrative doc
+    lowered = (
+        text
+        + " "
+        + (extraction.value("course_title") or "")
+        + " "
+        + (extraction.value("organization") or "")
+    ).lower()
+    exam_markers = (
+        "admit card",
+        "hall ticket",
+        "application form",
+        "confirmation page",
+        "gate 20",
+        "graduate aptitude test",
+        "examination form",
+        "roll number",
+        "registration number",
+    )
+    if any(marker in lowered for marker in exam_markers):
+        return False
+    cert_hints = (
+        "certificate",
+        "certification",
+        "credential",
+        "badge",
+        "licensed",
+        "completion",
+    )
+    return any(hint in lowered for hint in cert_hints)
+
+
 @router.post("/api/extract")
 async def extract_document(
     session: StudentSession,
@@ -311,7 +526,8 @@ async def extract_document(
     # from us guessing one. Checked against their registered domains before it is
     # used for anything. The same rendering also yields each code's raw bytes, for
     # issuers that print a signed record rather than an address.
-    codes, payloads = read_qr_codes(data, kind)
+    found = read_qr_codes(data, kind)
+    codes, payloads = found.urls, found.payloads
     # Five stages, each doing what the one before it cannot. `verify_extraction`
     # decides offline what is checkable and builds the address - or takes the one in
     # the QR code. `check_issuer` asks the issuers that publish a per-record URL and
@@ -338,10 +554,19 @@ async def extract_document(
         # browser to carry: the reviewer's copy is made from this row when the file
         # is attached to a nomination.
         store.stage_capture(session.subject_id, extraction.document_id, checked.capture)
+    signed = read_signed_record(payloads) if payloads else None
     provenance = check_signed_credential(
         route_check(checked, extraction),
         extraction,
         payloads,
+        record=signed,
+    )
+    # Infosys Springboard's page verifies only through a camera, so once the signature
+    # above has checked, its own scanner is shown this certificate's QR code and a
+    # picture of its answer is kept (src/verification/scanned_page.py). Off unless
+    # VERIFICATION_BROWSER_CHECK is on.
+    provenance = await capture_scanned_record(
+        provenance, extraction, payloads, signed, earlier=earlier
     )
     # Simplilearn's certificates are Accredible credentials behind a JavaScript page,
     # so they are rendered and checked with controls first (src/verification/simplilearn.py).
@@ -352,6 +577,13 @@ async def extract_document(
     # the agent can go and look - after this response, so the student waits for none
     # of it, and at most once a week per issuer. Both are off unless switched on.
     provenance = await check_with_approved_recipe(provenance, extraction)
+    if provenance.capture is not None and provenance.capture is not earlier:
+        store.stage_capture(session.subject_id, extraction.document_id, provenance.capture)
+    # A barcode no issuer lets anyone look up - GATE's Code 39 of the enrollment ID -
+    # can still say whether the document agrees with itself: its text is compared with
+    # what the page prints, and a difference is left for a person
+    # (src/verification/barcodes.py). Never a verdict, never a tier.
+    provenance = compare_barcodes(provenance, extraction, found.barcodes, text)
     if should_discover(provenance, extraction):
         background.add_task(
             discover_in_background,
@@ -359,8 +591,13 @@ async def extract_document(
             extraction.value("verification_id") or "",
             extraction.value("holder_name") or "",
             codes[0] if codes else None,
+            session.subject_id,
+            extraction.document_id,
         )
     suggested = suggest_categories(extraction, text)
+    dossier = extract_dossier(text)
+    all_fields = _fields_with_dossier(extraction, dossier)
+    visual_assets = extract_visual_assets(data)
 
     return {
         "document_id": extraction.document_id,
@@ -376,7 +613,9 @@ async def extract_document(
         "checklist_codes": sorted(
             DOCUMENT_TYPE_TO_CHECKLIST_CODES.get(extraction.document_type, set())
         ),
-        "fields": field_rows(extraction),
+        "fields": all_fields,
+        "visual_assets": visual_assets,
+        "dossier": dossier,
         "flags": to_json(list(extraction.flags)),
         "tokens_used": extraction.tokens_used,
         "usable": extraction.succeeded,
@@ -384,10 +623,28 @@ async def extract_document(
         "verification": verification_to_json(
             provenance,
             accepts_link=capture_enabled()
+            and _accepts_badge_link(extraction, provenance, text=text)
             and provenance.capture is None
             and provenance.outcome is not CheckOutcome.CONFIRMED,
         ),
         "suggested_categories": suggestions_to_json(suggested),
+        # The course, issuer and date the issuer signed into this page's QR code -
+        # served only when that signature checked. Kept out of `fields` on purpose:
+        # Stage A did not read these off the page, and a schema that carried them
+        # would let every reader downstream mistake them for something it did
+        # (design rules §5). Their one consumer is the claim drafter, which the
+        # portal calls with them; Infosys Springboard's certificate prints no
+        # issuer name and no course code at all, so without these the drafter has
+        # a holder's name and nothing else to name the achievement with.
+        "signed_record": (
+            {
+                "issuer": signed.issuer.name if signed.issuer else "",
+                "course": signed.course,
+                "issued_on": signed.issued_on,
+            }
+            if signed is not None and signed.outcome is SignatureOutcome.CHECKS
+            else None
+        ),
         "note": (
             "Values are read from the document as printed. Nothing here judges "
             "whether the document is genuine, and nothing here decides anything."
@@ -478,6 +735,69 @@ def _serialise(record: Nomination, role: Role) -> dict[str, Any]:
         # Stated by the student, on the queue row as well as the detail, so a
         # reviewer can tell one nomination from another without opening each.
         "identity": record.identity.to_json(),
+    }
+
+
+# The desks that are shown which person acted before them. A student's own portal
+# keeps role labels only: nothing a student does turns on which member of a desk
+# it was, and the reviewers' names are the reviewers' to be read by colleagues.
+NAMED_FOR = frozenset({Role.COMMITTEE, Role.INCHARGE})
+
+
+def _staff_cards(events: list[Event], viewer: Role) -> dict[tuple[Role, str], dict[str, Any]]:
+    """Name cards for the staff who acted in ``events``, when ``viewer`` is a reviewer.
+
+    Looked up at read time from the accounts. The event log itself keeps handles
+    only, as it always has (design rules §5); a student actor is never looked up.
+    """
+    if viewer not in NAMED_FOR:
+        return {}
+    return get_accounts().cards_for((event.actor_role, event.actor_id) for event in events)
+
+
+def _pass_summary(
+    event: Event, cards: dict[tuple[Role, str], dict[str, Any]]
+) -> dict[str, Any]:
+    """One Standing Committee approval, as the Category Incharge reads it."""
+    return {
+        # Null when the handle has no account - a session opened through the
+        # developer door - and the screen then says only "the Standing Committee".
+        "person": cards.get((event.actor_role, event.actor_id)),
+        "at": event.at.isoformat(timespec="seconds"),
+        "note": event.reason,
+    }
+
+
+def _passed_by(
+    events: list[Event], cards: dict[tuple[Role, str], dict[str, Any]]
+) -> dict[str, Any] | None:
+    """Who on the Standing Committee last passed this nomination on, and when.
+
+    What the Category Incharge reads first. "Passed by the Head of Department" is
+    what a signature on a paper file tells them today, and it lets them read the
+    packet with that in mind. It grants nothing and settles nothing: the Incharge
+    still makes and confirms their own decision (design rules §2, rules 1 and 6).
+    """
+    passes = [
+        event
+        for event in events
+        if event.actor_role is Role.COMMITTEE and event.action is Action.APPROVE
+    ]
+    return _pass_summary(passes[-1], cards) if passes else None
+
+
+def _named_checks(
+    checks: dict[str, dict[str, str]], viewer: Role
+) -> dict[str, dict[str, Any]]:
+    """The check map with the confirming reviewer's name card added, for reviewers."""
+    if viewer not in NAMED_FOR or not checks:
+        return checks
+    cards = get_accounts().cards_for(
+        (Role(record["role"]), record["by"]) for record in checks.values()
+    )
+    return {
+        code: {**record, "person": cards.get((Role(record["role"]), record["by"]))}
+        for code, record in checks.items()
     }
 
 
@@ -594,12 +914,22 @@ def list_nominations(session: WorkflowSession) -> dict[str, Any]:
     The filtering happens in the store's query. An Incharge asking for this
     list is not sent returned nominations and then trusted to hide them.
     """
-    records = get_store().visible_to(
+    store = get_store()
+    records = store.visible_to(
         session.role, session.subject_id, session.category
     )
+    rows = [_serialise(item, session.role) for item in records]
+    # A reviewer's queue row says who on the Committee passed it on, so the
+    # Incharge can see "passed by the Head of Department" before opening anything.
+    if session.role in NAMED_FOR:
+        passes = store.committee_passes([item.id for item in records])
+        cards = _staff_cards(list(passes.values()), session.role)
+        for row in rows:
+            event = passes.get(row["id"])
+            row["passed_by"] = _pass_summary(event, cards) if event else None
     return {
         "role": session.role.value,
-        "nominations": [_serialise(item, session.role) for item in records],
+        "nominations": rows,
         "queue_note": _queue_note(session.role, session.category),
     }
 
@@ -639,8 +969,25 @@ def _queue_note(role: Role, category: Category | None = None) -> str:
 # values agreed, and the reviewer can still open the record and disagree.
 RECORD_POINT_FIELDS: dict[str, str] = {
     "record:CGPA_MIN": "cgpa",
+    "record:ATTENDANCE_FLOOR": "attendance",
     "record:ATTENDANCE_FLOOR_DUTY_LEAVE": "attendance",
 }
+
+
+def _as_number(value: object) -> float | None:
+    """A figure from a record or a payload as a float, or None when it is not one."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _as_whole(value: object) -> int | None:
+    """A count or a year as an int, or None when it is not a whole number."""
+    number = _as_number(value)
+    return int(number) if number is not None and number.is_integer() else None
 
 
 def _settled_points(record) -> dict[str, dict[str, str]]:
@@ -669,6 +1016,86 @@ def _settled_points(record) -> dict[str, dict[str, str]]:
             settled[code] = {
                 "by": "the student record",
                 "value": item["on_record"] or item["stated"],
+            }
+
+    # Academic standing checks against institutional record (UMS).
+    # When UMS student standing is available, verify attendance, year of study,
+    # conduct, and application records automatically if the institutional record
+    # confirms the requirement and does not conflict with stated claims.
+    #
+    # Only agreement settles, as everywhere above: the student stated a value and
+    # the record holds the same one. A value the student left blank was compared
+    # with nothing, so its checkbox stands. The stated side comes from the draft's
+    # payload, which is opaque, so every figure in it is parsed, never trusted to
+    # be a number - one that is not simply settles nothing.
+    rec_standing = identity.example_standing_for(record.student_id)
+    if rec_standing:
+        payload = record.payload if isinstance(record.payload, dict) else {}
+        stated_standing = (
+            payload.get("standing")
+            if isinstance(payload.get("standing"), dict)
+            else {}
+        )
+        att_outcome = by_field.get("attendance", {}).get("outcome")
+
+        # 1. Attendance floor (excluding bonus)
+        rec_att = _as_number(rec_standing.get("attendance_excluding_bonus"))
+        if rec_att is not None and att_outcome == "matched":
+            settled["record:ATTENDANCE_FLOOR"] = {
+                "by": "the student record",
+                "value": f"{rec_att:.1f}%",
+            }
+
+        # 2. Attendance floor for duty leave (excluding bonus & duty leave)
+        rec_att_dl = _as_number(rec_standing.get("attendance_excluding_bonus_and_duty_leave"))
+        if rec_att_dl is not None and att_outcome == "matched":
+            settled["record:ATTENDANCE_FLOOR_DUTY_LEAVE"] = {
+                "by": "the student record",
+                "value": f"{rec_att_dl:.1f}%",
+            }
+
+        # 3. Pre-final or final year of study, and 4. not first year: both read the
+        # year, and both need the student's stated year to be the record's.
+        rec_year = _as_whole(rec_standing.get("year_of_study"))
+        stated_year = _as_whole(stated_standing.get("year_of_study"))
+        if rec_year is not None and stated_year == rec_year:
+            duration = _as_whole(stated_standing.get("programme_duration_years")) or 4
+            if rec_year >= (duration - 1):
+                settled["record:SENIOR_YEAR_ONLY"] = {
+                    "by": "the student record",
+                    "value": f"yr {rec_year}",
+                }
+            if rec_year >= 2:
+                settled["record:NOT_FIRST_YEAR"] = {
+                    "by": "the student record",
+                    "value": f"yr {rec_year}",
+                }
+
+        # 5. Conduct / indiscipline record
+        rec_disc = rec_standing.get("has_indiscipline_record")
+        stated_disc = stated_standing.get("has_indiscipline_record")
+        if rec_disc is False and stated_disc is False:
+            settled["record:NO_INDISCIPLINE"] = {
+                "by": "the student record",
+                "value": "none",
+            }
+
+        # 6. RPL application cap
+        rec_rpl = _as_whole(rec_standing.get("rpl_applications_this_term"))
+        stated_rpl = _as_whole(stated_standing.get("rpl_applications_this_term"))
+        if rec_rpl is not None and stated_rpl == rec_rpl and rec_rpl <= 2:
+            settled["record:RPL_APPLICATION_CAP"] = {
+                "by": "the student record",
+                "value": str(rec_rpl),
+            }
+
+        # 7. Active backlogs zero
+        rec_backlogs = _as_whole(rec_standing.get("active_backlogs"))
+        stated_backlogs = _as_whole(stated_standing.get("active_backlogs"))
+        if rec_backlogs == 0 and stated_backlogs == 0:
+            settled["record:ACTIVE_BACKLOGS_ZERO"] = {
+                "by": "the student record",
+                "value": "0",
             }
 
     # The packet's names. The cross-match has already read every name off every
@@ -746,7 +1173,10 @@ def _verification_points(record) -> list[dict[str, str]]:
         found = settled.get(str(point.get("code", "")))
         if found:
             point["settled_by"] = found["by"]
-            point["settled_value"] = found["value"]
+            val = str(point.get("value") or "").strip()
+            if not val or val in ("—", "–"):
+                val = found["value"]
+            point["settled_value"] = val
 
     return points
 
@@ -786,6 +1216,96 @@ def _record_match(record) -> dict[str, Any]:
     )
 
 
+def _assembled_evidence(
+    store: Store,
+    nomination_id: str,
+    payload_evidence: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Assemble fresh, complete extractions for all held evidence documents.
+
+    Runs on a GET, so it writes nothing: not the evidence rows, whose document type
+    and issuer are what Stage A made of the page when it was attached and what the
+    learning corpus is written from at decision time, and not the extraction cache
+    (``_reader_view``). Where the fresh reading fails - a scan, with the model off
+    on this path - the reading stored with the draft stands, and only the dossier
+    and the pictures are added to it.
+    """
+    held_evidence = store.list_evidence(nomination_id)
+    if not held_evidence:
+        return payload_evidence
+
+    evidence_by_id = {
+        item.get("document_id"): item
+        for item in payload_evidence
+        if isinstance(item, dict) and item.get("document_id")
+    }
+    updated: list[dict[str, Any]] = []
+
+    for held_item in held_evidence:
+        held = store.read_evidence(nomination_id, held_item.document_id)
+        if held is None:
+            continue
+        view = _reader_view(held.body, held.label)
+        extraction = view.extraction
+
+        existing = evidence_by_id.get(held.document_id, {})
+        merged = dict(existing)
+        merged["visual_assets"] = view.visual_assets
+        merged["dossier"] = view.dossier
+        stored_fields = [row for row in existing.get("fields") or [] if isinstance(row, dict)]
+        if extraction.succeeded or not stored_fields:
+            merged["document_id"] = extraction.document_id
+            merged["source_label"] = extraction.source_label
+            merged["route"] = extraction.route.value
+            merged["document_type"] = extraction.document_type.value
+            merged["checklist_codes"] = sorted(
+                DOCUMENT_TYPE_TO_CHECKLIST_CODES.get(
+                    extraction.document_type, {"ACHIEVEMENT_EVIDENCE"}
+                )
+            )
+            merged["fields"] = [dict(row) for row in view.fields]
+            merged["flags"] = to_json(list(extraction.flags))
+            merged["usable"] = extraction.succeeded
+            merged["needs_review"] = len(extraction.fields_needing_review)
+            merged["suggested_categories"] = view.suggestions
+        else:
+            names_seen = {row.get("name") for row in stored_fields}
+            extra = [
+                dict(row)
+                for row in dossier_to_fields(view.dossier)
+                if row["name"] not in names_seen
+            ]
+            merged["fields"] = [*stored_fields, *extra]
+        verif = dict(merged.get("verification") or {})
+        if not verif:
+            verif = {
+                "document_id": extraction.document_id,
+                "tier": "cross_document",
+                "badge": "Cross-document only",
+                "issuer": extraction.value("organization") or "",
+                "identifier": extraction.value("verification_id") or "",
+                "outcome": "not_attempted",
+                "link": None,
+                "printed_link": "",
+                "printed_link_origin": "absent",
+                "identifier_confirmed": True,
+                "needs_attention": False,
+                "lines": [],
+                "capture": None,
+                "accepts_link": False,
+            }
+        else:
+            if not verif.get("issuer") and extraction.value("organization"):
+                verif["issuer"] = extraction.value("organization")
+            if not verif.get("identifier") and extraction.value("verification_id"):
+                verif["identifier"] = extraction.value("verification_id")
+        merged["verification"] = verif
+
+        updated.append(merged)
+
+    return updated or payload_evidence
+
+
 @router.get("/api/nominations/{nomination_id}")
 def read_nomination(session: WorkflowSession, nomination_id: str) -> dict[str, Any]:
     """One nomination, its prepared content, and its full history."""
@@ -800,9 +1320,19 @@ def read_nomination(session: WorkflowSession, nomination_id: str) -> dict[str, A
 
     record = store.get(nomination_id)
     assert record is not None  # can_see already established it
+    payload = dict(record.payload) if record.payload else {}
+    if payload:
+        payload["evidence"] = _assembled_evidence(
+            store, nomination_id, payload.get("evidence") or []
+        )
+    events = store.history(nomination_id)
+    cards = _staff_cards(events, session.role)
     return {
         **_serialise(record, session.role),
-        "payload": record.payload,
+        "payload": payload,
+        # Which Committee member passed this on, for the reviewers' screens. Null
+        # for a student, and for a nomination the Committee has not passed.
+        "passed_by": _passed_by(events, cards) if session.role in NAMED_FOR else None,
         # Named checks rather than a general "verify this": a reviewer's time
         # should go on deciding, not on working out what to look up (§11).
         "verify_in_ums": [
@@ -823,8 +1353,8 @@ def read_nomination(session: WorkflowSession, nomination_id: str) -> dict[str, A
         "verification_points": _verification_points(record),
         # Sent to every role that can see the nomination, because the point of
         # recording a tick is that the Category Incharge reads the Committee work
-        # rather than repeating it.
-        "checks": store.checks_for(nomination_id),
+        # rather than repeating it - and, for a reviewer, whose work it was.
+        "checks": _named_checks(store.checks_for(nomination_id), session.role),
         # What each document in this packet has already been claimed for. A
         # record, not a rule: the guide does not say whether one achievement may
         # support more than one benefit, so this reports the earlier nomination
@@ -857,11 +1387,16 @@ def read_nomination(session: WorkflowSession, nomination_id: str) -> dict[str, A
                 and names_the_student(capture, record.identity.full_name),
             )
             for document_id, capture in store.captures_for(nomination_id)
+            if capture.url
+            and not capture.issuer_name.lower().startswith("i fulfil")
+            and "criteria to appear" not in capture.issuer_name.lower()
         ],
         "history": [
             {
                 "actor_role": event.actor_role.value,
                 "actor_label": ROLE_LABELS[event.actor_role],
+                # The staff member behind the handle, for reviewers only.
+                "actor": cards.get((event.actor_role, event.actor_id)),
                 "action": event.action.value,
                 "from_stage": STAGE_LABELS[event.source],
                 "to_stage": STAGE_LABELS[event.destination],
@@ -869,7 +1404,7 @@ def read_nomination(session: WorkflowSession, nomination_id: str) -> dict[str, A
                 "at": event.at.isoformat(timespec="seconds"),
                 "line": event.describe(),
             }
-            for event in store.history(nomination_id)
+            for event in events
         ],
     }
 
@@ -909,7 +1444,7 @@ def set_check(
     store.set_check(
         nomination_id, item_code, session.role, session.subject_id, request.checked
     )
-    return {"checks": store.checks_for(nomination_id)}
+    return {"checks": _named_checks(store.checks_for(nomination_id), session.role)}
 
 
 @router.put("/api/nominations/{nomination_id}")
@@ -1089,16 +1624,19 @@ def read_history(session: WorkflowSession, nomination_id: str) -> dict[str, Any]
         session.role, session.subject_id, nomination_id, session.category
     ):
         raise HTTPException(status_code=404, detail="No such nomination.")
+    events = store.history(nomination_id)
+    cards = _staff_cards(events, session.role)
     return {
         "nomination_id": nomination_id,
         "entries": [
             {
                 "actor_label": ROLE_LABELS[event.actor_role],
+                "actor": cards.get((event.actor_role, event.actor_id)),
                 "action": event.action.value,
                 "at": event.at.isoformat(timespec="seconds"),
                 "line": event.describe(),
             }
-            for event in store.history(nomination_id)
+            for event in events
         ],
     }
 
@@ -1262,18 +1800,28 @@ def list_evidence(session: WorkflowSession, nomination_id: str) -> dict[str, Any
         raise HTTPException(status_code=404, detail="No such nomination.")
 
     held = store.list_evidence(nomination_id)
+    documents = []
+    for item in held:
+        doc_entry = {
+            "document_id": item.document_id,
+            "label": item.label,
+            "media_type": item.media_type,
+            "size": item.size,
+            "url": f"/api/nominations/{nomination_id}/evidence/{item.document_id}",
+        }
+        held_obj = store.read_evidence(nomination_id, item.document_id)
+        if held_obj is not None:
+            # Read-only and model-free, like the nomination read (see _reader_view).
+            view = _reader_view(held_obj.body, held_obj.label)
+            doc_entry["document_type"] = view.extraction.document_type.value
+            doc_entry["fields"] = [dict(row) for row in view.fields]
+            doc_entry["visual_assets"] = view.visual_assets
+            doc_entry["dossier"] = view.dossier
+        documents.append(doc_entry)
+
     return {
         "nomination_id": nomination_id,
-        "documents": [
-            {
-                "document_id": item.document_id,
-                "label": item.label,
-                "media_type": item.media_type,
-                "size": item.size,
-                "url": f"/api/nominations/{nomination_id}/evidence/{item.document_id}",
-            }
-            for item in held
-        ],
+        "documents": documents,
         "note": (
             "Open each one in place. Nothing here needs downloading, and nothing "
             "here is a judgement about the document."

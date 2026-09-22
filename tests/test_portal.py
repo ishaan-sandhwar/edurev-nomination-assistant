@@ -344,6 +344,14 @@ class TestEvidenceUpload:
         "needs_review",
         "verification",
         "suggested_categories",
+        # The course, issuer and date an issuer signed into the page's QR code,
+        # where the signature checked. Null for every document without one, which
+        # is nearly all of them - it is served so the claim drafter can be handed
+        # it, because a certificate that prints no issuer name gives the drafter
+        # nothing to work with otherwise.
+        "signed_record",
+        "dossier",
+        "visual_assets",
         "note",
     }
 
@@ -753,3 +761,131 @@ class TestRejection:
 
         history = client.get(f"/api/nominations/{nomination}", headers=student).json()["history"]
         assert any("stipend is not evidenced" in str(entry) for entry in history)
+
+
+class TestAutomaticVerificationAgainstRecord:
+    """Institutional standing points are settled automatically when on record."""
+
+    def test_all_standing_criteria_settled_for_student_on_record(
+        self, client: TestClient
+    ) -> None:
+        """Identity, CGPA, attendance, senior year, and conduct are auto-settled for Ishaan."""
+        student = sign_in(client, "student", "anon-0417")
+        committee = sign_in(client, "committee", "sc-auto-1")
+        body = {
+            "category": "attendance_benefit_10_percent",
+            "title": "10% Attendance Benefit Application",
+            "identity": {
+                "full_name": "Ishaan Sandhwar",
+                "registration_number": "12416912",
+                "programme": "B.Tech CSE (AI & ML)",
+            },
+            "payload": {
+                "claimed_category": "attendance_benefit_10_percent",
+                "standing": {
+                    "cgpa": 7.6,
+                    "year_of_study": 3,
+                    "attendance_excluding_bonus": 78.0,
+                    "attendance_excluding_bonus_and_duty_leave": 72.0,
+                    "programme_duration_years": 4,
+                    "has_indiscipline_record": False,
+                },
+                "verification_points": [
+                    {
+                        "code": "record:CGPA_MIN",
+                        "label": "CGPA of at least 7.5",
+                        "against": "UMS",
+                        "value": "7.6",
+                    },
+                    {
+                        "code": "record:ATTENDANCE_FLOOR",
+                        "label": "Attendance of at least 65% (excluding bonus)",
+                        "against": "UMS",
+                        "value": "78.0%",
+                    },
+                    {
+                        "code": "record:SENIOR_YEAR_ONLY",
+                        "label": "Pre-final or final year of study",
+                        "against": "UMS",
+                        "value": "yr 3",
+                    },
+                    {
+                        "code": "record:NO_INDISCIPLINE",
+                        "label": "No indiscipline record",
+                        "against": "UMS",
+                        "value": "none",
+                    },
+                ],
+            },
+            "student_note": "Requesting attendance benefit based on GATE.",
+            "student_note_english": "Requesting attendance benefit based on GATE.",
+            "note_confirmed": True,
+        }
+        nom_id = create(client, student, **body)
+        act(client, student, nom_id, "submit")
+
+        nom = client.get(f"/api/nominations/{nom_id}", headers=committee).json()
+        points = nom["verification_points"]
+        by_code = {p["code"]: p for p in points}
+
+        # Identity points
+        assert by_code["identity:registration_number"]["settled_by"] == "the student record"
+        assert by_code["identity:registration_number"]["settled_value"] == "12416912"
+        assert by_code["identity:full_name"]["settled_by"] == "the student record"
+        assert by_code["identity:full_name"]["settled_value"] == "Ishaan Sandhwar"
+
+        # Academic standing checks
+        assert by_code["record:CGPA_MIN"]["settled_by"] == "the student record"
+        assert by_code["record:CGPA_MIN"]["settled_value"] == "7.6"
+
+        assert by_code["record:ATTENDANCE_FLOOR"]["settled_by"] == "the student record"
+        assert by_code["record:ATTENDANCE_FLOOR"]["settled_value"] == "78.0%"
+
+        assert by_code["record:SENIOR_YEAR_ONLY"]["settled_by"] == "the student record"
+        assert by_code["record:SENIOR_YEAR_ONLY"]["settled_value"] == "yr 3"
+
+        assert by_code["record:NO_INDISCIPLINE"]["settled_by"] == "the student record"
+        assert by_code["record:NO_INDISCIPLINE"]["settled_value"] == "none"
+
+        # All 6 points are automatically settled with no checkboxes needed
+        assert all(p.get("settled_by") == "the student record" for p in points)
+
+    def test_unregistered_student_leaves_manual_checkboxes(
+        self, client: TestClient
+    ) -> None:
+        """When no UMS record exists, checkpoints remain unsettled for reviewer manual lookup."""
+        student = sign_in(client, "student", "anon-unrecorded-999")
+        committee = sign_in(client, "committee", "sc-auto-2")
+        body = {
+            "category": "attendance_benefit_10_percent",
+            "title": "10% Attendance Benefit Application",
+            "payload": {
+                "claimed_category": "attendance_benefit_10_percent",
+                "standing": {
+                    "cgpa": 8.0,
+                    "year_of_study": 3,
+                    "attendance_excluding_bonus": 80.0,
+                    "programme_duration_years": 4,
+                    "has_indiscipline_record": False,
+                },
+                "verification_points": [
+                    {
+                        "code": "record:ATTENDANCE_FLOOR",
+                        "label": "Attendance of at least 65% (excluding bonus)",
+                        "against": "UMS",
+                        "value": "80.0%",
+                    },
+                ],
+            },
+            "student_note": "Requesting benefit.",
+            "student_note_english": "Requesting benefit.",
+            "note_confirmed": True,
+        }
+        nom_id = create(client, student, **body)
+        act(client, student, nom_id, "submit")
+
+        nom = client.get(f"/api/nominations/{nom_id}", headers=committee).json()
+        points = nom["verification_points"]
+        att_point = next(p for p in points if p["code"] == "record:ATTENDANCE_FLOOR")
+        assert "settled_by" not in att_point or att_point["settled_by"] is None
+

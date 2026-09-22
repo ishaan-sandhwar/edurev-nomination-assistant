@@ -511,11 +511,12 @@ class Store:
     def open_session(
         self, role: Role, subject_id: str, category: Category | None = None
     ) -> Session:
-        """Issue a token for a role. No password is taken and none is stored.
+        """Issue a token for a role. No code reaches this method and none is stored.
 
-        design rules §2, rule 5: the system never collects UMS credentials and
-        never authenticates into UMS. This identifies who is acting inside this
-        portal, and claims nothing beyond that.
+        Who is acting is settled before this is called: POST /api/login checks an
+        access code against src/workflow/accounts.py first, and the developer door
+        (PORTAL_OPEN_SIGN_IN) takes the caller's word. design rules §2, rule 5: the
+        system never collects UMS credentials and never authenticates into UMS.
 
         A Category Incharge must name the category they are holding, because
         there is one Incharge per category and a session that does not say which
@@ -1020,6 +1021,38 @@ class Store:
                     capture.address_source,
                 ),
             )
+            # A newer picture also refreshes the copy on the student's drafts that
+            # hold this file. Drafts only: once a nomination is submitted its picture
+            # is part of what a reviewer is looking at, and it is not changed under
+            # them without a word in the history.
+            connection.execute(
+                """
+                UPDATE issuer_captures SET
+                    issuer = ?, url = ?, final_url = ?, captured_at = ?,
+                    name_sought = ?, names_holder = ?, marked = ?,
+                    media_type = ?, image = ?, page_text = ?, address_source = ?
+                WHERE student_id = ? AND document_id = ? AND nomination_id IN (
+                    SELECT id FROM nominations WHERE student_id = ? AND stage = ?
+                )
+                """,
+                (
+                    capture.issuer_name,
+                    capture.url,
+                    capture.final_url,
+                    capture.captured_at,
+                    int(capture.name_sought),
+                    int(capture.names_holder),
+                    int(capture.marked),
+                    capture.media_type,
+                    capture.image,
+                    capture.page_text,
+                    capture.address_source,
+                    student_id,
+                    document_id,
+                    student_id,
+                    Stage.DRAFT.value,
+                ),
+            )
 
     def staged_capture(self, student_id: str, document_id: str) -> PageCapture | None:
         """The picture this student's upload of this document produced, while it is held."""
@@ -1360,19 +1393,37 @@ class Store:
             "SELECT * FROM events WHERE nomination_id = ? ORDER BY id ASC",
             (nomination_id,),
         ).fetchall()
-        return [
-            Event(
-                nomination_id=row["nomination_id"],
-                actor_role=Role(row["actor_role"]),
-                actor_id=row["actor_id"],
-                action=Action(row["action"]),
-                source=Stage(row["source"]),
-                destination=Stage(row["destination"]),
-                reason=row["reason"],
-                at=datetime.fromisoformat(row["at"]),
-            )
-            for row in rows
-        ]
+        return [_to_event(row) for row in rows]
+
+    def committee_passes(self, nomination_ids: list[str]) -> dict[str, Event]:
+        """The latest Standing Committee approval on each of these nominations.
+
+        One query for a whole queue, so a list of forty rows does not cost forty
+        history reads. A nomination the Committee has not passed has no entry.
+        """
+        if not nomination_ids:
+            return {}
+        marks = ",".join("?" * len(nomination_ids))
+        rows = self._connection.execute(
+            f"SELECT * FROM events WHERE nomination_id IN ({marks})"  # noqa: S608
+            " AND actor_role = ? AND action = ? ORDER BY id ASC",
+            [*nomination_ids, Role.COMMITTEE.value, Action.APPROVE.value],
+        ).fetchall()
+        return {row["nomination_id"]: _to_event(row) for row in rows}
+
+
+def _to_event(row: sqlite3.Row) -> Event:
+    """One events row as an Event."""
+    return Event(
+        nomination_id=row["nomination_id"],
+        actor_role=Role(row["actor_role"]),
+        actor_id=row["actor_id"],
+        action=Action(row["action"]),
+        source=Stage(row["source"]),
+        destination=Stage(row["destination"]),
+        reason=row["reason"],
+        at=datetime.fromisoformat(row["at"]),
+    )
 
 
 def _to_nomination(row: sqlite3.Row) -> Nomination:

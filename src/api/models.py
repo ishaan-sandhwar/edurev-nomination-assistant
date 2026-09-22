@@ -16,7 +16,7 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.committee.draft import MAX_READINGS, Reading
+from src.committee.draft import MAX_READINGS, Reading, SignedFacts
 from src.committee.note import MAX_NOTE_CHARS
 from src.schemas import Achievement, Category, StudentProfile
 from src.workflow.identity import StudentIdentity
@@ -124,11 +124,10 @@ class PrepareRequest(BaseModel):
 
 
 class SessionRequest(BaseModel):
-    """Opening a session. No password field exists, deliberately.
+    """Opening a session through the developer door: a role and a handle, no code.
 
-    design rules §2, rule 5: the system never collects UMS credentials. Adding a
-    password box here would be the first step towards a student typing their real
-    one into it, so there is nowhere to type it.
+    Served only when PORTAL_OPEN_SIGN_IN is set (tests, local debugging). Everyone
+    else signs in at POST /api/login with an access code - see ``LoginRequest``.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -141,6 +140,21 @@ class SessionRequest(BaseModel):
     # without it. The store refuses a session that gets this wrong in either
     # direction: an Incharge without a category, or anyone else with one.
     category: Category | None = None
+
+
+class LoginRequest(BaseModel):
+    """Signing in: a login ID and the access code the Internal Team issued.
+
+    Both are plain strings with no constraints here, on purpose. The route checks
+    the code's shape itself, so that a refusal can say what an access code looks
+    like without echoing back what was typed - which, when it is not a code, is
+    most likely somebody's UMS password (design rules §2, rule 5).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    login_id: str = ""
+    access_code: str = ""
 
 
 class IdentityIn(BaseModel):
@@ -217,6 +231,25 @@ class ReadingFieldIn(BaseModel):
     value: str | None = Field(default=None, max_length=300)
 
 
+class SignedFactsIn(BaseModel):
+    """The signed course, issuer and date ``/api/extract`` reported for this file.
+
+    Sent back as it was served. Capped like every other field the browser returns,
+    and read only by the claim drafter - see ``SignedFacts`` for why that round
+    trip carries nothing this endpoint has to defend against.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    issuer: str = Field(default="", max_length=120)
+    course: str = Field(default="", max_length=300)
+    issued_on: str = Field(default="", max_length=40)
+
+    def to_domain(self) -> SignedFacts:
+        """The drafter's own shape."""
+        return SignedFacts(issuer=self.issuer, course=self.course, issued_on=self.issued_on)
+
+
 class ReadingIn(BaseModel):
     """What was read from one uploaded file, sent back to draft a title from."""
 
@@ -224,12 +257,14 @@ class ReadingIn(BaseModel):
 
     document_type: str = Field(default="", max_length=40)
     fields: list[ReadingFieldIn] = Field(default_factory=list, max_length=20)
+    signed: SignedFactsIn | None = None
 
     def to_domain(self) -> Reading:
         """The drafter's own shape: field values by name."""
         return Reading(
             document_type=self.document_type,
             fields={field.name: field.value or "" for field in self.fields},
+            signed=self.signed.to_domain() if self.signed is not None else None,
         )
 
 

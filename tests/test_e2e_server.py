@@ -56,7 +56,15 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     port = _free_port()
     database = tmp_path_factory.mktemp("e2e") / "nominations.sqlite"
 
-    environment = {**os.environ, "NOMINATION_DB": str(database)}
+    # The developer door is opened for the fixtures below, which sign in as
+    # arbitrary handles; one test signs in with a demo account's code instead,
+    # over the same socket, so the real door is exercised on the wire too.
+    environment = {
+        **os.environ,
+        "NOMINATION_DB": str(database),
+        "PORTAL_OPEN_SIGN_IN": "1",
+        "PORTAL_DEMO_ACCOUNTS": "1",
+    }
     process = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "src.api.main:app",
          "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning"],
@@ -157,6 +165,23 @@ def test_a_route_without_a_session_is_refused_over_http(http: httpx.Client) -> N
     """The header is checked by the server, not only by the test client."""
     assert http.get("/api/session").status_code == 401
     assert http.get("/api/session", headers={"X-Session-Token": "not-a-token"}).status_code == 401
+
+
+def test_signing_in_with_an_access_code_works_over_http(http: httpx.Client) -> None:
+    """The real door: a demo account's login ID and code, sent over the socket."""
+    response = http.post(
+        "/api/login", json={"login_id": "hod.cse", "access_code": "EDU-DEMO-HOD1"}
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["role"] == "committee"
+    assert body["account"]["designation"] == "Head of Department"
+
+    refused = http.post(
+        "/api/login", json={"login_id": "hod.cse", "access_code": "my-ums-password"}
+    )
+    assert refused.status_code == 422
+    assert "my-ums-password" not in refused.text
 
 
 def test_the_chain_runs_end_to_end(http: httpx.Client) -> None:

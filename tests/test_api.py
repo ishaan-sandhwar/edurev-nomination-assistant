@@ -305,6 +305,19 @@ class TestHardRules:
         # confirmation (rule 6). Both require Role.ADMIN on the route.
         ("post", "/api/admin/discovery/run"),
         ("post", "/api/admin/discovery/{recipe_id}/review"),
+        # Signing in. Checks an access code this system issued and opens a
+        # session in this system's own store; it takes no UMS credential and
+        # refuses anything not shaped like a code before looking at it (rule 5).
+        ("post", "/api/login"),
+        # People and access (src/workflow/accounts.py): the Internal Team adds a
+        # person, renames them, issues a new code, or disables them. Accounts live
+        # in this system's own store, grant no benefit (rule 1), and every route
+        # requires Role.ADMIN; the two that end someone's access demand an
+        # explicit confirmation (rule 6).
+        ("post", "/api/admin/accounts"),
+        ("patch", "/api/admin/accounts/{login_id}"),
+        ("post", "/api/admin/accounts/{login_id}/code"),
+        ("post", "/api/admin/accounts/{login_id}/active"),
     }
 
     def test_every_write_route_is_on_this_system_s_own_resources(
@@ -594,3 +607,60 @@ class TestTheCourseList:
     def test_reading_the_list_needs_no_session(self, client: TestClient) -> None:
         """It states what the scheme maps against - nothing about any student."""
         assert client.get("/api/courses").status_code == 200
+
+
+class TestBadgeLinkRelevance:
+    """Badge and share links are for digital credentials, never exam or administrative forms."""
+
+    def test_gate_application_forms_and_admit_cards_reject_badge_links(self) -> None:
+        from src.api.portal import _accepts_badge_link
+        from src.extraction.schema import DocumentType, Extraction, ExtractionRoute
+        from src.verification.schema import DocumentVerification, VerificationTier
+
+        ext = Extraction(
+            document_id="doc1",
+            route=ExtractionRoute.TEXT_LAYER,
+            document_type=DocumentType.ADMIT_CARD,
+        )
+        prov = DocumentVerification(document_id="doc1", tier=VerificationTier.ATTESTED_ONLY)
+        assert not _accepts_badge_link(ext, prov)
+        assert not _accepts_badge_link(
+            ext, prov, text="GATE 2026 Confirmation Page Application Form"
+        )
+
+        unrecognised = Extraction(
+            document_id="doc2",
+            route=ExtractionRoute.TEXT_LAYER,
+            document_type=DocumentType.UNRECOGNISED,
+        )
+        assert not _accepts_badge_link(
+            unrecognised, prov, text="GATE 2026 Application Form Graduate Aptitude Test"
+        )
+
+    def test_admit_card_satisfies_attendance_benefit_achievement_evidence(self) -> None:
+        from src.extraction.pipeline import DOCUMENT_TYPE_TO_CHECKLIST_CODES
+        from src.extraction.schema import DocumentType
+
+        codes = DOCUMENT_TYPE_TO_CHECKLIST_CODES[DocumentType.ADMIT_CARD]
+        assert "ACHIEVEMENT_EVIDENCE" in codes
+        assert "ADMIT_CARD" in codes
+
+    def test_gate_application_form_is_classified_as_admit_card(self) -> None:
+        from src.extraction.pipeline import classify
+        from src.extraction.schema import DocumentType
+
+        text = "GATE 2025 Application Form Confirmation Page Graduate Aptitude Test in Engineering"
+        assert classify(text) is DocumentType.ADMIT_CARD
+
+    def test_should_discover_ignores_admit_cards_and_administrative_docs(self) -> None:
+        from src.discovery.use import should_discover
+        from src.extraction.schema import DocumentType, Extraction, ExtractionRoute
+        from src.verification.schema import DocumentVerification, VerificationTier
+
+        ext = Extraction(
+            document_id="doc1",
+            route=ExtractionRoute.TEXT_LAYER,
+            document_type=DocumentType.ADMIT_CARD,
+        )
+        prov = DocumentVerification(document_id="doc1", tier=VerificationTier.ATTESTED_ONLY)
+        assert not should_discover(prov, ext)

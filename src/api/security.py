@@ -8,9 +8,9 @@ skips the check.
 
 What this is not: authentication against any institutional system. The system
 never collects UMS credentials and never logs into UMS (design rules §2, rule 5).
-A session here says which role is acting inside this portal and nothing else. It
-carries no password, verifies no identity claim, and grants no authority beyond
-the drafts this system itself prepared.
+A session is opened by POST /api/login with an access code this system issued
+(src/workflow/accounts.py), and says which role is acting inside this portal and
+nothing else. It grants no authority beyond the drafts this system itself prepared.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def current_session(
     if not x_session_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"No session. Open one at POST /api/session and send {TOKEN_HEADER}.",
+            detail=f"No session. Sign in at POST /api/login and send {TOKEN_HEADER}.",
         )
 
     session = get_store().resolve_session(x_session_token)

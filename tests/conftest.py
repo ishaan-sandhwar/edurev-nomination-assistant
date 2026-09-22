@@ -44,6 +44,20 @@ def outbound_gates_off(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def developer_door_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fixtures sign in as "a Committee session" without an account per handle.
+
+    POST /api/session - a role and a handle, no code - is served only when
+    PORTAL_OPEN_SIGN_IN is set, and is off on every real server. The suite turns it
+    on so the hundreds of workflow tests need no accounts; tests/test_accounts.py
+    turns it off again where the point is that it is shut. Demo accounts are left
+    at their default (on) whatever someone's .env says.
+    """
+    monkeypatch.setenv("PORTAL_OPEN_SIGN_IN", "1")
+    monkeypatch.delenv("PORTAL_DEMO_ACCOUNTS", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def isolated_verification_cache(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> None:
     """Issuer answers are cached to disk. Not into the developer's cache."""
     root = tmp_path_factory.mktemp("verification-cache")
