@@ -55,7 +55,8 @@ DEFAULT_CACHE_DIR = Path(os.environ.get("EXTRACTION_CACHE_DIR", ".cache/extracti
 # 6 - admit card vs score card classification refinement.
 # 7 - refined role patterns and expanded MOOC certificate classification.
 # 8 - an exam's application form is typed application_form, not admit_card.
-READING_REVISION = 8
+# 9 - OCR text re-spaced, names read by layout, an enlarged pass for a missing name.
+READING_REVISION = 9
 SCHEMA_DIGEST = hashlib.sha256(
     ("\x1f".join(SCHEMA_FIELDS) + f"\x1e{READING_REVISION}").encode("utf-8")
 ).hexdigest()[:8]

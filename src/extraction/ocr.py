@@ -131,6 +131,68 @@ def read_scanned_pdf(data: bytes) -> tuple[str, float, int]:
     return "\n".join(texts), mean, pages_read
 
 
+# The second, enlarged pass. Run only when the first pass read a certificate-like
+# page but found no holder's name - never for every scan, because it costs another
+# full OCR run (2-12 s on this laptop's CPU). Measured on 2026-09-22 against the
+# CodeXtreme and Oracle certificates shrunk to 25-100% and blurred: of the six
+# copies where the ordinary pass found no name, the enlarged pass found it in two
+# (both at 35% with blur) and in none at 25%. It never replaces a name the first
+# pass found, so it cannot make a reading worse.
+ENLARGE_FACTOR = 2.0
+MAX_ENLARGED_SIDE = 4000
+
+
+def _enlarged(image):
+    """The page at up to twice its size, in grey with its contrast stretched."""
+    from PIL import Image, ImageOps
+
+    width, height = image.size
+    scale = min(ENLARGE_FACTOR, MAX_ENLARGED_SIDE / max(width, height, 1))
+    if scale <= 1.05:
+        return None
+    bigger = image.resize((int(width * scale), int(height * scale)), Image.LANCZOS)
+    return ImageOps.autocontrast(bigger.convert("L")).convert("RGB")
+
+
+def read_enlarged(data: bytes, kind: str) -> tuple[str, float] | None:
+    """OCR the first page again, enlarged and contrast-stretched. None if pointless.
+
+    Still local and still free: the same engine on a bigger picture of the page.
+    A page already too large to enlarge returns None rather than the same read.
+    """
+    if not available():
+        return None
+
+    import numpy
+    from PIL import Image
+
+    try:
+        if kind == "pdf":
+            import pypdfium2
+
+            document = pypdfium2.PdfDocument(data)
+            try:
+                if len(document) == 0:
+                    return None
+                page_image = document[0].render(scale=RENDER_SCALE).to_pil().convert("RGB")
+            finally:
+                document.close()
+        else:
+            with Image.open(io.BytesIO(data)) as image:
+                page_image = image.convert("RGB")
+    except Exception as error:  # a file the first pass could read should not fail here
+        logger.warning("Could not prepare the page for an enlarged OCR pass: %s", error)
+        return None
+
+    enlarged = _enlarged(page_image)
+    if enlarged is None:
+        return None
+    text, confidence = _run(numpy.array(enlarged))
+    if not text:
+        return None
+    return normalise(text), confidence
+
+
 def _run(frame) -> tuple[str, float]:
     """Run the engine over one rendered page."""
     try:
@@ -177,12 +239,71 @@ _ID_RUN = re.compile(r"\b[A-Z0-9]{2,}(?:[ \t][A-Z0-9]{1,})+\b")
 MIN_IDENTIFIER_LENGTH = 8
 
 
-def normalise(text: str) -> str:
-    """Append de-spaced forms of identifier-shaped runs to OCR text.
+# The opposite failure, and the one that hid a name the engine had read correctly.
+# A certificate set in wide-tracked capitals comes back with its spaces dropped:
+# "Thiscertificateispresentedto" over "IshaanSandhwar" (the CodeXtreme certificate,
+# 2026-09-22). Every character is right, but "presented to" no longer matches and
+# "IshaanSandhwar" is one token, so the holder's name was reported missing and the
+# only remedy offered was a paid vision model. These are the phrases a holder's
+# name hangs off; each is found with or without its spaces and written back with
+# them.
+_SPACED_PHRASES: tuple[str, ...] = (
+    "this certificate is presented to",
+    "this is to certify that",
+    "is hereby awarded to",
+    "is presented to",
+    "presented to",
+    "awarded to",
+    "issued to",
+    "certify that",
+    "certifies that",
+    "the above named",
+    "in recognition of",
+    "certificate of recognition",
+    "certificate of appreciation",
+    "certificate of completion",
+    "certificate of achievement",
+    "certificate of participation",
+    "certificate of merit",
+    "certificate of excellence",
+)
+_SPACED_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (
+        re.compile(r"[ \t]?".join(re.escape(char) for char in phrase.replace(" ", "")), re.IGNORECASE),
+        phrase,
+    )
+    for phrase in _SPACED_PHRASES
+)
 
-    The original text is left untouched and the repaired form is appended, so a
-    pattern can match either. Rewriting in place would risk turning legitimate
-    prose - "12 week course" - into nonsense to fix an identifier.
+# A capital straight after a small letter inside one token - "IshaanSandhwar",
+# "SenthilKumar". Split there. "Mc"/"Mac" are left alone, so "McDonald" stays whole.
+_CAMEL_JOIN = re.compile(r"(?<!\bMc)(?<!\bMac)(?<=[a-z])(?=[A-Z])")
+
+
+def respace(text: str) -> str:
+    """The same text with dropped spaces put back, line by line and in order.
+
+    Only two repairs, both about spacing: the known phrases above, and a split
+    where a capital follows a small letter inside a word. No character is changed
+    and no line is moved, so a name still sits under the phrase that introduces it.
+    """
+    lines: list[str] = []
+    for line in text.splitlines():
+        repaired = line
+        for pattern, phrase in _SPACED_PATTERNS:
+            repaired = pattern.sub(f" {phrase} ", repaired)
+        repaired = _CAMEL_JOIN.sub(" ", repaired)
+        lines.append(re.sub(r"[ \t]{2,}", " ", repaired).strip())
+    return "\n".join(lines)
+
+
+def normalise(text: str) -> str:
+    """Append repaired forms of OCR text: identifiers de-spaced, dropped spaces restored.
+
+    The original text is left untouched and the repaired forms are appended, so a
+    pattern can match either, and the original wins wherever it already matched.
+    Rewriting in place would risk turning legitimate prose - "12 week course" -
+    into nonsense to fix an identifier.
     """
     repairs: list[str] = []
     for match in _ID_RUN.finditer(text):
@@ -194,9 +315,13 @@ def normalise(text: str) -> str:
         if joined not in text:
             repairs.append(joined)
 
-    if not repairs:
-        return text
-    return text + "\n" + "\n".join(dict.fromkeys(repairs))
+    respaced = respace(text)
+    parts = [text]
+    if respaced != text:
+        parts.append(respaced)
+    if repairs:
+        parts.append("\n".join(dict.fromkeys(repairs)))
+    return "\n".join(parts)
 
 
 def is_usable(text: str, confidence: float) -> bool:

@@ -76,6 +76,57 @@ _DATE_BODY = r"(\d{1,2}[ /\-.][A-Za-z0-9]{2,9}[ /\-.]\d{2,4})"
 # stating no name rather than a document naming "the candidate".
 _NAME_BODY = r"((?-i:[A-Z])[A-Za-z.'\-]{0,20}(?:\s+(?-i:[A-Z])[A-Za-z.'\-]{0,20}){0,4})"
 
+# A whole line that is a person's name: two to five capitalised words. Used only by
+# the layout patterns that find a name by where it stands rather than by the words
+# before it, which is why it asks for two words - one capitalised word alone on a
+# line is as often a heading as a name.
+_WHOLE_LINE_NAME = (
+    r"((?-i:[A-Z])[A-Za-z.'\-]{1,20}(?:[ \t]+(?-i:[A-Z])[A-Za-z.'\-]{1,20}){1,4})"
+)
+
+# Words that make a "name" an organisation, a title or a signatory's post. A layout
+# rule finds a name by position, and the line in that position is sometimes
+# "Oracle Certified Foundations Associate" or "Lovely Professional University";
+# one of these words in it means it is not the holder.
+NOT_A_PERSON_WORDS: frozenset[str] = frozenset(
+    {
+        "academy", "associate", "board", "centre", "center", "certificate",
+        "certification", "certified", "college", "committee", "company",
+        "corporation", "council", "department", "director", "foundation",
+        "foundations", "government", "infrastructure", "institute", "limited",
+        "ltd", "ministry", "officer", "president", "private", "professional",
+        "pvt", "recognition", "school", "solutions", "technologies", "technology",
+        "university",
+    }
+)
+
+
+def plausible_person_name(value: str) -> bool:
+    """False when a read "name" carries a word only an organisation or a title would."""
+    words = {word.strip(".,'-").casefold() for word in value.split()}
+    return not (words & NOT_A_PERSON_WORDS)
+
+
+# A programme written after the name on the same line - "Ishaan Sandhwar B.Tech.CSE"
+# when OCR of a small photo joins the name line to the one under it. A name token
+# never looks like a degree, so the name ends where one starts.
+_DEGREE_TOKEN = re.compile(
+    # The short degrees need their dot - "M.A." is a degree, "Ma" is a surname.
+    r"^(?:[BM]\.?(?:Tech|Sc|Com|Des|Arch|Pharm)\b.*|[BM]\.(?:A|E|Ed)\b.*|MBA|MCA|BCA|PhD|CSE|ECE|EEE)$",
+    re.IGNORECASE,
+)
+
+
+def trim_name(value: str) -> str:
+    """The name without a degree or programme that ran on after it."""
+    kept: list[str] = []
+    for token in value.split():
+        if _DEGREE_TOKEN.match(token):
+            break
+        kept.append(token)
+    return " ".join(kept)
+
+
 _HORIZONTAL_SPACE = re.compile(r"[^\S\n]+")
 _LINE_BREAKS = re.compile(r" ?\n[\n ]*")
 
@@ -115,6 +166,18 @@ GENERIC_PATTERNS: dict[str, tuple[str, ...] | str] = {
             r"|(?:candidate|applicant|student|holder|participant)(?:'s)?\s+(?:full\s+)?name)"
             r"[\s:]{0,6}" + _NAME_BODY
         ),
+        # A name alone on the line under the certificate's title - "Certificate of
+        # Recognition" over "Ishaan Sandhwar" on Oracle's certificate, whose "This
+        # certifies that the above named" comes after the name, not before it.
+        # Two to five capitalised words and nothing else on the line, so "This is
+        # to certify that" under a title is never read as a name.
+        (
+            r"certificate\s+of\s+(?:recognition|appreciation|completion|achievement"
+            r"|participation|merit|excellence)[^\n]*\n[ \t]*" + _WHOLE_LINE_NAME + r"[ \t]*$"
+        ),
+        # The same layout without a title: the name line up to two lines above
+        # "the above named", which points back at it.
+        r"^[ \t]*" + _WHOLE_LINE_NAME + r"[ \t]*\n(?:[^\n]*\n){0,2}[^\n]*\bthe\s+above[\s\-]*named\b",
         # e-Signature : ISHAAN SANDHWAR. Last, because on a certificate the signature
         # line belongs to the official who signed it, not to the person it is about.
         # The name stays on the signature's own line and stops before the "Digital
@@ -375,6 +438,12 @@ def read_generic(text: str, decision=None) -> dict[str, tuple[str, float, str]]:
             if not match or not match.groups():
                 continue
             value = match.group(1).strip()
+            if name == "holder_name":
+                value = trim_name(value)
+                if value and not plausible_person_name(value):
+                    # "presented to Lovely Professional University" names the host,
+                    # not the holder; the next pattern may still find the person.
+                    continue
             if value:
                 if name == "role":
                     value = re.sub(r"\s*[\d\-*+]{5,}\s*(?:\([^)]*\))?\s*", " ", value)
@@ -489,6 +558,29 @@ def extract(
         injection_flags = detect_instruction_patterns(ocr_text, where=label)
         flags.extend(injection_flags)
         extraction = _read_text(ocr_text, identifier, label, page_count or ocr_pages)
+        how_read = f"read by OCR at {ocr_confidence:.0%}"
+
+        # No holder's name on a page that should carry one: look again, harder,
+        # before anyone is told the name is missing. Same engine, same machine,
+        # bigger picture - never the paid model (ocr.read_enlarged).
+        if _worth_a_deeper_read(extraction):
+            deeper = ocr.read_enlarged(data, verdict.detected_kind)
+            if deeper is not None:
+                deeper_text, deeper_confidence = deeper
+                again = _read_text(
+                    ocr_text + "\n" + deeper_text, identifier, label, page_count or ocr_pages
+                )
+                if again.value("holder_name"):
+                    deeper_flags = detect_instruction_patterns(deeper_text, where=label)
+                    injection_flags = [*injection_flags, *deeper_flags]
+                    flags.extend(deeper_flags)
+                    extraction = again
+                    ocr_confidence = min(ocr_confidence, deeper_confidence)
+                    how_read = (
+                        f"read by OCR at {ocr_confidence:.0%}, the name on a second, "
+                        "enlarged pass"
+                    )
+
         extraction = rescale(
             Extraction(
                 document_id=extraction.document_id,
@@ -500,7 +592,7 @@ def extract(
                 source_label=label,
             ),
             factor=ocr_confidence,
-            evidence=f"read by OCR at {ocr_confidence:.0%}",
+            evidence=how_read,
         )
     elif allow_model:
         from src.extraction.vision import read_with_model
@@ -593,6 +685,31 @@ def _read_text(
         fields=merge_fields(empty_fields(), read_generic(text, decision)),
         page_count=page_count,
         source_label=label,
+    )
+
+
+# Pages that name the person they are about. A bank statement or an ITR names an
+# account holder, but "holder_name" is the certificate's holder, so a second OCR
+# pass is never spent looking for it on those.
+HOLDER_NAMED_TYPES: frozenset[DocumentType] = frozenset(
+    {
+        DocumentType.MOOC_CERTIFICATE,
+        DocumentType.INTERNSHIP_COMPLETION,
+        DocumentType.INTERNSHIP_OFFER_LETTER,
+        DocumentType.NGO_CERTIFICATE,
+        DocumentType.SCORE_CARD,
+        DocumentType.ADMIT_CARD,
+        DocumentType.APPLICATION_FORM,
+        DocumentType.UNRECOGNISED,
+    }
+)
+
+
+def _worth_a_deeper_read(extraction: Extraction) -> bool:
+    """True when an OCR read of a page that names its holder found no name."""
+    return (
+        extraction.document_type in HOLDER_NAMED_TYPES
+        and not extraction.value("holder_name")
     )
 
 
