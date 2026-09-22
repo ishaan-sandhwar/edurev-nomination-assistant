@@ -43,6 +43,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any, Protocol
 
+from src.browser_loop import with_a_browser_loop
 from src.discovery.safety import host_of, on_domain, registrable_domain
 from src.discovery.sandbox import control_identifier
 from src.extraction.schema import Extraction
@@ -114,6 +115,7 @@ class PageRenderer(Protocol):
 class PlaywrightRenderer:
     """Headless Chromium that can reach only Accredible's own domains."""
 
+    @with_a_browser_loop
     async def render(self, url: str) -> RenderedPage:
         """Render one page and return its visible text."""
         try:

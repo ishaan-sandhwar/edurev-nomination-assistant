@@ -25,8 +25,10 @@ still be on them.
 **The words decide, not the picture.** A confirmation comes from the page's text,
 under the same rule ``router.py``'s Handler A applies to a fetched page: the name
 printed on the certificate, found on a page whose address has a certificate page's
-shape and does not itself carry the name. The picture is what lets a person check
-that reading.
+shape and does not itself carry the name. A link the student gave must also show
+the certificate's title or identifier, because the name alone proves only that the
+page is theirs - not that it is this certificate rather than another they hold. The
+picture is what lets a person check that reading.
 
 **Additive.** An issuer's denial is never overturned, a tier is never lowered, and
 a document with no record page to open is returned untouched. A page that cannot
@@ -43,10 +45,12 @@ import contextlib
 import logging
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from src.browser_loop import with_a_browser_loop
 from src.extraction.schema import Extraction
 from src.verification.issuers import ISSUERS, Issuer, domain_of, is_registered_domain
 from src.verification.router import _page_names_the_holder as names_the_holder
@@ -210,6 +214,7 @@ class RecordRenderer(Protocol):
 class PlaywrightRecordRenderer:
     """Headless Chromium that can reach only the issuer, and keeps a picture."""
 
+    @with_a_browser_loop
     async def render(self, url: str, issuer: Issuer, candidate_name: str) -> RenderedRecord:
         """Open one record page, wait for the record, outline the name, take the picture."""
         try:
@@ -360,6 +365,69 @@ async def _picture(page: Any) -> bytes:
 # ---------------------------------------------------------------------------
 
 
+def _folded(text: str) -> str:
+    """Lowercase letters and digits in single-spaced words, accents folded away."""
+    decomposed = unicodedata.normalize("NFKD", text or "")
+    plain = "".join(char for char in decomposed if not unicodedata.combining(char)).lower()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", plain).split())
+
+
+# Words a certificate prints around its title that an issuer's page may not repeat.
+# Dropped from the ends of a title only: in the middle they are part of the name.
+GENERIC_TITLE_EDGES = frozenset(
+    {
+        "certificate", "certification", "of", "in", "for", "the", "course", "completion",
+        "completing", "achievement", "participation", "award", "awarded", "program",
+        "programme",
+    }
+)
+
+
+def title_on_page(page_text: str, title: str) -> bool:
+    """True when a certificate's printed title appears on the page, as a phrase.
+
+    As a phrase and in order, because neighbouring credentials differ by a word in
+    the middle: "Oracle Cloud Infrastructure 2025 Certified AI Foundations Associate"
+    carries every word of "... 2025 Certified Foundations Associate", and a year or a
+    version is one word too. Generic words at either end - "Certificate of" - are
+    dropped first, since a certificate prints them and the issuer's page may not.
+    """
+    wanted = _folded(title).split()
+    while wanted and wanted[0] in GENERIC_TITLE_EDGES:
+        wanted.pop(0)
+    while wanted and wanted[-1] in GENERIC_TITLE_EDGES:
+        wanted.pop()
+    if len(wanted) < 2:
+        return False
+    return f" {' '.join(wanted)} " in f" {_folded(page_text)} "
+
+
+def identifier_on_page(page_text: str, identifier: str) -> bool:
+    """True when a certificate's identifier is on the page, however it is spaced."""
+    wanted = re.sub(r"[^a-z0-9]", "", identifier.lower())
+    if len(wanted) < 6:
+        return False
+    return wanted in re.sub(r"[^a-z0-9]", "", (page_text or "").lower())
+
+
+def unties_from_the_certificate(page_text: str, title: str, identifier: str) -> str:
+    """Why a page may be another credential of the same holder, or "" when it is this one."""
+    if identifier_on_page(page_text, identifier) or title_on_page(page_text, title):
+        return ""
+    if not title and not identifier:
+        return (
+            "That page carries the name printed on the certificate, but no title or "
+            "identifier was read off the certificate to show the page is about this "
+            "one, and one person can hold several credentials. Compare the page's "
+            "title with the certificate."
+        )
+    return (
+        "That page carries the name printed on the certificate, but not the "
+        "certificate's title or identifier, so it may be another credential held by "
+        "the same person. Compare the two."
+    )
+
+
 def _source_of(verification: DocumentVerification) -> AddressSource:
     """Where the opened address came from."""
     return verification.link.source if verification.link is not None else AddressSource.BUILT
@@ -391,8 +459,12 @@ async def capture_issuer_page(
         return verification
 
     holder = (extraction.value("holder_name") or "").strip()
+    # What ties an issuer's page to this certificate rather than to the holder: the
+    # title the certificate prints (read into `role`) and its identifier.
+    title = (extraction.value("role") or "").strip()
+    identifier = (extraction.value("verification_id") or "").strip()
     if earlier is not None and earlier.url == address and earlier.name_sought == bool(holder):
-        return _read(verification, issuer, earlier, holder)
+        return _read(verification, issuer, earlier, holder, title, identifier)
 
     rendered = await (renderer or PlaywrightRecordRenderer()).render(address, issuer, holder)
     if rendered.error or not rendered.image:
@@ -421,7 +493,7 @@ async def capture_issuer_page(
         page_text=" ".join(rendered.text.split())[:MAX_PAGE_TEXT_CHARS],
         address_source=_source_of(verification).value,
     )
-    return _read(verification, issuer, capture, holder)
+    return _read(verification, issuer, capture, holder, title, identifier)
 
 
 def _read(
@@ -429,6 +501,8 @@ def _read(
     issuer: Issuer,
     capture: PageCapture,
     holder: str,
+    title: str = "",
+    identifier: str = "",
 ) -> DocumentVerification:
     """The verification with the picture attached and what its page says folded in."""
     # The generic tier sentences describe a page nobody has opened, identified by an
@@ -453,12 +527,20 @@ def _read(
     refusal = reads_as_the_record(capture.url, issuer, holder) or reads_as_the_record(
         capture.final_url, issuer, holder
     )
+    # A link the student chose can be any credential they hold. The name proves the
+    # page is theirs; only the title or the identifier proves it is this one.
+    if not refusal and capture.address_source == AddressSource.GIVEN.value:
+        refusal = unties_from_the_certificate(capture.page_text, title, identifier)
     if capture.names_holder and not refusal:
+        said = "That page carries the name printed on the certificate."
+        if capture.address_source == AddressSource.GIVEN.value:
+            tie = "identifier" if identifier_on_page(capture.page_text, identifier) else "title"
+            said = f"That page carries the name and the {tie} printed on the certificate."
         return replace(
             pictured,
             tier=VerificationTier.ISSUER_CONFIRMED,
             outcome=CheckOutcome.CONFIRMED,
-            outcome_detail="That page carries the name printed on the certificate.",
+            outcome_detail=said,
         )
 
     # Confirmed earlier by another route: the picture is added, nothing is lowered.
@@ -499,6 +581,11 @@ def names_the_student(capture: PageCapture, stated_name: str) -> bool:
     issuer = issuer_named(capture.issuer_name)
     if issuer is None or not stated_name.strip() or not capture.page_text:
         return False
+    # A link the student pasted can be any credential of theirs, and their stated
+    # name is on every one of them. Without the certificate's title to tie the page
+    # to - which this check does not have - the name says nothing about this one.
+    if capture.address_source == AddressSource.GIVEN.value:
+        return False
     if reads_as_the_record(capture.url, issuer, stated_name) or reads_as_the_record(
         capture.final_url, issuer, stated_name
     ):
@@ -507,6 +594,16 @@ def names_the_student(capture: PageCapture, stated_name: str) -> bool:
 
 
 # Where the opened address came from, as the caption's first sentence ends.
+# Where a picture from the discovery agent was taken (src/discovery/use.py): at a
+# portal the Internal Team approved, or at one whose sandbox run passed but which no
+# person has approved yet. Neither is in the registry, so the caption says so.
+APPROVED_PORTAL = "discovered"
+CANDIDATE_PORTAL = "discovered_candidate"
+# A page that verifies only through a camera, shown the certificate's own QR code
+# (src/verification/scanned_page.py). No address was opened: the issuer's scanner read
+# the code, so the caption says that rather than naming an address.
+SCANNED_BY_ISSUER = "scanned"
+
 OPENED_AT: dict[str, str] = {
     AddressSource.QR_CODE.value: " at the address in the certificate's QR code",
     AddressSource.PRINTED.value: " at the address printed on the certificate",
@@ -514,6 +611,16 @@ OPENED_AT: dict[str, str] = {
         " at a link the student gave, which is on the issuer's own domain"
     ),
     AddressSource.BUILT.value: " at the address built from the certificate's identifier",
+    APPROVED_PORTAL: (
+        " at the portal this system's discovery agent found, approved by the Internal Team"
+    ),
+    CANDIDATE_PORTAL: (
+        " at a portal this system's discovery agent found, which the Internal Team "
+        "has not yet approved"
+    ),
+    SCANNED_BY_ISSUER: (
+        ", after its own scanner read the QR code printed on the certificate"
+    ),
 }
 
 

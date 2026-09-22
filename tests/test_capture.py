@@ -99,11 +99,14 @@ def extraction(
     organization: str | None = "Asha Verma from lovely",
     verification_id: str | None = None,
     document_id: str = "doc-capture-1",
+    title: str | None = None,
 ) -> Extraction:
     """One reading, holding only what the capture stage and verification read."""
     found: dict[str, tuple[str, float, str]] = {}
     if holder is not None:
         found["holder_name"] = (holder, 0.95, "test")
+    if title is not None:
+        found["role"] = (title, 0.95, "test")
     if organization is not None:
         found["organization"] = (organization, 0.95, "test")
     if verification_id is not None:
@@ -894,6 +897,13 @@ class TestTheReviewerIsToldAboutTheStatedName:
 
 ORACLE_BADGE = "https://catalog-education.oracle.com/pls/certview/sharebadge?id=AB12CD34EF56"
 CREDLY_BADGE = "https://www.credly.com/badges/0b5a1b2c-3d4e-4f60-8a9b-0c1d2e3f4a5b/public_url"
+# The words Oracle's badge page carried for the real certificate on 2026-09-17, with
+# the holder's name swapped for the test one.
+ORACLE_TITLE = "Oracle Data Platform 2025 Certified Foundations Associate"
+ORACLE_PAGE = (
+    f"This badge was issued to {HOLDER} 27 May 2026 by Oracle {ORACLE_TITLE} Issued by "
+    "Oracle Expiration Date: May 27, 2028"
+)
 MICROSOFT_SHARE = (
     "https://learn.microsoft.com/api/credentials/share/en-us/AshaV-1234/ABCDEF123456"
     "?sharingId=00000000-0000-0000-0000-000000000000"
@@ -1000,8 +1010,8 @@ class TestLinksTheStudentGives:
 
 class TestTheStageWithAGivenLink:
     def test_a_given_badge_page_naming_the_holder_confirms(self, browser_on) -> None:
-        verification, read = given(ORACLE_BADGE)
-        renderer = FakeRenderer(f"{HOLDER} Oracle Cloud Infrastructure 2025 Certified")
+        verification, read = given(ORACLE_BADGE, title=ORACLE_TITLE)
+        renderer = FakeRenderer(ORACLE_PAGE)
         result = run(capture_issuer_page(verification, read, renderer))
         assert renderer.opened == [ORACLE_BADGE]
         assert result.outcome is CheckOutcome.CONFIRMED
@@ -1112,3 +1122,106 @@ class TestTheSourceIsKept:
             assert store.staged_capture("student-a", "doc").address_source == "given"
         finally:
             store.close()
+
+
+class TestAGivenLinkMustBeThisCertificate:
+    """One person can hold several credentials from one issuer.
+
+    A badge link the student pastes proves the page is theirs by its name. It proves
+    the page is about this certificate only when the certificate's title or its
+    identifier is on it too - otherwise any of their Oracle badges would confirm any
+    Oracle certificate.
+    """
+
+    def test_the_title_on_the_page_ties_it(self, browser_on) -> None:
+        verification, read = given(ORACLE_BADGE, title=ORACLE_TITLE)
+        result = run(capture_issuer_page(verification, read, FakeRenderer(ORACLE_PAGE)))
+        assert result.outcome is CheckOutcome.CONFIRMED
+
+    def test_another_credential_of_the_same_person_confirms_nothing(self, browser_on) -> None:
+        verification, read = given(ORACLE_BADGE, title=ORACLE_TITLE)
+        other = f"Issued to {HOLDER} by Oracle: OCI 2025 Certified AI Foundations Associate"
+        result = run(capture_issuer_page(verification, read, FakeRenderer(other)))
+        assert result.outcome is CheckOutcome.ANSWERED
+        assert result.asks_for_a_person
+        assert "another credential" in result.outcome_detail
+        assert result.capture is not None and result.capture.names_holder  # still pictured
+
+    def test_another_year_of_the_same_title_confirms_nothing(self, browser_on) -> None:
+        verification, read = given(ORACLE_BADGE, title=ORACLE_TITLE)
+        last_year = ORACLE_PAGE.replace("2025", "2024")
+        result = run(capture_issuer_page(verification, read, FakeRenderer(last_year)))
+        assert result.outcome is CheckOutcome.ANSWERED
+
+    def test_the_identifier_on_the_page_ties_it(self, browser_on) -> None:
+        verification, read = given(ORACLE_BADGE, verification_id="323475231OCI25DCFA")
+        page = f"{HOLDER} Certification number 3234 7523 1OCI 25DCFA"
+        result = run(capture_issuer_page(verification, read, FakeRenderer(page)))
+        assert result.outcome is CheckOutcome.CONFIRMED
+
+    def test_nothing_read_to_tie_it_with_goes_to_a_person(self, browser_on) -> None:
+        verification, read = given(ORACLE_BADGE)
+        result = run(capture_issuer_page(verification, read, FakeRenderer(ORACLE_PAGE)))
+        assert result.outcome is CheckOutcome.ANSWERED
+        assert "no title or identifier" in result.outcome_detail
+
+    def test_a_qr_code_on_the_certificate_needs_no_title(self, browser_on) -> None:
+        """The code is part of the certificate the issuer printed; the rule is for pasted links."""
+        verification, read = scanned()
+        result = run(capture_issuer_page(verification, read, FakeRenderer()))
+        assert result.outcome is CheckOutcome.CONFIRMED
+
+    @pytest.mark.parametrize(
+        ("page", "title", "expected"),
+        [
+            (ORACLE_PAGE, ORACLE_TITLE, True),
+            (ORACLE_PAGE.upper(), ORACLE_TITLE, True),
+            (ORACLE_PAGE, f"Certificate of {ORACLE_TITLE}", True),  # generic words at the edge
+            (ORACLE_PAGE.replace("Foundations ", ""), ORACLE_TITLE, False),  # a word missing
+            (  # every word present, but a different credential
+                f"{HOLDER} Oracle Cloud Infrastructure 2025 Certified AI Foundations Associate",
+                "Oracle Cloud Infrastructure 2025 Certified Foundations Associate",
+                False,
+            ),
+            (ORACLE_PAGE, "Oracle", False),  # one word says nothing
+            (ORACLE_PAGE, "", False),
+        ],
+    )
+    def test_title_matching(self, page: str, title: str, expected: bool) -> None:
+        from src.verification.capture import title_on_page
+
+        assert title_on_page(page, title) is expected
+
+    def test_the_words_stay_on_the_right_side_of_rule_two(self) -> None:
+        from src.verification.capture import unties_from_the_certificate
+
+        spoken = " ".join(
+            [
+                unties_from_the_certificate("page", "", ""),
+                unties_from_the_certificate("page", ORACLE_TITLE, "ABC123456"),
+            ]
+        ).lower()
+        for word in FORBIDDEN_VERDICT_WORDS:
+            assert word not in spoken, word
+
+
+class TestTheStatedNameAndAPastedLink:
+    def test_a_pasted_badge_never_carries_the_stated_name_chip(self) -> None:
+        """Every badge a person holds carries their name; only the title ties one to this."""
+        picture = a_capture(
+            ORACLE_BADGE,
+            issuer_name="Oracle",
+            name_sought=False,
+            names_holder=False,
+            marked=False,
+            page_text=ORACLE_PAGE,
+            address_source="given",
+        )
+        assert not names_the_student(picture, HOLDER)
+
+    def test_a_confirmed_pasted_link_says_what_matched(self, browser_on) -> None:
+        verification, read = given(ORACLE_BADGE, title=ORACLE_TITLE)
+        result = run(capture_issuer_page(verification, read, FakeRenderer(ORACLE_PAGE)))
+        assert result.outcome_detail == (
+            "That page carries the name and the title printed on the certificate."
+        )
