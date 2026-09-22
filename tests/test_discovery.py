@@ -19,11 +19,22 @@ from src.api.main import app
 from src.discovery import store
 from src.discovery.graph import build_graph, initial_state, route_entry
 from src.discovery.page import PageRead, RunRead
-from src.discovery.recipe import DiscoveredRecipe, parse_recipe
+from src.discovery.recipe import DiscoveredRecipe, RecipeKind, parse_recipe
 from src.discovery.sandbox import control_identifier
-from src.discovery.search import SearchHit, choose_portal
+from src.discovery.search import (
+    DomainProberSearch,
+    DuckDuckGoHtmlSearch,
+    LocalSearch,
+    SearchHit,
+    choose_portal,
+    configured_search,
+)
 from src.discovery.synthesize import ModelSynthesizer, RuleSynthesizer, rule_recipe
-from src.discovery.use import check_with_approved_recipe
+from src.discovery.use import (
+    check_with_approved_recipe,
+    discover_in_background,
+    should_discover,
+)
 from src.extraction.providers import ProviderReply
 from src.extraction.schema import ExtractedField, Extraction, ExtractionRoute
 from src.verification.router import _page_names_the_holder as names_the_holder
@@ -33,6 +44,7 @@ from src.verification.schema import (
     DocumentVerification,
     VerificationTier,
 )
+from src.workflow.store import get_store
 
 ISSUER = "Acme Skills"
 PORTAL = "https://verify.acmeskills.org/certificates"
@@ -98,7 +110,11 @@ class FakePortal:
         return PageRead(final_url=self.final_url or url, html=self.html)
 
     async def run(
-        self, recipe: DiscoveredRecipe, certificate_id: str, candidate_name: str
+        self,
+        recipe: DiscoveredRecipe,
+        certificate_id: str,
+        candidate_name: str,
+        secondary_value: str = "",
     ) -> RunRead:
         self.runs.append(certificate_id)
         holder = self.records.get(certificate_id)
@@ -547,3 +563,170 @@ class TestAdminRoutes:
         assert body["entry"] == "qr" and body["status"] == "candidate"
         listed = client.get("/api/admin/discovery", headers=team).json()
         assert any(item["issuer_name"] == "Route Skills" for item in listed["recipes"])
+
+
+# -------------------------------------------------------- autonomous features
+
+
+class TestAutonomousFeatures:
+    def test_duckduckgo_html_parser(self) -> None:
+        ddg = DuckDuckGoHtmlSearch()
+        sample_html = """
+        <html><body>
+          <div class="result">
+            <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fv.org%2Fcheck">
+              v.org/check
+            </a>
+            <a class="result__snippet" href="#">Verify certificate online</a>
+          </div>
+        </body></html>
+        """
+        hits = ddg._parse_html(sample_html)
+        assert len(hits) == 1
+        assert hits[0].url == "https://v.org/check"
+
+    def test_should_discover_active_for_unknown_issuer(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The gate is off unless switched on, like every outbound gate (conftest.py).
+        monkeypatch.setenv("VERIFICATION_DISCOVERY", "1")
+        verification, extraction = _unknown_certificate("Fresh Unknown Issuer")
+        assert should_discover(verification, extraction) is True
+
+    def test_should_discover_is_off_when_its_variable_is_unset(self) -> None:
+        verification, extraction = _unknown_certificate("Fresh Unknown Issuer")
+        assert should_discover(verification, extraction) is False
+
+    def test_domain_prober_probes_endpoints(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        prober = DomainProberSearch(endpoints=("/verify",))
+        mock_probed = []
+
+        def fake_probe(url: str) -> bool:
+            mock_probed.append(url)
+            return url.startswith("https://verify.testcert.org")
+
+        monkeypatch.setattr(prober, "_probe_url", fake_probe)
+        hits = prober.search("TestCert verify certificate online")
+        assert any(h.url == "https://verify.testcert.org/verify" for h in hits)
+
+    def test_local_search_combines_ddg_and_prober(self) -> None:
+        local = LocalSearch(
+            ddg=FakeSearch([SearchHit("Test", "https://verify.org/cert")]),
+            prober=FakeSearch(
+                [
+                    SearchHit("Test", "https://verify.org/cert"),
+                    SearchHit("Alt", "https://verify.org/check"),
+                ]
+            ),
+        )
+        hits = local.search("Test verify")
+        assert len(hits) == 2
+        assert [h.url for h in hits] == ["https://verify.org/cert", "https://verify.org/check"]
+
+    def test_configured_search_defaults_to_local_search(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+        search = configured_search()
+        assert isinstance(search, LocalSearch)
+
+    def test_rule_recipe_detects_login_wall(self) -> None:
+        login_html = """
+        <html><body>
+          <form action="/login" method="post">
+            <input type="text" name="username">
+            <input type="password" name="password">
+            <button type="submit">Sign In</button>
+          </form>
+        </body></html>
+        """
+        recipe = rule_recipe(login_html, "https://portal.example.com/login")
+        assert recipe is not None
+        assert recipe.is_login_gated is True
+
+    def test_rule_recipe_extracts_secondary_input_and_dropdown(self) -> None:
+        form_html = """
+        <html><body>
+          <form action="/verify" method="post">
+            <input type="text" name="cert_id" id="certId">
+            <input type="text" name="dob" id="dob" placeholder="Date of Birth">
+            <select name="program" id="progSelect">
+              <option value="cs">Computer Science</option>
+              <option value="ee">Electrical</option>
+            </select>
+            <button type="submit">Verify</button>
+          </form>
+        </body></html>
+        """
+        recipe = rule_recipe(form_html, "https://portal.example.com/verify")
+        assert recipe is not None
+        assert recipe.secondary_selector == "#dob"
+        assert recipe.secondary_field == "date_of_birth"
+        assert recipe.dropdown_selector == "#progSelect"
+        assert recipe.dropdown_value == "cs"
+
+    def test_discover_in_background_stages_capture(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def fake_discover(issuer, cert_id, holder, qr):
+            # What the graph ends on when the sandbox passed: a candidate recipe.
+            return {
+                "status": "candidate",
+                "sandbox_success": True,
+                "notes": ["Found on portal"],
+                "portal_screenshot": b"FAKE_PORTAL_IMAGE",
+                "result_screenshot": b"FAKE_RESULT_IMAGE",
+                "inspected_url": "https://verify.example.org/cert",
+                "is_login_gated": False,
+            }
+
+        monkeypatch.setattr("src.discovery.graph.discover", fake_discover)
+        st = get_store()
+        asyncio.run(
+            discover_in_background(
+                issuer_name="Background Issuer",
+                certificate_id="BG-123",
+                candidate_name="Student One",
+                qr_url="https://verify.example.org/cert",
+                student_id="student-test-bg",
+                document_id="doc-test-bg",
+            )
+        )
+        capture = st.staged_capture("student-test-bg", "doc-test-bg")
+        assert capture is not None
+        assert capture.issuer_name == "Background Issuer"
+        assert capture.image == b"FAKE_RESULT_IMAGE"
+        assert capture.names_holder is True
+
+    def test_check_with_approved_recipe_handles_login_gate(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("VERIFICATION_BROWSER_CHECK", "1")
+        recipe = DiscoveredRecipe(
+            portal_url="https://verify.gated.org",
+            kind=RecipeKind.FORM,
+            input_selector="#cert",
+            submit_selector="#btn",
+            is_login_gated=True,
+        )
+        recipe_id = store.save(
+            {
+                "issuer_name": "Gated Issuer",
+                "portal_url": "https://verify.gated.org",
+                "synthesized_recipe": recipe.model_dump(),
+            },
+            status=store.RecipeStatus.CANDIDATE,
+        )
+        store.review(
+            recipe_id,
+            approve=True,
+            reviewer="team-01",
+            reason="portal requires login",
+        )
+        verification, extraction = _unknown_certificate("Gated Issuer")
+        res = asyncio.run(check_with_approved_recipe(verification, extraction, FakePortal()))
+        # A login wall is not an answer from the issuer: no lookup was made.
+        assert res.outcome is CheckOutcome.NOT_ATTEMPTED
+        assert "asks for a login" in res.outcome_detail
+        assert res.capture is None
+

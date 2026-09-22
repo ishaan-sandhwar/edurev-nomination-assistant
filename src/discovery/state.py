@@ -37,6 +37,10 @@ class DiscoveryState(TypedDict, total=False):
     positive_result: dict[str, Any] | None
     sandbox_success: bool
 
+    portal_screenshot: bytes | None
+    result_screenshot: bytes | None
+    is_login_gated: bool
+
     status: str
     recipe_id: str | None
     notes: Annotated[list[str], operator.add]

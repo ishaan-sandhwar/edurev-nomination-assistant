@@ -45,6 +45,14 @@ class DiscoveredRecipe(BaseModel):
     input_selector: str = Field(default="", max_length=MAX_SELECTOR_CHARS)
     # Some portals ask for the holder's name alongside the identifier.
     name_selector: str = Field(default="", max_length=MAX_SELECTOR_CHARS)
+    # Multi-layered verification: secondary field (e.g. roll number, DOB, passing year).
+    secondary_selector: str = Field(default="", max_length=MAX_SELECTOR_CHARS)
+    secondary_field: str = Field(default="", max_length=40)
+    # Multi-layered verification: dropdown selection (e.g. course category, year).
+    dropdown_selector: str = Field(default="", max_length=MAX_SELECTOR_CHARS)
+    dropdown_value: str = Field(default="", max_length=100)
+    # Flagged when the portal requires account login or authentication.
+    is_login_gated: bool = False
     # Empty means pressing Enter in the identifier field.
     submit_selector: str = Field(default="", max_length=MAX_SELECTOR_CHARS)
     # Empty means reading the whole page.
@@ -56,11 +64,17 @@ class DiscoveredRecipe(BaseModel):
         """Each kind carries what it needs, and no selector carries script."""
         if self.kind is RecipeKind.URL and IDENTIFIER_PLACEHOLDER not in self.url_template:
             raise ValueError(f"a url recipe needs {IDENTIFIER_PLACEHOLDER} in its template")
-        if self.kind is RecipeKind.FORM and not self.input_selector.strip():
+        if (
+            self.kind is RecipeKind.FORM
+            and not self.input_selector.strip()
+            and not self.is_login_gated
+        ):
             raise ValueError("a form recipe needs the identifier field's selector")
         for selector in (
             self.input_selector,
             self.name_selector,
+            self.secondary_selector,
+            self.dropdown_selector,
             self.submit_selector,
             self.result_selector,
         ):

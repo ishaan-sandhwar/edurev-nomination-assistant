@@ -100,11 +100,32 @@ def _selector(element: Any) -> str:
     return ""
 
 
+SECONDARY_HINTS = (
+    "roll",
+    "dob",
+    "birth",
+    "year",
+    "session",
+    "reg",
+    "registration",
+    "email",
+)
+
+
 def rule_recipe(dom: str, portal_url: str) -> DiscoveredRecipe | None:
     """The portal's identifier form read by rule, or None when it is not the ordinary shape."""
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(dom, "html.parser")
+    # Check for login gate first
+    if soup.find("input", type="password"):
+        return DiscoveredRecipe(
+            kind=RecipeKind.FORM,
+            portal_url=portal_url,
+            is_login_gated=True,
+            rationale="The portal requires account login or authentication to access.",
+        )
+
     labels = {
         label.get("for"): label.get_text(" ")
         for label in soup.find_all("label")
@@ -113,6 +134,7 @@ def rule_recipe(dom: str, portal_url: str) -> DiscoveredRecipe | None:
 
     best: tuple[int, Any] | None = None
     name_field = None
+    secondary_field = None
     for element in soup.find_all(["input", "textarea"]):
         if element.name == "input" and (element.get("type") or "").lower() not in TEXT_INPUT_TYPES:
             continue
@@ -125,6 +147,9 @@ def rule_recipe(dom: str, portal_url: str) -> DiscoveredRecipe | None:
         )
         if _hits(tokens, NAME_HINTS) and not _hits(tokens, ID_HINTS):
             name_field = name_field or element
+            continue
+        if _hits(tokens, SECONDARY_HINTS) and not _hits(tokens, ID_HINTS):
+            secondary_field = secondary_field or element
             continue
         score = 2 * _hits(tokens, ID_HINTS) + _hits(tokens, (), SHORT_ID_HINTS)
         if score and (best is None or score > best[0]):
@@ -151,11 +176,46 @@ def rule_recipe(dom: str, portal_url: str) -> DiscoveredRecipe | None:
             if submit_selector:
                 break
 
+    dropdown_selector = ""
+    dropdown_value = ""
+    select_tag = form.find("select")
+    if select_tag:
+        dropdown_selector = _selector(select_tag)
+        for opt in select_tag.find_all("option"):
+            val = opt.get("value", "").strip()
+            if val:
+                dropdown_value = val
+                break
+
+    sec_field_name = ""
+    if secondary_field is not None:
+        sec_tokens = _tokens(
+            secondary_field.get("id"),
+            secondary_field.get("name"),
+            secondary_field.get("placeholder"),
+            secondary_field.get("aria-label"),
+            labels.get(secondary_field.get("id")),
+        )
+        if any(w in sec_tokens for w in ("dob", "birth")):
+            sec_field_name = "date_of_birth"
+        elif any(w in sec_tokens for w in ("roll", "prn", "enrollment", "registration")):
+            sec_field_name = "roll_number"
+        elif any(w in sec_tokens for w in ("email",)):
+            sec_field_name = "email"
+        elif any(w in sec_tokens for w in ("year",)):
+            sec_field_name = "passing_year"
+        else:
+            sec_field_name = "secondary_id"
+
     return DiscoveredRecipe(
         kind=RecipeKind.FORM,
         portal_url=portal_url,
         input_selector=input_selector,
         name_selector=_selector(name_field) if name_field is not None else "",
+        secondary_selector=_selector(secondary_field) if secondary_field is not None else "",
+        secondary_field=sec_field_name,
+        dropdown_selector=dropdown_selector,
+        dropdown_value=dropdown_value,
         submit_selector=submit_selector,
         rationale=(
             "Read by rule: the field labelled for a certificate identifier, and its "

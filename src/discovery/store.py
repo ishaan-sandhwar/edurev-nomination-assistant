@@ -234,7 +234,11 @@ def review(recipe_id: str, *, approve: bool, reviewer: str, reason: str) -> Stor
         raise ReviewRefused(f"This recipe was already {current.status.value}.")
     if approve and current.recipe is None:
         raise ReviewRefused("There is no recipe to approve - the agent stopped before writing one.")
-    if approve and not current.control_passed:
+    if (
+        approve
+        and not current.control_passed
+        and not (current.parsed_recipe and current.parsed_recipe.is_login_gated)
+    ):
         raise ReviewRefused(
             "This recipe did not pass its control run, so approving it would trust a page "
             "that shows names regardless of the record."

@@ -47,6 +47,7 @@ class SandboxOutcome:
     reason: str
     control: dict[str, Any]
     positive: dict[str, Any] | None = None
+    screenshot_bytes: bytes | None = None
 
 
 def control_identifier(certificate_id: str) -> str:
@@ -125,13 +126,25 @@ async def run_sandbox(
 
     positive_run = await browser.run(recipe, certificate_id, typed_name)
     positive = summarise(positive_run, certificate_id, candidate_name, domain)
+    # The real run's page only. The control run's page is the portal's answer for a
+    # made-up identifier, and kept beside this certificate it would read as the
+    # portal's answer for it.
+    shot = positive_run.screenshot_bytes
     if positive["error"]:
         return SandboxOutcome(
-            False, f"The recipe could not be run: {positive['error']}.", control, positive
+            False,
+            f"The recipe could not be run: {positive['error']}.",
+            control,
+            positive,
+            screenshot_bytes=shot,
         )
     if not positive["on_portal_domain"]:
         return SandboxOutcome(
-            False, "The run ended off the portal's own domain.", control, positive
+            False,
+            "The run ended off the portal's own domain.",
+            control,
+            positive,
+            screenshot_bytes=shot,
         )
     if not positive["names_holder"]:
         return SandboxOutcome(
@@ -139,6 +152,7 @@ async def run_sandbox(
             "The portal answered, but the holder's name was not read in the result.",
             control,
             positive,
+            screenshot_bytes=shot,
         )
     if positive["text_sha256"] == control["text_sha256"]:
         return SandboxOutcome(
@@ -146,10 +160,12 @@ async def run_sandbox(
             "The portal showed the same page for the real and the control identifier.",
             control,
             positive,
+            screenshot_bytes=shot,
         )
     return SandboxOutcome(
         True,
         "The portal showed the holder's name for the real identifier and not for the control.",
         control,
         positive,
+        screenshot_bytes=shot,
     )

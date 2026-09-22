@@ -170,6 +170,8 @@ def build_graph(
             f"Read the portal page on {domain} "
             f"({'from the QR code' if from_qr else 'from search'})."
         ]
+        if page.is_login_gated:
+            notes.append("The portal appears to require an account login to view certificates.")
         if injection:
             notes.append(
                 "The page carries text shaped like instructions to a model. It was treated as "
@@ -181,6 +183,8 @@ def build_graph(
             "dom_snapshot": sanitise_dom(page.html),
             "dom_sha256": hashlib.sha256(page.html.encode("utf-8")).hexdigest(),
             "injection_suspected": injection,
+            "portal_screenshot": page.screenshot_bytes,
+            "is_login_gated": page.is_login_gated,
             "notes": notes,
         }
 
@@ -218,6 +222,7 @@ def build_graph(
             "control_result": outcome.control,
             "positive_result": outcome.positive,
             "sandbox_success": outcome.success,
+            "result_screenshot": outcome.screenshot_bytes,
             "notes": [outcome.reason],
         }
 
@@ -301,6 +306,9 @@ def initial_state(
         "dom_snapshot": None,
         "synthesized_recipe": None,
         "sandbox_success": False,
+        "portal_screenshot": None,
+        "result_screenshot": None,
+        "is_login_gated": False,
         "status": "started",
         "notes": [],
     }
