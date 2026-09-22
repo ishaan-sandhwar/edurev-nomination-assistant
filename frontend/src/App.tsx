@@ -14,7 +14,13 @@
 import { useCallback, useEffect, useState } from "react";
 import crest from "./assets/lpu-crest.png";
 import { readToken, signOut, whoAmI } from "./api/client";
-import type { Identity as StudentDetails, ProfileIn, Role, SessionResponse } from "./api/types";
+import type {
+  Identity as StudentDetails,
+  ProfileIn,
+  Role,
+  SessionAccount,
+  SessionResponse,
+} from "./api/types";
 import { AdminPortal } from "./portals/AdminPortal";
 import { ReviewPortal } from "./portals/ReviewPortal";
 import { SignIn } from "./portals/SignIn";
@@ -26,6 +32,9 @@ interface Identity {
   role: Role;
   roleLabel: string;
   subjectId: string;
+  /* The person behind the session, from the account the Internal Team issued.
+     Null only for a session opened through the developer door. */
+  account: SessionAccount | null;
   /* Set only for a Category Incharge; null for every other role. */
   categoryLabel: string | null;
   /* The worked example the server holds for this handle, passed straight through
@@ -54,6 +63,7 @@ export default function App() {
           role: who.role,
           roleLabel: who.role_label,
           subjectId: who.subject_id,
+          account: who.account ?? null,
           categoryLabel: who.category_label,
           example: who.example_identity,
           standing: who.example_standing,
@@ -69,6 +79,7 @@ export default function App() {
       role: session.role,
       roleLabel: session.role_label,
       subjectId: session.subject_id,
+      account: session.account ?? null,
       categoryLabel: session.category_label,
       example: session.example_identity,
       standing: session.example_standing,
@@ -118,7 +129,18 @@ export default function App() {
             {identity.categoryLabel && (
               <span className="masthead__held">{identity.categoryLabel}</span>
             )}
-            <span className="masthead__id">{identity.subjectId}</span>
+            {/* The person, not the handle: a Head of Department signed in should
+                see their own name and designation, and so should anyone looking
+                over their shoulder at a projector. The handle is what the logs
+                keep, and it stays out of sight here. */}
+            <span className="masthead__id">
+              {identity.account
+                ? identity.role === "committee"
+                  ? `${identity.account.name} · ${identity.account.designation}`
+                  : identity.account.name
+                : identity.subjectId}
+            </span>
+            {identity.account?.is_demo && <span className="masthead__demo">demo account</span>}
             <button className="button button--quiet" type="button" onClick={leave}>
               Sign out
             </button>

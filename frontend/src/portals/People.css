@@ -1,0 +1,121 @@
+/* People and access. Built on the portal's own tokens and the admin panel's
+   form, tab, pill and sheet styles; only the account card and the one-time code
+   are new. */
+
+.people {
+  margin-top: calc(var(--step) * 10);
+  padding-top: calc(var(--step) * 6);
+  border-top: 2px solid var(--rule);
+  display: grid;
+  gap: calc(var(--step) * 4);
+}
+
+.people__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: calc(var(--step) * 3);
+}
+
+.people__title {
+  font-family: var(--display);
+  font-size: 1.4rem;
+  margin: 0;
+}
+
+.people__sub {
+  margin: calc(var(--step) * 1) 0 0;
+  max-width: 44rem;
+  color: var(--ink-soft);
+}
+
+.people__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: calc(var(--step) * 3);
+}
+
+.person {
+  display: grid;
+  gap: calc(var(--step) * 3);
+  padding: calc(var(--step) * 4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.person--off {
+  opacity: 0.65;
+}
+
+.person__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: calc(var(--step) * 2);
+}
+
+.person__name {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.person__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 1) calc(var(--step) * 3);
+  margin: calc(var(--step) * 1) 0 0;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+.person__login {
+  font-family: var(--mono);
+  color: var(--ink);
+}
+
+.person__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 1.5);
+  align-items: flex-start;
+}
+
+.person__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+}
+
+/* The one moment a code is visible. Large and fixed-width, so it can be read out
+   or copied onto a slip without a misread character. */
+.code-reveal {
+  margin: calc(var(--step) * 2) 0;
+  padding: calc(var(--step) * 4);
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--ink);
+  background: var(--brand-wash);
+  border: 1px dashed var(--brand);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
+/* A phone: full-width tap targets, 44px tall. */
+@media (max-width: 34rem) {
+  .person__actions .btn {
+    flex: 1 1 30%;
+    min-height: 44px;
+  }
+
+  .code-reveal {
+    font-size: 1.25rem;
+  }
+}

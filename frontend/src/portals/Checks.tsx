@@ -26,6 +26,7 @@
 import { useState } from "react";
 import { ApiError, setCheck } from "../api/client";
 import type { CheckPoint, CheckRecord, Role } from "../api/types";
+import { whenMoment } from "./Shared";
 
 interface ChecksProps {
   nominationId: string;
@@ -145,7 +146,11 @@ export function Checks({
                   </span>
                   {byOther && (
                     <span className="checks__who">
-                      Confirmed by the {record.role_label} · {record.at.replace("T", " ")}
+                      Confirmed by{" "}
+                      {record.person
+                        ? `${record.person.name} (${record.person.designation})`
+                        : `the ${record.role_label}`}{" "}
+                      · {whenMoment(record.at)}
                     </span>
                   )}
                 </span>
@@ -158,7 +163,7 @@ export function Checks({
       {error && <p className="notice notice--gap">{error}</p>}
 
       <p className="fineprint">
-        A tick records that you looked, against your role and the time. It decides
+        A tick records that you looked, with your name and the time. It decides
         nothing and grants nothing — the buttons below are the only thing that moves
         this nomination.
         {automatic > 0 && (

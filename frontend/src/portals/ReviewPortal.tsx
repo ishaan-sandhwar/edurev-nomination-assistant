@@ -44,7 +44,8 @@ import { Readings } from "./Readings";
 import { changed, useLatest, usePoll } from "../usePoll";
 import { IdentityPanel } from "./Identity";
 import { RecordMatchPanel } from "../components/RecordMatch";
-import { History, StageBadge, whenMoment } from "./Shared";
+import { History, PassedBy, StageBadge, whenMoment } from "./Shared";
+import { JourneyStepper } from "../components/JourneyStepper";
 
 /* The roles that actually reach this screen. `admin` maintains the benefit
    catalogue and takes no part in the nomination workflow — it holds no transition
@@ -246,6 +247,17 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
                     <span className="queue__sub">{item.title}</span>
                   )}
                   <StageBadge stage={item.stage} label={item.stage_label} />
+                  {/* Who on the Committee passed it on, before anything is opened:
+                      the Incharge reads a Head of Department's pass the way they
+                      read a signed file today. */}
+                  {item.passed_by && (
+                    <span className="queue__passed">
+                      Passed by{" "}
+                      {item.passed_by.person
+                        ? `${item.passed_by.person.name}, ${item.passed_by.person.designation}`
+                        : "the Standing Committee"}
+                    </span>
+                  )}
                   {/* Two lines on purpose. Joined by a middot they wrapped
                       mid-string in a 14rem column, which reads as a mistake;
                       stacked, the handle and the time are two facts a reviewer
@@ -309,9 +321,15 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
                   {open.student_id} · {open.category.replace(/_/g, " ")}
                 </p>
 
-                {open.reason && (
+                {open.passed_by && <PassedBy pass={open.passed_by} />}
+
+                {/* `reason` is the note on the latest move, whatever the move was -
+                    an approval note included, which the strip above already shows.
+                    So it is labelled by the stage it left the nomination in. */}
+                {open.reason && (open.stage === "returned" || open.stage === "rejected") && (
                   <p className="notice notice--unknown">
-                    <strong>Last returned for:</strong> {open.reason}
+                    <strong>{open.stage === "returned" ? "Returned for:" : "Rejected because:"}</strong>{" "}
+                    {open.reason}
                   </p>
                 )}
 
@@ -367,9 +385,9 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
                       )}
                     </div>
                     <p className="fineprint">
-                      Recorded against this nomination with your role and the time. The
-                      decision is yours; this system only writes it down, and writes it
-                      nowhere but here.
+                      Recorded against this nomination with your account and the time, and
+                      the next desk sees your name and designation. The decision is yours;
+                      this system only writes it down, and writes it nowhere but here.
                     </p>
                   </div>
                 ) : (
@@ -383,10 +401,14 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
             </div>
 
             <div className="stack">
+              <JourneyStepper stage={open.stage} stageLabel={open.stage_label} />
+
               <IdentityPanel
                 identity={open.identity}
                 cgpa={statedFigure(payload, "CGPA")}
                 attendance={statedFigure(payload, "Attendance")}
+                photo={payload?.evidence?.find((e) => e.visual_assets?.candidate_photo)?.visual_assets?.candidate_photo}
+                recordMatch={open.record_match}
               />
 
               {/* Directly under the stated figures, because it is the answer to
@@ -397,9 +419,17 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
               {/* Keyed on the nomination so switching records remounts the
                   viewer rather than leaving the previous certificate on screen
                   while the next one loads. */}
-              <EvidenceViewer key={open.id} nominationId={open.id} />
+              <EvidenceViewer
+                key={open.id}
+                nominationId={open.id}
+                readings={payload?.evidence ?? []}
+                studentIdentity={open.identity}
+              />
 
-              {/* Directly under the pages: what each issuer's own page showed when
+              {/* Directly under the page viewer: the full extracted readings and issuer verification links */}
+              <Readings readings={payload?.evidence ?? []} />
+
+              {/* Directly under the readings: what each issuer's own page showed when
                   this system opened it, from the server's copies. A reviewer reads
                   the certificate and the issuer's answer about it one above the
                   other, instead of opening the issuer's site in another tab. */}
@@ -422,14 +452,8 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
                   settles nothing on its own. */}
               <NameCheck check={open.name_check} />
 
-              {/* Directly under the page it was read from: the values, and the
-                  issuer's own address with the identifier already in it. */}
-              {/* Above the readings, because the note usually says what to look
-                  for in them - which page, which minute, which client. Reading it
-                  after the extracted values is reading it too late. */}
+              {/* Above the packet: the student note */}
               <StudentNote note={payload?.note} />
-
-              <Readings readings={payload?.evidence ?? []} />
 
               {/* No tick handler: the packet is read-only here. What the student
                   marked as held is theirs to state and a reviewer's to confirm,

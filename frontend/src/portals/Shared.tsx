@@ -6,7 +6,7 @@
  * green. The word is always present; the colour only reinforces it.
  */
 
-import type { HistoryEntry, Stage } from "../api/types";
+import type { CommitteePass, HistoryEntry, Stage } from "../api/types";
 
 /* The API sends ISO timestamps and nobody reads a "T", let alone a "+00:00".
    Three screens were formatting them by hand and getting three different
@@ -63,7 +63,15 @@ export function History({ entries }: { entries: HistoryEntry[] }) {
       <ol className="history__list">
         {entries.map((entry, index) => (
           <li key={`${entry.at}-${index}`} className="history__item">
-            <span className="history__who">{entry.actor_label}</span>
+            <span className="history__who">
+              {entry.actor_label}
+              {/* The staff member behind the handle, sent to reviewers only. */}
+              {entry.actor && (
+                <span className="history__person">
+                  {entry.actor.name} · {entry.actor.designation}
+                </span>
+              )}
+            </span>
             <span className="history__what">
               {entry.from_stage} → {entry.to_stage}
             </span>
@@ -74,6 +82,39 @@ export function History({ entries }: { entries: HistoryEntry[] }) {
           </li>
         ))}
       </ol>
+    </section>
+  );
+}
+
+/* Who on the Standing Committee passed this nomination on.
+ *
+ * What the Category Incharge reads first. It is the same thing a signature on a
+ * paper file tells them - a Head of Department's pass reads differently from a
+ * faculty member's - and it grants nothing: the decision below is still theirs,
+ * made and confirmed by them (design rules §2, rules 1 and 6). */
+export function PassedBy({ pass }: { pass: CommitteePass }) {
+  const person = pass.person;
+  return (
+    <section className="passed-by" aria-label="Passed by the Standing Committee">
+      <span className="passed-by__label">Passed by the Standing Committee</span>
+      {person ? (
+        <span className="passed-by__who">
+          <strong>{person.name}</strong>
+          <span className="passed-by__role">
+            {person.designation}
+            {person.department && ` · ${person.department}`}
+          </span>
+          {person.is_demo && <span className="masthead__demo">demo account</span>}
+        </span>
+      ) : (
+        <span className="passed-by__who">
+          <span className="passed-by__role">No account on record for this reviewer.</span>
+        </span>
+      )}
+      <time className="passed-by__when" dateTime={pass.at}>
+        {whenMoment(pass.at)}
+      </time>
+      {pass.note && <q className="passed-by__note">{pass.note}</q>}
     </section>
   );
 }

@@ -194,11 +194,16 @@
 .panel {
   background: var(--surface);
   border: 1px solid var(--rule);
-  border-radius: calc(var(--step) * 2);
-  padding: calc(var(--step) * 4);
+  border-radius: var(--radius-lg);
+  padding: calc(var(--step) * 5);
   box-shadow: var(--shadow);
   min-width: 0;
   overflow-wrap: break-word;
+  transition: box-shadow var(--sweep) var(--ease), border-color var(--sweep) var(--ease);
+}
+
+.panel:hover {
+  border-color: var(--rule-strong);
 }
 
 .panel__head {
@@ -242,10 +247,29 @@
   min-width: 0;
 }
 
+/* Who is signed in: a name (and for the Committee, a designation), so it reads
+   as text rather than as an identifier. */
 .masthead__id {
+  font-family: var(--body);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* The account signs in with a published code. Quiet, but always there, because
+   nothing done with a demo account proves who did it. */
+.masthead__demo {
   font-family: var(--mono);
-  font-size: 0.8rem;
-  color: var(--ink-soft);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--unknown);
+  background: var(--unknown-wash);
+  border: 1px solid var(--unknown-border);
+  border-radius: var(--radius-sm);
+  padding: 2px calc(var(--step) * 1.5);
 }
 
 /* ----------------------------------------------------- selectable cards */
@@ -391,14 +415,18 @@
   color: var(--ink);
   background: var(--surface-2);
   border: 1px solid var(--rule);
-  border-radius: calc(var(--step) * 1.5);
+  border-radius: var(--radius);
   padding: calc(var(--step) * 2.5) calc(var(--step) * 4);
   min-height: 44px;
   cursor: pointer;
+  transition: all var(--sweep) var(--ease);
 }
 
 .button:hover:not(:disabled) {
-  border-color: var(--ink-faint);
+  border-color: var(--brand);
+  background: var(--surface);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
 }
 
 .button:disabled {
@@ -407,26 +435,25 @@
 }
 
 .button--primary {
-  background: var(--brand);
-  color: var(--brand-ink);
+  background: var(--brand-gradient);
+  color: #ffffff;
   border-color: var(--brand);
+  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.25);
 }
 
 .button--primary:hover:not(:disabled) {
   border-color: var(--brand);
   filter: brightness(1.08);
+  box-shadow: 0 4px 14px rgba(234, 88, 12, 0.35);
+  transform: translateY(-1.5px);
 }
 
 .button--warn {
   background: var(--gap-wash);
   color: var(--gap);
-  border-color: var(--gap);
+  border-color: var(--gap-border);
 }
 
-/* Distinct from --warn, because the two buttons beside each other are different
-   decisions and must not read as two shades of the same one. Outlined rather than
-   filled: it is the heavier action, and a filled button next to the primary would
-   compete with it for the eye of someone who mostly passes nominations on. */
 .button--reject {
   background: transparent;
   color: var(--gap);
@@ -441,6 +468,7 @@
   background: transparent;
   color: var(--ink-soft);
   padding: calc(var(--step) * 2) calc(var(--step) * 3);
+  border-radius: var(--radius-sm);
 }
 
 .actions {
@@ -553,30 +581,38 @@
 /* ------------------------------------------------------------------- chips */
 
 .chip {
-  display: inline-block;
-  font-size: 0.72rem;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.74rem;
+  font-weight: 700;
   letter-spacing: 0.02em;
-  padding: calc(var(--step) * 1) calc(var(--step) * 2);
-  border-radius: calc(var(--step) * 4);
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
   white-space: nowrap;
+  border: 1px solid transparent;
+  transition: all var(--sweep) var(--ease);
 }
 
 .chip--met {
-  color: var(--met);
-  background: var(--met-wash);
+  color: #065f46;
+  background: #d1fae5;
+  border-color: #a7f3d0;
 }
 .chip--gap {
-  color: var(--gap);
-  background: var(--gap-wash);
+  color: #991b1b;
+  background: #fee2e2;
+  border-color: #fecaca;
 }
 .chip--unknown {
-  color: var(--unknown);
-  background: var(--unknown-wash);
+  color: #92400e;
+  background: #fef3c7;
+  border-color: #fde68a;
 }
 .chip--pending {
-  color: var(--pending);
-  background: var(--pending-wash);
+  color: #334155;
+  background: #e2e8f0;
+  border-color: #cbd5e1;
 }
 
 /* ----------------------------------------------------------------- notices */
@@ -854,19 +890,48 @@
   min-width: 0;
 }
 
+.who__avatar-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+
 .avatar {
   width: 64px;
   height: 64px;
   border-radius: 50%;
   object-fit: cover;
-  border: 1px solid var(--rule);
+  border: 2px solid var(--rule);
   background: var(--surface-2);
   flex: 0 0 auto;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
 .avatar--lg {
-  width: 84px;
-  height: 84px;
+  width: 88px;
+  height: 88px;
+  border-radius: calc(var(--step) * 2.5);
+}
+
+.avatar--verified {
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2), 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+.who__avatar-badge {
+  position: absolute;
+  bottom: -4px;
+  right: -4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #10b981;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: bold;
+  display: grid;
+  place-items: center;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
 }
 
 .avatar--empty {
@@ -977,4 +1042,76 @@
   padding-left: calc(var(--step) * 2);
   margin-left: calc(var(--step) * -1);
   border-left: 1px solid var(--rule);
+}
+
+/* ------------------------------------------------- who passed it, who acted */
+
+/* On a queue row: which Committee member passed it on. A third line, quieter
+   than the claim above it. */
+.queue__passed {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--met);
+  overflow-wrap: anywhere;
+}
+
+/* The strip at the top of an open nomination, for the Category Incharge. Reads
+   like the signature block of a paper file: who, what they hold, when, and what
+   they wrote. */
+.passed-by {
+  display: grid;
+  gap: calc(var(--step) * 1);
+  margin: calc(var(--step) * 3) 0;
+  padding: calc(var(--step) * 3) calc(var(--step) * 4);
+  border: 1px solid var(--met-border);
+  border-left: 4px solid var(--met);
+  border-radius: var(--radius);
+  background: var(--met-wash);
+}
+
+.passed-by__label {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--met);
+}
+
+.passed-by__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: calc(var(--step) * 2);
+  color: var(--ink);
+}
+
+.passed-by__who strong {
+  font-size: 1rem;
+}
+
+.passed-by__role {
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.passed-by__when {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--ink-faint);
+}
+
+.passed-by__note {
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
+/* The person behind a history entry, beside the desk's name. */
+.history__person {
+  display: block;
+  font-weight: 500;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
 }

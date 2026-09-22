@@ -39,6 +39,7 @@ import {
   updateBenefit,
 } from "../api/client";
 import { DiscoveryPanel } from "./Discovery";
+import { PeoplePanel } from "./People";
 import { whenDay } from "./Shared";
 import type {
   AdminCategory,
@@ -417,6 +418,8 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
       </ul>
 
       <DiscoveryPanel />
+
+      <PeoplePanel subjectId={subjectId} />
 
       {confirming && (
         <ConfirmDelete
