@@ -73,6 +73,13 @@ export function RecordMatchPanel({ match }: { match?: RecordMatch }) {
 
   const { matched, total, no_record_available: noRecord } = match.summary;
 
+  // When all fields match and a record was available, the Candidate Profile card already displays
+  // the consolidated "✓ UMS Record Verified" badge. Showing another duplicate 5 rows in a separate
+  // card is redundant and clutters the reviewer's viewport.
+  if (matched === total && !noRecord) {
+    return null;
+  }
+
   return (
     <section className="panel">
       <header className="panel__head">

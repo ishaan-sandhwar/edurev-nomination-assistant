@@ -1,6 +1,47 @@
 /* Packet meter and course suggestions. The committee worklist styles went with
    the component: what a reviewer confirms is portals/Checks.tsx now. */
 
+.packet-ai-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--step) * 3);
+  padding: calc(var(--step) * 3.5) calc(var(--step) * 4);
+  background: linear-gradient(135deg, rgba(234, 88, 12, 0.08) 0%, rgba(245, 158, 11, 0.04) 100%);
+  border-bottom: 1px solid rgba(234, 88, 12, 0.2);
+}
+
+.packet-ai-banner__icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #ea580c;
+  color: #ffffff;
+  font-size: 1rem;
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.3);
+}
+
+.packet-ai-banner__content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.packet-ai-banner__title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #c2410c;
+}
+
+.packet-ai-banner__desc {
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
 .meter {
   padding: calc(var(--step) * 4);
   display: flex;
@@ -141,16 +182,22 @@
 
 .doc__attach span {
   font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-soft);
-  background: var(--surface-2);
-  border: 1px solid var(--rule);
+  font-weight: 700;
+  color: #ea580c;
+  background: #fffaf5;
+  border: 1.5px solid rgba(234, 88, 12, 0.35);
   border-radius: calc(var(--step) * 1.5);
-  padding: 4px 12px;
+  padding: 6px 14px;
+  transition: all 0.15s ease;
+  box-shadow: 0 1px 3px rgba(234, 88, 12, 0.1);
 }
 
 .doc__attach:hover span {
-  border-color: var(--ink-faint);
+  background: #ea580c;
+  color: #ffffff;
+  border-color: #ea580c;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(234, 88, 12, 0.3);
 }
 
 .doc__attach input:focus-visible + span {

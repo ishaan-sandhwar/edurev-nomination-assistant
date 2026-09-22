@@ -1,130 +1,158 @@
-/* Design tokens for the nomination assistant.
+/* Design tokens for Lovely Professional University - EDU Revolution Portal.
  *
- * Two colour systems live here and they are deliberately kept apart.
- *
- * **The brand** is Lovely Professional University's orange on a warm cream
- * ground, taken from the EDU Revolution portal so this system reads as part of
- * it rather than as a visitor. It is confined to chrome: the masthead, the
- * primary action, links and focus rings. It never carries meaning.
- *
- * **The state palette** carries all the meaning, and `--unknown` is its accent.
- * Inverting the usual "accent means success" is the product's whole argument -
- * surfacing what the system does not know matters more than celebrating what it
- * does - so uncertainty gets the loudest state colour.
- *
- * Those two very nearly collided. LPU's orange and an amber "needs a human" chip
- * are close enough to read as the same signal, which would let brand chrome
- * masquerade as a warning. So `--unknown` was moved toward mustard, away from
- * the brand hue, and the brand is kept out of every chip. **If a later change
- * makes them neighbours again, the chips stop meaning anything** - keep the
- * distance.
- *
- * Three theme states are handled: bare :root carries the complete light palette,
- * the media query covers a viewer whose OS is dark and who has made no explicit
- * choice, and the [data-theme] stamps let an explicit choice win either way.
- * Nothing outside this file may define a colour literal.
+ * Modern, high-contrast, premium university aesthetic.
+ * Rich obsidian-slate canvas, energetic LPU flame orange, university gold accents,
+ * crisp Plus Jakarta Sans typography, and JetBrains Mono cryptographic code fonts.
  */
 
 :root {
-  /* Native controls follow the palette. Without this a dark-OS viewer gets dark
-     radios, checkboxes and selects on a page that index.html pins to light. */
   color-scheme: light;
-  /* Ground and ink, warmed toward the portal's cream. A neutral with a slight
-     hue bias toward the brand reads as chosen; a pure grey reads as a default. */
-  --paper: #fbf7f1;
+
+  /* Canvas & Surfaces */
+  --paper: #f8fafc;
   --surface: #ffffff;
-  --surface-2: #f4ede3;
-  --ink: #1a1713;
-  --ink-soft: #5b5349;
-  --ink-faint: #8c8478;
-  --rule: #e3dacd;
-  --rule-soft: #efe8dd;
+  --surface-2: #f1f5f9;
+  --surface-3: #e2e8f0;
+  --surface-glass: rgba(255, 255, 255, 0.85);
 
-  /* Brand. --brand is the text-safe weight; --brand-bright is LPU's own value,
-     used only where it sits behind something rather than under it. */
-  --brand: #a54f07;
-  --brand-bright: #f5a623;
-  --brand-wash: #fdf1e0;
+  /* Deep crisp typography ink */
+  --ink: #0f172a;
+  --ink-soft: #334155;
+  --ink-faint: #64748b;
+
+  /* Clean geometric rules & borders */
+  --rule: #e2e8f0;
+  --rule-soft: #f1f5f9;
+  --rule-strong: #cbd5e1;
+
+  /* LPU Brand Colors */
+  --brand: #ea580c;
+  --brand-bright: #ff6b00;
+  --brand-deep: #c2410c;
+  --brand-gradient: linear-gradient(135deg, #ea580c 0%, #f97316 100%);
+  --brand-wash: #fff7ed;
   --brand-ink: #ffffff;
+  --brand-gold: #f59e0b;
+  --brand-gold-wash: #fef3c7;
 
-  /* State. Never brand-coloured, and never used for chrome. */
-  --met: #1f6b5c;
-  --met-wash: #dce9e4;
-  --gap: #a03c24;
-  --gap-wash: #f5e2db;
-  --unknown: #77590a;
-  --unknown-wash: #f7edd1;
-  --pending: #5f584d;
-  --pending-wash: #eae4da;
+  /* State Palette */
+  --met: #059669;
+  --met-wash: #ecfdf5;
+  --met-border: #a7f3d0;
+  --gap: #dc2626;
+  --gap-wash: #fef2f2;
+  --gap-border: #fecaca;
+  --unknown: #d97706;
+  --unknown-wash: #fffbeb;
+  --unknown-border: #fde68a;
+  --pending: #475569;
+  --pending-wash: #f1f5f9;
 
-  --shadow: 0 1px 2px rgb(26 23 19 / 5%), 0 8px 24px -16px rgb(26 23 19 / 22%);
+  /* Elevation & Glows */
+  --shadow-sm: 0 1px 2px 0 rgb(15 23 42 / 0.05);
+  --shadow: 0 4px 12px -2px rgb(15 23 42 / 0.08), 0 2px 6px -1px rgb(15 23 42 / 0.04);
+  --shadow-lg: 0 12px 30px -4px rgb(15 23 42 / 0.12), 0 4px 12px -2px rgb(15 23 42 / 0.06);
+  --shadow-glow: 0 0 20px -3px rgba(234, 88, 12, 0.35);
 
-  --display: "Source Serif 4", "Iowan Old Style", Georgia, serif;
-  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-  --mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  /* Typography */
+  --display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --body: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+
+  /* Radius */
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
 
   --step: 4px;
-  --sweep: 520ms;
-  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --sweep: 240ms;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --paper: #14110d;
-    --surface: #1c1813;
-    --surface-2: #262019;
-    --ink: #ece6dc;
-    --ink-soft: #a89f92;
-    --ink-faint: #7d7568;
-    --rule: #332c23;
-    --rule-soft: #272119;
+    --paper: #090d16;
+    --surface: #111827;
+    --surface-2: #1e293b;
+    --surface-3: #334155;
+    --surface-glass: rgba(17, 24, 39, 0.85);
 
-    /* The brand lightens on a dark ground rather than inverting: LPU's orange at
-       its light-theme weight is unreadable here, and its bright value is the one
-       that holds. */
-    --brand: #f0902f;
-    --brand-bright: #f5a623;
-    --brand-wash: #2c2015;
-    --brand-ink: #14110d;
+    --ink: #f8fafc;
+    --ink-soft: #cbd5e1;
+    --ink-faint: #94a3b8;
+    --rule: #1e293b;
+    --rule-soft: #162032;
+    --rule-strong: #334155;
 
-    --met: #56b7a0;
-    --met-wash: #16302c;
-    --gap: #e28a6b;
-    --gap-wash: #331f18;
-    --unknown: #d9b043;
-    --unknown-wash: #302713;
-    --pending: #968d80;
-    --pending-wash: #241f18;
+    --brand: #f97316;
+    --brand-bright: #fb923c;
+    --brand-deep: #ea580c;
+    --brand-gradient: linear-gradient(135deg, #f97316 0%, #fb923c 100%);
+    --brand-wash: #27160c;
+    --brand-ink: #090d16;
+    --brand-gold: #fbbf24;
+    --brand-gold-wash: #2e230b;
 
-    --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 30px -18px rgb(0 0 0 / 80%);
+    --met: #10b981;
+    --met-wash: #064e3b;
+    --met-border: #047857;
+    --gap: #ef4444;
+    --gap-wash: #450a0a;
+    --gap-border: #991b1b;
+    --unknown: #f59e0b;
+    --unknown-wash: #451a03;
+    --unknown-border: #92400e;
+    --pending: #94a3b8;
+    --pending-wash: #1e293b;
+
+    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.5);
+    --shadow: 0 4px 14px -2px rgb(0 0 0 / 0.6), 0 2px 6px -1px rgb(0 0 0 / 0.4);
+    --shadow-lg: 0 16px 36px -6px rgb(0 0 0 / 0.8);
+    --shadow-glow: 0 0 25px -4px rgba(249, 115, 22, 0.35);
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #14110d;
-  --surface: #1c1813;
-  --surface-2: #262019;
-  --ink: #ece6dc;
-  --ink-soft: #a89f92;
-  --ink-faint: #7d7568;
-  --rule: #332c23;
-  --rule-soft: #272119;
+  --paper: #090d16;
+  --surface: #111827;
+  --surface-2: #1e293b;
+  --surface-3: #334155;
+  --surface-glass: rgba(17, 24, 39, 0.85);
 
-  --brand: #f0902f;
-  --brand-bright: #f5a623;
-  --brand-wash: #2c2015;
-  --brand-ink: #14110d;
+  --ink: #f8fafc;
+  --ink-soft: #cbd5e1;
+  --ink-faint: #94a3b8;
+  --rule: #1e293b;
+  --rule-soft: #162032;
+  --rule-strong: #334155;
 
-  --met: #56b7a0;
-  --met-wash: #16302c;
-  --gap: #e28a6b;
-  --gap-wash: #331f18;
-  --unknown: #d9b043;
-  --unknown-wash: #302713;
-  --pending: #968d80;
-  --pending-wash: #241f18;
+  --brand: #f97316;
+  --brand-bright: #fb923c;
+  --brand-deep: #ea580c;
+  --brand-gradient: linear-gradient(135deg, #f97316 0%, #fb923c 100%);
+  --brand-wash: #27160c;
+  --brand-ink: #090d16;
+  --brand-gold: #fbbf24;
+  --brand-gold-wash: #2e230b;
 
-  --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 30px -18px rgb(0 0 0 / 80%);
+  --met: #10b981;
+  --met-wash: #064e3b;
+  --met-border: #047857;
+  --gap: #ef4444;
+  --gap-wash: #450a0a;
+  --gap-border: #991b1b;
+  --unknown: #f59e0b;
+  --unknown-wash: #451a03;
+  --unknown-border: #92400e;
+  --pending: #94a3b8;
+  --pending-wash: #1e293b;
+
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.5);
+  --shadow: 0 4px 14px -2px rgb(0 0 0 / 0.6), 0 2px 6px -1px rgb(0 0 0 / 0.4);
+  --shadow-lg: 0 16px 36px -6px rgb(0 0 0 / 0.8);
+  --shadow-glow: 0 0 25px -4px rgba(249, 115, 22, 0.35);
 }

@@ -401,11 +401,29 @@ export type Stage =
 
 export type WorkflowAction = "submit" | "approve" | "return" | "reject" | "reopen";
 
+/* What another desk may be shown about a person: who they are and what they hold.
+   Looked up from the account at read time; the event log itself keeps handles. */
+export interface PersonCard {
+  name: string;
+  designation: string;
+  department: string;
+  /* True while the account signs in with its published demo code, so nothing done
+     with it proves who did it. */
+  is_demo: boolean;
+}
+
+/* The signed-in person, from the account the Internal Team issued. Null for a
+   session opened through the developer door with a handle no account holds. */
+export interface SessionAccount extends PersonCard {
+  login_id: string;
+}
+
 export interface SessionResponse {
   token: string;
   role: Role;
   role_label: string;
   subject_id: string;
+  account: SessionAccount | null;
   /* The category a Category Incharge signed in to hold, and null for every other
      role. There is one Incharge per category, so this is the scope of everything
      that session can see and every action it can take. Fixed for the life of the
@@ -445,6 +463,17 @@ export interface CheckRecord {
   role_label: string;
   by: string;
   at: string;
+  /* Who confirmed it, sent to reviewers only. Absent or null otherwise. */
+  person?: PersonCard | null;
+}
+
+/* The Standing Committee's latest approval, as the Category Incharge reads it. */
+export interface CommitteePass {
+  /* Null when the handle has no account; the screen then says only "the Standing
+     Committee". */
+  person: PersonCard | null;
+  at: string;
+  note: string;
 }
 
 export interface NominationSummary {
@@ -462,11 +491,16 @@ export interface NominationSummary {
      cannot offer a move the API would refuse. */
   available_actions: WorkflowAction[];
   identity: Identity;
+  /* Reviewers only: which Committee member passed this on. Absent for a student,
+     null when the Committee has not passed it. */
+  passed_by?: CommitteePass | null;
 }
 
 export interface HistoryEntry {
   actor_role: Role;
   actor_label: string;
+  /* The staff member behind the handle, for reviewers only. */
+  actor?: PersonCard | null;
   action: WorkflowAction;
   from_stage: string;
   to_stage: string;
@@ -614,6 +648,8 @@ export interface NominationList {
 
 export interface ExtractedField {
   name: string;
+  label?: string;
+  category?: string;
   value: string | null;
   confidence: number;
   evidence: string;
@@ -722,9 +758,69 @@ export interface ClaimDraft {
   note: string;
 }
 
+/* The course, issuer and date the issuer signed into this file's QR code, served
+   only where that signature checked. Held so it can be handed back when a draft
+   is asked for: Infosys Springboard's certificate prints no issuer name and no
+   course code, so without these the drafter has nothing to name the achievement
+   with and the student types the title under a confirmed certificate. */
+export interface SignedRecord {
+  issuer: string;
+  course: string;
+  issued_on: string;
+}
+
+export interface VisualAssets {
+  candidate_photo?: string;
+  candidate_signature?: string;
+}
+
+export interface CandidateDossier {
+  identity?: {
+    full_name?: string;
+    dob?: string;
+    gender?: string;
+    category?: string;
+    nationality?: string;
+    parent_name?: string;
+    parent_mobile?: string;
+    mobile?: string;
+    email?: string;
+    address?: string;
+  };
+  academic?: {
+    degree?: string;
+    graduated_status?: string;
+    graduation_year?: string;
+    institution?: string;
+  };
+  examination?: {
+    exam_title?: string;
+    organizing_institute?: string;
+    zonal_office?: string;
+    paper?: string;
+    exam_cities?: string[];
+  };
+  payment?: {
+    payment_mode?: string;
+    transaction_ref?: string;
+    transaction_date?: string;
+    fee_amount?: string;
+    payment_for?: string;
+  };
+  security?: {
+    digital_fingerprint?: string;
+    e_signature?: string;
+    zone_code?: string;
+    enrollment_id?: string;
+  };
+  attributes?: Record<string, string>;
+}
+
 export interface ExtractionResult {
   /* The checklist requirements this file answers, decided by the server. */
   checklist_codes?: string[];
+  visual_assets?: VisualAssets;
+  dossier?: CandidateDossier;
   /* Set in the browser when the student uploaded this file against one row of
      the checklist, because no classifier can type what it is. Saved with the
      draft, so the reviewer sees which requirement the student said it answers. */
@@ -739,6 +835,7 @@ export interface ExtractionResult {
   usable: boolean;
   verification: DocumentVerification;
   suggested_categories: SuggestionSet;
+  signed_record: SignedRecord | null;
   note: string;
 }
 
@@ -791,6 +888,10 @@ export interface EvidenceDocument {
   media_type: string;
   size: number;
   url: string;
+  document_type?: string;
+  fields?: ExtractedField[];
+  visual_assets?: VisualAssets;
+  dossier?: CandidateDossier;
 }
 
 export interface EvidenceList {
@@ -864,4 +965,73 @@ export interface DiscoveryRunResult {
   entry: "qr" | "search";
   notes: string[];
   recipe: DiscoveredRecipe | null;
+}
+
+/* ------------------------------------------------------ signing in, and people */
+
+/* One published demo account, for the sign-in screen's helper. */
+export interface DemoAccount {
+  login_id: string;
+  access_code: string;
+  role: Role;
+  role_label: string;
+  display_name: string;
+  designation: string;
+  category_label: string | null;
+}
+
+export interface DemoAccountList {
+  accounts: DemoAccount[];
+  note: string;
+}
+
+/* An account as the Internal Team sees it. Never carries a code or its hash. */
+export interface Account {
+  login_id: string;
+  role: Role;
+  role_label: string;
+  subject_id: string;
+  display_name: string;
+  designation: string;
+  department: string;
+  category: string | null;
+  category_label: string | null;
+  is_active: boolean;
+  is_demo: boolean;
+  locked: boolean;
+  locked_until: string | null;
+  code_issued_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AccountList {
+  accounts: Account[];
+  committee_designations: string[];
+  categories: { value: string; label: string }[];
+  note: string;
+}
+
+export interface AccountInput {
+  role: Role;
+  login_id: string;
+  display_name: string;
+  designation?: string;
+  department?: string;
+  category?: string | null;
+}
+
+/* A code, shown once. */
+export interface IssuedCode {
+  account: Account;
+  access_code: string;
+  note: string;
+}
+
+export interface AccountAudit {
+  action: string;
+  actor_role: string;
+  actor_id: string;
+  detail: string;
+  at: string;
 }

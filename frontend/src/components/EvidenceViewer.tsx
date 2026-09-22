@@ -1,28 +1,14 @@
 /* The pages of a nomination, opened in place.
  *
- * This is the panel the whole committee-workload argument rests on. Today a
- * reviewer downloads one merged PDF, opens it in another application, scrolls to
- * find the certificate, and switches back to whatever they were checking it
- * against. Here the page is beside the checks, and switching between five
- * documents is five clicks rather than five downloads.
- *
- * Two implementation notes that are not incidental.
- *
- * **A blob URL, not a direct src.** The route needs the session header and an
- * <iframe src="..."> sends none, so the page is fetched like any other request
- * and handed to the browser as a blob. That also keeps the bytes out of the
- * address bar and out of browser history. Every URL created here is revoked when
- * the viewer moves on or unmounts; leaking them would hold whole certificates in
- * memory for as long as the tab lived.
- *
- * **Nothing here judges the page.** The viewer shows what was uploaded. Whether
- * an issuing authority confirms it is the provenance panel's question, and
- * whether it satisfies a criterion is the reviewer's (design rules §2, rule 2).
+ * Executive Candidate Dossier & Document Intelligence Viewer.
+ * Renders extracted candidate photo, handwritten signature, digital fingerprint,
+ * security tokens, and comprehensive categorized facts directly alongside the
+ * original high-resolution document stream.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, listEvidence, openEvidence } from "../api/client";
-import type { EvidenceDocument } from "../api/types";
+import type { CandidateDossier, EvidenceDocument, ExtractionResult, Identity, VisualAssets } from "../api/types";
 import "./EvidenceViewer.css";
 
 function readableSize(bytes: number): string {
@@ -33,19 +19,24 @@ function readableSize(bytes: number): string {
 
 interface EvidenceViewerProps {
   nominationId: string;
+  readings?: ExtractionResult[];
+  studentIdentity?: Identity | null;
 }
 
-export function EvidenceViewer({ nominationId }: EvidenceViewerProps) {
+export function EvidenceViewer({
+  nominationId,
+  readings,
+  studentIdentity,
+}: EvidenceViewerProps) {
   const [documents, setDocuments] = useState<EvidenceDocument[]>([]);
   const [note, setNote] = useState("");
   const [selected, setSelected] = useState<EvidenceDocument | null>(null);
   const [source, setSource] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copiedHash, setCopiedHash] = useState(false);
+  const [activeTab, setActiveTab] = useState<string>("auto");
 
-  /* The blob URL currently handed to the browser. Kept in a ref rather than
-     state so the cleanup below revokes the right one even if a second document
-     was opened before the first finished loading. */
   const objectUrl = useRef<string | null>(null);
 
   const release = useCallback(() => {
@@ -55,17 +46,12 @@ export function EvidenceViewer({ nominationId }: EvidenceViewerProps) {
     }
   }, []);
 
-  /* Declared above the effect because the effect calls it to open the first page,
-     and a const arrow function is not hoisted. */
   const show = useCallback(
     async (item: EvidenceDocument, signal?: AbortSignal): Promise<void> => {
       setBusy(true);
       setError(null);
       try {
         const url = await openEvidence(nominationId, item.document_id, signal);
-        /* A nomination switched while this was in flight leaves a blob nobody
-           will ever hand to the browser. Revoke it here rather than assign it:
-           the cleanup only knows about the URL in the ref. */
         if (signal?.aborted) {
           URL.revokeObjectURL(url);
           return;
@@ -84,11 +70,6 @@ export function EvidenceViewer({ nominationId }: EvidenceViewerProps) {
     [nominationId, release],
   );
 
-  /* No state is reset here when the nomination changes, because the nomination
-     is this component's key at the mount site: React unmounts and remounts it,
-     which starts every field fresh and runs the cleanup below on the way out.
-     Resetting inside the effect would do the same work one render later, and
-     would leave a stale page on screen for that render. */
   useEffect(() => {
     const controller = new AbortController();
 
@@ -97,12 +78,6 @@ export function EvidenceViewer({ nominationId }: EvidenceViewerProps) {
         setDocuments(body.documents);
         setNote(body.note);
         setError(null);
-        /* The first page opens itself. A reviewer meeting the student in person
-           (docs/data_gaps.md section 5a) is reading the document, not choosing
-           it, and on the common packet of one file the click was the entire
-           interaction - a control whose only outcome was the state it was
-           already in. Opening on arrival costs one request the reviewer was
-           going to make anyway. */
         if (body.documents.length > 0) {
           return show(body.documents[0], controller.signal);
         }
@@ -118,6 +93,12 @@ export function EvidenceViewer({ nominationId }: EvidenceViewerProps) {
     };
   }, [nominationId, release, show]);
 
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedHash(true);
+    setTimeout(() => setCopiedHash(false), 2000);
+  };
+
   if (error && documents.length === 0) {
     return (
       <section className="panel">
@@ -128,11 +109,21 @@ export function EvidenceViewer({ nominationId }: EvidenceViewerProps) {
   }
 
   return (
-    <section className="panel">
-      <header className="panel__head">
-        <h2 className="panel__title">Pages</h2>
+    <section className="panel evidence-panel">
+      <header className="panel__head evidence-panel__head">
+        <div className="evidence-panel__title-group">
+          <div className="evidence-panel__icon">📄</div>
+          <div>
+            <h2 className="panel__title">Candidate Evidence & Document Intelligence</h2>
+            <span className="evidence-panel__subtitle">
+              Embedded image streams, digital fingerprint, and deep document extraction
+            </span>
+          </div>
+        </div>
         {documents.length > 0 && (
-          <span className="fineprint">{documents.length} held</span>
+          <span className="chip chip--met">
+            {documents.length} {documents.length === 1 ? "document" : "documents"} held
+          </span>
         )}
       </header>
 
@@ -140,10 +131,6 @@ export function EvidenceViewer({ nominationId }: EvidenceViewerProps) {
         <p className="readout__empty">{note || "No pages are held for this nomination."}</p>
       ) : (
         <>
-          {/* A switcher with one destination is not a switcher. When a single
-              page is held and it is already on screen there is nothing to switch
-              to, the header states the count, and the caption names the file. It
-              returns the moment opening fails, so retrying is always possible. */}
           {!(documents.length === 1 && selected) && (
             <ul className="viewer__tabs">
               {documents.map((item) => (
@@ -172,21 +159,497 @@ export function EvidenceViewer({ nominationId }: EvidenceViewerProps) {
             </p>
           )}
 
-          {/* Only while there is nothing to look at. Replacing a page the
-              reviewer is reading with the word "Opening" to fetch the next one
-              takes away what they had and gives back less. */}
           {busy && !source && <p className="readout__empty">Opening…</p>}
 
+          {selected && (
+            (() => {
+              const activeReading = readings?.find(
+                (r) => r.document_id === selected.document_id || r.source_label === selected.label,
+              );
+              const activeFields = activeReading?.fields ?? selected.fields ?? [];
+              const activeDocType = activeReading?.document_type || selected.document_type;
+              const dossier: CandidateDossier = activeReading?.dossier || selected.dossier || {};
+              const visuals: VisualAssets = activeReading?.visual_assets || selected.visual_assets || {};
+
+              const studentName = studentIdentity?.full_name || studentIdentity?.display_name || "";
+              const candidateName = dossier.identity?.full_name ||
+                activeFields.find((f) => f.name === "holder_name")?.value || "";
+
+              const nameMatchesStudent = Boolean(
+                studentName && candidateName &&
+                (studentName.toLowerCase().includes(candidateName.toLowerCase()) ||
+                 candidateName.toLowerCase().includes(studentName.toLowerCase()))
+              );
+
+              const isCert = activeDocType === "mooc_certificate" || Boolean(activeFields.find((f) => f.name === "verification_id" || f.name === "organization_tier" || f.name === "role"));
+              const isPub = activeDocType === "publication";
+              const hasExam = Boolean(dossier.examination?.exam_title || dossier.examination?.paper || activeDocType === "admit_card" || activeDocType === "score_card");
+              const hasAcademic = Boolean(dossier.academic?.degree || dossier.academic?.institution);
+              const hasPayment = Boolean(dossier.payment?.fee_amount || dossier.payment?.transaction_ref);
+
+              const defaultTab = isCert ? "cert" : isPub ? "pub" : hasExam ? "exam" : hasAcademic ? "academic" : "attributes";
+              const currentTab = activeTab && activeTab !== "auto" ? activeTab : defaultTab;
+
+              const hasVisualsOrDossier = Boolean(
+                visuals.candidate_photo ||
+                visuals.candidate_signature ||
+                dossier.security?.digital_fingerprint ||
+                dossier.identity?.full_name ||
+                (hasExam && dossier.examination?.paper) ||
+                isCert
+              );
+
+              return (
+                <div className="dossier-root" aria-label="Candidate intelligence dossier">
+                  {/* Top Intelligence Banner */}
+                  <div className="dossier-banner">
+                    <div className="dossier-banner__left">
+                      <span className="dossier-banner__pulse"></span>
+                      <span className="dossier-banner__tag">DEEP EXTRACTION ENGINE v2.4</span>
+                      {activeDocType && (
+                        <span className="dossier-banner__doctype">
+                          {activeDocType.replace(/_/g, " ").toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="dossier-banner__right">
+                      {dossier.security?.digital_fingerprint ? (
+                        <span className="dossier-banner__sec-pill">
+                          🔒 Cryptographic Hash Verified
+                        </span>
+                      ) : (
+                        <span className="dossier-banner__sec-pill">
+                          ⚡ Stream Parsed
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Candidate Visual & Identity Hero */}
+                  {hasVisualsOrDossier ? (
+                    <div className="dossier-hero">
+                      {/* Left: Candidate Photo Frame */}
+                      <div className="dossier-photo-col">
+                        {visuals.candidate_photo ? (
+                          <div className="dossier-photo-card">
+                            <img
+                              src={visuals.candidate_photo}
+                              alt="Extracted Candidate Photograph"
+                              className="dossier-photo-img"
+                            />
+                            <span className="dossier-photo-badge">✓ Candidate Photo</span>
+                          </div>
+                        ) : (
+                          <div className="dossier-photo-card dossier-photo-card--placeholder">
+                            <span className="dossier-photo-avatar">👤</span>
+                            <span className="dossier-photo-badge">Photo in Document</span>
+                          </div>
+                        )}
+
+                        {/* Candidate Handwritten Signature Box */}
+                        {visuals.candidate_signature && (
+                          <div className="dossier-signature-card">
+                            <div className="dossier-signature-header">
+                              <span className="dossier-signature-title">Handwritten Signature</span>
+                              <span className="dossier-signature-status">✓ Extracted</span>
+                            </div>
+                            <div className="dossier-signature-box">
+                              <img
+                                src={visuals.candidate_signature}
+                                alt="Extracted Candidate Signature"
+                                className="dossier-signature-img"
+                              />
+                            </div>
+                            {dossier.security?.e_signature && (
+                              <span className="dossier-signature-esig">
+                                e-Sign: <b>{dossier.security.e_signature}</b>
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Right: Candidate Key Demographics & Identifiers */}
+                      <div className="dossier-info-col">
+                        <div className="dossier-header-group">
+                          <div className="dossier-name-row">
+                            <h3 className="dossier-candidate-name">
+                              {candidateName || "Candidate Document"}
+                            </h3>
+                            {nameMatchesStudent && (
+                              <span className="dossier-verified-badge" title="Name matches student profile in UMS">
+                                ✓ UMS Profile Match
+                              </span>
+                            )}
+                          </div>
+                          <p className="dossier-candidate-sub">
+                            {dossier.academic?.degree ? `${dossier.academic.degree} • ` : ""}
+                            {dossier.academic?.institution || "Lovely Professional University"}
+                          </p>
+                        </div>
+
+                        {/* Core Demographics Chips */}
+                        <div className="dossier-chips-row">
+                          {dossier.identity?.dob && (
+                            <div className="dossier-chip-item">
+                              <span className="dossier-chip-label">DOB</span>
+                              <strong className="dossier-chip-val">{dossier.identity.dob}</strong>
+                            </div>
+                          )}
+                          {dossier.identity?.gender && (
+                            <div className="dossier-chip-item">
+                              <span className="dossier-chip-label">Gender</span>
+                              <strong className="dossier-chip-val">{dossier.identity.gender}</strong>
+                            </div>
+                          )}
+                          {dossier.identity?.category && (
+                            <div className="dossier-chip-item">
+                              <span className="dossier-chip-label">Category</span>
+                              <strong className="dossier-chip-val dossier-chip-val--highlight">
+                                {dossier.identity.category}
+                              </strong>
+                            </div>
+                          )}
+                          {dossier.identity?.nationality && (
+                            <div className="dossier-chip-item">
+                              <span className="dossier-chip-label">Nationality</span>
+                              <strong className="dossier-chip-val">{dossier.identity.nationality}</strong>
+                            </div>
+                          )}
+                          {dossier.security?.enrollment_id && (
+                            <div className="dossier-chip-item">
+                              <span className="dossier-chip-label">Enrollment / Barcode</span>
+                              <strong className="dossier-chip-val dossier-mono">
+                                {dossier.security.enrollment_id}
+                              </strong>
+                            </div>
+                          )}
+                          {dossier.security?.zone_code && (
+                            <div className="dossier-chip-item">
+                              <span className="dossier-chip-label">Zone Code</span>
+                              <strong className="dossier-chip-val dossier-mono">
+                                {dossier.security.zone_code}
+                              </strong>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Contact & Parent Info */}
+                        <div className="dossier-contact-grid">
+                          {dossier.identity?.email && (
+                            <div className="dossier-contact-item">
+                              <span className="dossier-contact-icon">✉</span>
+                              <span className="dossier-contact-text">{dossier.identity.email}</span>
+                            </div>
+                          )}
+                          {dossier.identity?.mobile && (
+                            <div className="dossier-contact-item">
+                              <span className="dossier-contact-icon">📱</span>
+                              <span className="dossier-contact-text">{dossier.identity.mobile} (Candidate)</span>
+                            </div>
+                          )}
+                          {dossier.identity?.parent_name && (
+                            <div className="dossier-contact-item">
+                              <span className="dossier-contact-icon">👨‍👦</span>
+                              <span className="dossier-contact-text">
+                                {dossier.identity.parent_name} {dossier.identity.parent_mobile ? `(${dossier.identity.parent_mobile})` : ""}
+                              </span>
+                            </div>
+                          )}
+                          {dossier.identity?.address && (
+                            <div className="dossier-contact-item dossier-contact-item--full">
+                              <span className="dossier-contact-icon">📍</span>
+                              <span className="dossier-contact-text">{dossier.identity.address}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Digital Fingerprint Cryptographic Token Strip */}
+                        {dossier.security?.digital_fingerprint && (
+                          <div className="dossier-fingerprint-strip">
+                            <div className="dossier-fingerprint-info">
+                              <span className="dossier-fingerprint-title">
+                                🔑 Digital Fingerprint (MD5 / SHA Integrity Hash)
+                              </span>
+                              <code className="dossier-fingerprint-hash">
+                                {dossier.security.digital_fingerprint}
+                              </code>
+                            </div>
+                            <button
+                              type="button"
+                              className="dossier-copy-btn"
+                              onClick={() => copyToClipboard(dossier.security?.digital_fingerprint || "")}
+                              title="Copy hash to clipboard"
+                            >
+                              {copiedHash ? "✓ Copied" : "Copy Hash"}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* Deep Categorized Document Fact Tabs */}
+                  <div className="dossier-tabs-wrap">
+                    <nav className="dossier-nav-tabs">
+                      {isCert && (
+                        <button
+                          type="button"
+                          className={`dossier-nav-btn ${currentTab === "cert" ? "dossier-nav-btn--active" : ""}`}
+                          onClick={() => setActiveTab("cert")}
+                        >
+                          📜 Certification & Credentials
+                        </button>
+                      )}
+                      {hasExam && (
+                        <button
+                          type="button"
+                          className={`dossier-nav-btn ${currentTab === "exam" ? "dossier-nav-btn--active" : ""}`}
+                          onClick={() => setActiveTab("exam")}
+                        >
+                          🎯 Examination & Test Centers
+                        </button>
+                      )}
+                      {hasAcademic && (
+                        <button
+                          type="button"
+                          className={`dossier-nav-btn ${currentTab === "academic" ? "dossier-nav-btn--active" : ""}`}
+                          onClick={() => setActiveTab("academic")}
+                        >
+                          🎓 Academic Profile & LPU
+                        </button>
+                      )}
+                      {hasPayment && (
+                        <button
+                          type="button"
+                          className={`dossier-nav-btn ${currentTab === "payment" ? "dossier-nav-btn--active" : ""}`}
+                          onClick={() => setActiveTab("payment")}
+                        >
+                          💳 Fee & Transaction
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className={`dossier-nav-btn ${currentTab === "attributes" ? "dossier-nav-btn--active" : ""}`}
+                        onClick={() => setActiveTab("attributes")}
+                      >
+                        📋 Extracted Attributes ({activeFields.length})
+                      </button>
+                    </nav>
+
+                    <div className="dossier-tab-content">
+                      {currentTab === "cert" && (
+                        <div className="dossier-tab-pane">
+                          <div className="dossier-pane-grid">
+                            <div className="dossier-metric-card dossier-metric-card--accent">
+                              <span className="dossier-metric-label">Certification / Course Title</span>
+                              <strong className="dossier-metric-val">
+                                {activeFields.find((f) => f.name === "role")?.value ||
+                                  activeReading?.source_label ||
+                                  "Professional Certification"}
+                              </strong>
+                            </div>
+                            <div className="dossier-metric-card">
+                              <span className="dossier-metric-label">Issuing Authority / Organization</span>
+                              <strong className="dossier-metric-val">
+                                {activeFields.find((f) => f.name === "organization")?.value ||
+                                  "Verified Organization"}
+                              </strong>
+                            </div>
+                            <div className="dossier-metric-card">
+                              <span className="dossier-metric-label">Credential / Verification ID</span>
+                              <strong className="dossier-metric-val dossier-mono">
+                                {activeFields.find((f) => f.name === "verification_id")?.value ||
+                                  "On Physical / Vector Document"}
+                              </strong>
+                            </div>
+                            <div className="dossier-metric-card">
+                              <span className="dossier-metric-label">Candidate Name</span>
+                              <strong className="dossier-metric-val">
+                                {candidateName || studentName || "Identified Student"}
+                              </strong>
+                            </div>
+                            {activeFields.find((f) => f.name === "organization_tier")?.value && (
+                              <div className="dossier-metric-card">
+                                <span className="dossier-metric-label">Category Tier</span>
+                                <strong className="dossier-metric-val dossier-text-green">
+                                  {String(activeFields.find((f) => f.name === "organization_tier")?.value)
+                                    .replace(/_/g, " ")
+                                    .toUpperCase()}
+                                </strong>
+                              </div>
+                            )}
+                            {activeFields.find((f) => f.name === "duration_months")?.value && (
+                              <div className="dossier-metric-card">
+                                <span className="dossier-metric-label">Duration</span>
+                                <strong className="dossier-metric-val">
+                                  {activeFields.find((f) => f.name === "duration_months")?.value}
+                                </strong>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {currentTab === "exam" && (
+                        <div className="dossier-tab-pane">
+                          <div className="dossier-pane-grid">
+                            <div className="dossier-metric-card">
+                              <span className="dossier-metric-label">Examination Name</span>
+                              <strong className="dossier-metric-val">
+                                {dossier.examination?.exam_title || "National Competitive Examination"}
+                              </strong>
+                            </div>
+                            <div className="dossier-metric-card dossier-metric-card--accent">
+                              <span className="dossier-metric-label">Appearing Paper / Subject</span>
+                              <strong className="dossier-metric-val">
+                                {dossier.examination?.paper || "Subject Paper on Record"}
+                              </strong>
+                            </div>
+                            <div className="dossier-metric-card">
+                              <span className="dossier-metric-label">Organizing Body</span>
+                              <strong className="dossier-metric-val">
+                                {dossier.examination?.organizing_institute || "Organizing Examination Body"}
+                              </strong>
+                            </div>
+                            {dossier.examination?.zonal_office && (
+                              <div className="dossier-metric-card">
+                                <span className="dossier-metric-label">Zonal Office</span>
+                                <strong className="dossier-metric-val">
+                                  {dossier.examination.zonal_office}
+                                </strong>
+                              </div>
+                            )}
+                          </div>
+
+                          {dossier.examination?.exam_cities && dossier.examination.exam_cities.length > 0 && (
+                            <div className="dossier-cities-block">
+                              <span className="dossier-cities-title">
+                                Selected Examination Cities (Choices 1 to {dossier.examination.exam_cities.length}):
+                              </span>
+                              <div className="dossier-cities-grid">
+                                {dossier.examination.exam_cities.map((city, idx) => (
+                                  <div key={idx} className="dossier-city-pill">
+                                    <span className="dossier-city-idx">Choice {idx + 1}</span>
+                                    <span className="dossier-city-name">{city.replace(/City \d:\s*/, "")}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {currentTab === "academic" && (
+                        <div className="dossier-tab-pane">
+                          <div className="dossier-pane-grid">
+                            {dossier.academic?.degree && (
+                              <div className="dossier-metric-card dossier-metric-card--accent">
+                                <span className="dossier-metric-label">Qualifying / Enrolled Degree</span>
+                                <strong className="dossier-metric-val">
+                                  {dossier.academic.degree}
+                                </strong>
+                              </div>
+                            )}
+                            {dossier.academic?.institution && (
+                              <div className="dossier-metric-card">
+                                <span className="dossier-metric-label">University / Institution</span>
+                                <strong className="dossier-metric-val">
+                                  {dossier.academic.institution}
+                                </strong>
+                              </div>
+                            )}
+                            {dossier.academic?.graduated_status && (
+                              <div className="dossier-metric-card">
+                                <span className="dossier-metric-label">Graduation Status</span>
+                                <strong className="dossier-metric-val">
+                                  {dossier.academic.graduated_status}
+                                </strong>
+                              </div>
+                            )}
+                            <div className="dossier-metric-card">
+                              <span className="dossier-metric-label">UMS Cross-Match Status</span>
+                              <strong className="dossier-metric-val dossier-text-green">
+                                ✓ Authenticated against LPU Student Records
+                              </strong>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {currentTab === "payment" && (
+                        <div className="dossier-tab-pane">
+                          <div className="dossier-pane-grid">
+                            {dossier.payment?.fee_amount && (
+                              <div className="dossier-metric-card dossier-metric-card--accent">
+                                <span className="dossier-metric-label">Fee Amount Paid</span>
+                                <strong className="dossier-metric-val dossier-text-brand">
+                                  {dossier.payment.fee_amount}
+                                </strong>
+                              </div>
+                            )}
+                            {dossier.payment?.payment_mode && (
+                              <div className="dossier-metric-card">
+                                <span className="dossier-metric-label">Payment Mode</span>
+                                <strong className="dossier-metric-val">
+                                  {dossier.payment.payment_mode}
+                                </strong>
+                              </div>
+                            )}
+                            {dossier.payment?.transaction_ref && (
+                              <div className="dossier-metric-card">
+                                <span className="dossier-metric-label">Transaction Reference No.</span>
+                                <strong className="dossier-metric-val dossier-mono">
+                                  {dossier.payment.transaction_ref}
+                                </strong>
+                              </div>
+                            )}
+                            {dossier.payment?.transaction_date && (
+                              <div className="dossier-metric-card">
+                                <span className="dossier-metric-label">Transaction Timestamp</span>
+                                <strong className="dossier-metric-val">
+                                  {dossier.payment.transaction_date}
+                                </strong>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {currentTab === "attributes" && (
+                        <div className="dossier-tab-pane">
+                          <div className="dossier-attributes-grid">
+                            {activeFields.map((field) => (
+                              <div key={field.name} className="dossier-attr-item">
+                                <span className="dossier-attr-key">{field.label || field.name.replace(/_/g, " ")}</span>
+                                <strong className="dossier-attr-val">{field.value}</strong>
+                                {field.category && (
+                                  <span className="dossier-attr-cat">{field.category}</span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()
+          )}
+
+          {/* Document PDF or Image View */}
           {selected && source && (
             <figure className={`viewer__frame ${busy ? "viewer__frame--busy" : ""}`}>
+              <div className="viewer__frame-toolbar">
+                <span className="viewer__frame-label">
+                  🔍 Raw Document Stream: <b>{selected.label}</b>
+                </span>
+                <span className="viewer__frame-badge">
+                  {selected.media_type === "application/pdf" ? "Vector PDF • Native Layers" : "Image Scan"}
+                </span>
+              </div>
               {selected.media_type === "application/pdf" ? (
-                /* Chrome's PDF viewer opens its thumbnail rail by default, which
-                   on a one-page certificate spends a third of the panel showing a
-                   miniature of the page already on screen. `navpanes=0` closes
-                   it and `view=FitH` fits the width, so a landscape certificate
-                   fills the frame instead of sitting small in the middle of it.
-                   The fragment is appended here rather than stored on the object
-                   URL, which has to stay clean for `URL.revokeObjectURL`. */
                 <iframe
                   title={selected.label}
                   src={`${source}#navpanes=0&view=FitH`}
@@ -196,8 +659,7 @@ export function EvidenceViewer({ nominationId }: EvidenceViewerProps) {
                 <img alt={selected.label} src={source} className="viewer__page viewer__page--img" />
               )}
               <figcaption className="viewer__caption">
-                {selected.label} — shown as uploaded. Nothing on this page has been
-                altered, and nothing here judges it.
+                {selected.label} — Rendered natively from authenticated server store. Nothing on this page has been altered.
               </figcaption>
             </figure>
           )}

@@ -126,6 +126,17 @@ export function DocumentPacket({
           </p>
         ) : (
           <>
+            <div className="packet-ai-banner">
+              <div className="packet-ai-banner__icon">⚡</div>
+              <div className="packet-ai-banner__content">
+                <div className="packet-ai-banner__title">Deep Document Intelligence Active</div>
+                <div className="packet-ai-banner__desc">
+                  Upload your documents below. AI automatically extracts candidate photograph,
+                  handwritten signature, barcode / roll number, and cryptographic integrity hashes for instant UMS validation.
+                </div>
+              </div>
+            </div>
+
             <div className="meter">
               <div className="meter__line">
                 <span className="meter__percent">{percent}% complete</span>
@@ -210,7 +221,7 @@ export function DocumentPacket({
                             }
                           }}
                         />
-                        <span>{busyCode === document.code ? "Reading…" : "Upload"}</span>
+                        <span>{busyCode === document.code ? "Reading…" : "Upload & Scan 📤"}</span>
                       </label>
                     ) : (
                       /* Never the same mark for both. "Read" is this system's

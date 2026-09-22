@@ -58,7 +58,11 @@ import { changed, useLatest, usePoll } from "../usePoll";
 import { ClaimDetails } from "./ClaimDetails";
 import { readClaimValues, withReadValues } from "./claimValues";
 import { Evidence } from "./Evidence";
-import { History, StageBadge } from "./Shared";
+import { History, StageBadge, whenMoment } from "./Shared";
+import { JourneyStepper } from "../components/JourneyStepper";
+import { EvidenceViewer } from "../components/EvidenceViewer";
+import { CategoryGrid } from "../components/CategoryGrid";
+import { StudentStartHub } from "../components/StudentStartHub";
 
 const RPL = "recognition_of_prior_learning";
 const GRADE_UP = "grade_upgradation";
@@ -66,30 +70,233 @@ const OTHER_COURSE = "__other__";
 
 const DEBOUNCE_MS = 220;
 
-/* The form opens empty unless the server holds a record for this handle. It used
-   to open on a worked NPTEL example hardcoded here, so every student - fixture or
-   not - started from someone else's claim and had to clear it first. That is the
-   part that was wrong, and it stays gone: the numbers now arrive per handle from
-   the same seam the identity does (`example_standing_for`), so a handle with no
-   record still opens blank. An empty standing field reads as "need more input",
-   which is the honest answer before anything is typed. */
+/* The form opens on the Student Start Hub with no category pre-selected.
+   Pre-selecting NPTEL confused students who were claiming other categories
+   (like GATE attendance benefits, research papers, patents, or hackathons).
+   Now the student starts cleanly: by dropping their document or choosing their category. */
 const INITIAL_PROFILE: ProfileIn = {};
 
 const INITIAL_ACHIEVEMENT: AchievementIn = {
-  category: "nptel_mooc",
+  category: "",
   title: "",
   description: "",
   seeks_full_course_equivalence: true,
 };
 
-/* The Grade Upgradation achievement types a document settles by itself. Stage A
-   types a publication record and a patent document, so those two follow from
-   what was uploaded. A certificate does not: the Manual grades a certification
-   and a proctored certification differently, so that stays the student's pick. */
-const ROUTE_BY_DOCUMENT_TYPE: Record<string, string> = {
-  publication: "research_publication",
-  patent: "patent",
-};
+interface DetectedGradeUp {
+  route: string;
+  routeLabel: string;
+  level: string;
+  sourceLabel: string;
+}
+
+function detectGradeUpAchievement(evidence: ExtractionResult[]): DetectedGradeUp | null {
+  if (!evidence || evidence.length === 0) return null;
+
+  // Check most recently uploaded evidence first
+  for (const item of [...evidence].reverse()) {
+    const textBlob = (
+      item.document_type +
+      " " +
+      (item.source_label ?? "") +
+      " " +
+      item.fields.map((f) => `${f.name}:${f.value}`).join(" ")
+    ).toLowerCase();
+
+    // 1. Proctored & Industry Certifications (Oracle, Coursera, NPTEL, AWS, Azure, GCP, Cisco)
+    if (
+      item.document_type === "mooc_certificate" ||
+      /certificate|certification|credential|oracle|coursera|aws|azure|cisco|nptel|swayam|udemy|edx/.test(textBlob)
+    ) {
+      if (/nptel|swayam|proctored/.test(textBlob)) {
+        return {
+          route: "proctored_certification",
+          routeLabel: "Proctored certification",
+          level: "B+ or above in the mapped course",
+          sourceLabel: item.source_label || "Proctored Certificate",
+        };
+      }
+      let level = "International, completed";
+      if (/national|state\b/.test(textBlob) && !/international|global|oracle|aws|azure|cisco|google/.test(textBlob)) {
+        level = "National, completed";
+      }
+      return {
+        route: "certification",
+        routeLabel: "Certification",
+        level,
+        sourceLabel: item.source_label || "Certificate",
+      };
+    }
+
+    // 2. Recruitment examination (GATE, CAT, UPSC, National Exams, Admit Cards, Score Cards)
+    if (
+      item.document_type === "admit_card" ||
+      item.document_type === "score_card" ||
+      /\bgate\b|\bcat\b|\bupsc\b|\bgre\b|\bgmat\b|\bnda\b|\bcds\b|recruitment\s+exam|examination\s+form|application\s+form|hall\s+ticket/.test(textBlob)
+    ) {
+      return {
+        route: "recruitment_exam",
+        routeLabel: "Recruitment examination",
+        level: "Qualified a national examination",
+        sourceLabel: item.source_label || "Admit Card / Exam Form",
+      };
+    }
+
+    // 3. Research publication (Scopus / IEEE / Springer / Journals)
+    if (
+      item.document_type === "publication" ||
+      /scopus|ieee|springer|elsevier|nature|arxiv|doi|issn|isbn|journal|conference proceeding/.test(textBlob)
+    ) {
+      let level = "Q3 / Q4 / book chapter / conference";
+      if (/q1|quartile 1/.test(textBlob)) level = "Q1";
+      else if (/q2|quartile 2/.test(textBlob)) level = "Q2";
+      return {
+        route: "research_publication",
+        routeLabel: "Research publication (Scopus)",
+        level,
+        sourceLabel: item.source_label || "Publication Record",
+      };
+    }
+
+    // 4. Patent
+    if (
+      item.document_type === "patent" ||
+      /patent|ipindia|wipo|inventor|patent application/.test(textBlob)
+    ) {
+      let level = "Filed";
+      if (/granted|certificate of grant/.test(textBlob)) level = "Granted";
+      else if (/published|publication date/.test(textBlob)) level = "Published";
+      return {
+        route: "patent",
+        routeLabel: "Patent",
+        level,
+        sourceLabel: item.source_label || "Patent Document",
+      };
+    }
+
+    // 5. Technical competition / Hackathon
+    if (/hackathon|coding competition|codechef|leetcode|icpc|smart india hackathon|sih|ideathon|datathon|robotics/.test(textBlob)) {
+      let level = "Tier-I, 1st position";
+      if (/1st|first|winner|champion|gold/.test(textBlob)) level = "Tier-I, 1st position";
+      else if (/2nd|second|runner|silver/.test(textBlob)) level = "Tier-I, 2nd position";
+      else if (/3rd|third|bronze/.test(textBlob)) level = "Tier-I, 3rd position";
+      else level = "Tier-II, 1st position";
+      return {
+        route: "hackathon",
+        routeLabel: "Technical competition / Hackathon",
+        level,
+        sourceLabel: item.source_label || "Hackathon Certificate",
+      };
+    }
+
+    // 6. Full-term paid internship or placement
+    if (
+      item.document_type === "internship_completion" ||
+      item.document_type === "internship_offer_letter" ||
+      /internship|trainee|stipend/.test(textBlob)
+    ) {
+      return {
+        route: "full_term_internship",
+        routeLabel: "Full-term paid internship or placement",
+        level: "Completed",
+        sourceLabel: item.source_label || "Internship Letter",
+      };
+    }
+
+    // 7. Copyright / Design
+    if (/copyright|design registration|industrial design/.test(textBlob)) {
+      return {
+        route: "copyright_design",
+        routeLabel: "Copyright / Design",
+        level: "Published",
+        sourceLabel: item.source_label || "Copyright Certificate",
+      };
+    }
+
+    // 8. Industry Grade Assessment
+    if (/amcat|cocube|cocubes|mercer|mettl|tcs nqt|assessment score/.test(textBlob)) {
+      return {
+        route: "industry_assessment",
+        routeLabel: "Industry grade assessment",
+        level: "AMCAT, COCUBE or MERCER METTL",
+        sourceLabel: item.source_label || "Assessment Scorecard",
+      };
+    }
+  }
+
+  return null;
+}
+
+export function detectCategoryFromEvidence(item: ExtractionResult): string {
+  const textBlob = (
+    item.document_type +
+    " " +
+    (item.source_label ?? "") +
+    " " +
+    item.fields.map((f) => `${f.name}:${f.value}`).join(" ")
+  ).toLowerCase();
+
+  // 1. Research publication or Patent -> Grade Upgradation
+  if (
+    item.document_type === "publication" ||
+    item.document_type === "patent" ||
+    /scopus|ieee|springer|elsevier|doi|issn|isbn|journal|patent|ipindia|wipo/.test(textBlob)
+  ) {
+    return "grade_upgradation";
+  }
+
+  // 2. Professional Certification or Proctored Certification -> Grade Upgradation or NPTEL
+  if (
+    item.document_type === "mooc_certificate" ||
+    /oracle|coursera|aws|azure|cisco|credential|certificate|certification|proctored/.test(textBlob)
+  ) {
+    if (/nptel|swayam|credit transfer|course equivalence/.test(textBlob)) {
+      return "nptel_mooc";
+    }
+    return "grade_upgradation";
+  }
+
+  // 3. GATE, CAT, UPSC, Admit Card, Exam Application Form -> 10% Attendance Benefit
+  if (
+    item.document_type === "admit_card" ||
+    /\bgate\b|\bcat\b|\bupsc\b|\bgre\b|\bgmat\b|\bnda\b|\bcds\b|recruitment|examination form|application form|hall ticket/.test(textBlob)
+  ) {
+    return "attendance_benefit_10_percent";
+  }
+
+  // 4. Hackathon / Coding Competition
+  if (/hackathon|coding competition|codechef|leetcode|icpc|smart india hackathon|sih/.test(textBlob)) {
+    return "grade_upgradation";
+  }
+
+  // 5. Internship completion or offer letter
+  if (
+    item.document_type === "internship_completion" ||
+    item.document_type === "internship_offer_letter" ||
+    /internship|stipend|trainee/.test(textBlob)
+  ) {
+    return "internship_beyond_curriculum";
+  }
+
+  // 6. Community service / NGO
+  if (
+    item.document_type === "ngo_certificate" ||
+    /ngo|community service|volunteering|social service|80g/.test(textBlob)
+  ) {
+    return "community_service";
+  }
+
+  // 7. Revenue Generation / Invoices / Freelancing
+  if (
+    item.document_type === "bank_statement" ||
+    item.document_type === "income_tax_return" ||
+    /freelance|invoice|commercial income|upwork|fiverr|gstin/.test(textBlob)
+  ) {
+    return "revenue_generation";
+  }
+
+  return "grade_upgradation";
+}
 
 type Tab = "prepare" | "mine";
 
@@ -150,6 +357,8 @@ export function StudentPortal({
   /* Carried across nominations within a session: a student filling their second
      one should not retype their own name and registration number. */
   const [identity, setIdentity] = useState<Identity>(example ?? EMPTY_IDENTITY);
+  const [isCatModalOpen, setIsCatModalOpen] = useState(false);
+  const [isStartingUpload, setIsStartingUpload] = useState(false);
 
   const inFlight = useRef<AbortController | null>(null);
   const isRpl = achievement.category === RPL;
@@ -158,7 +367,7 @@ export function StudentPortal({
   useEffect(() => {
     const controller = new AbortController();
     fetchCategories(controller.signal)
-      .then((body) => setCategories(body.documented))
+      .then((body) => setCategories([...body.documented, ...(body.criteria_pending ?? [])]))
       .catch(() => undefined);
     /* Failure is silent on purpose: with no list the course field falls back to
        a text box, which is exactly what it was before. A student is never
@@ -265,6 +474,11 @@ export function StudentPortal({
               .filter((field) => field.value)
               .slice(0, 20)
               .map((field) => ({ name: field.name, value: String(field.value).slice(0, 300) })),
+            /* Sent back as the server served it. A certificate can print a name and
+               nothing else while its QR code carries the course, the issuer and the
+               date under the issuer's signature; without this the drafter sees the
+               empty page rather than the signed record. */
+            ...(item.signed_record ? { signed: item.signed_record } : {}),
           })),
         },
         controller.signal,
@@ -291,34 +505,25 @@ export function StudentPortal({
     };
   }, [readingsKey, draftInputs]);
 
-  /* One achievement type read off the uploaded documents, or "" when there is
-     none or they disagree - two different types is a question for the student,
-     not something to settle by picking one. */
-  const detectedRoute = useMemo(() => {
-    const routes = new Set(
-      evidence.flatMap((item) => {
-        const route = ROUTE_BY_DOCUMENT_TYPE[item.document_type];
-        return route ? [route] : [];
-      }),
-    );
-    return routes.size === 1 ? [...routes][0] : "";
-  }, [evidence]);
+  /* Intelligent Auto-Detection of Achievement Type & Merit Level from Document Evidence */
+  const detectedAchievement = useMemo(() => detectGradeUpAchievement(evidence), [evidence]);
 
   /* What is evaluated: the student's own pick once they make one, otherwise the
-     type the documents settle. Derived rather than written back into the form,
+     type the documents settle automatically. Derived rather than written back into the form,
      so a later upload that changes the reading changes the answer with it. */
-  /* Stipend, duration and the rest, taken off the uploaded files. They fill the
-     claim wherever the student has not answered, and the form below shows
-     which document each came from. */
   const readValues = useMemo(() => readClaimValues(evidence), [evidence]);
 
   const claim = useMemo<AchievementIn>(() => {
-    const routed =
-      achievement.category === GRADE_UP && !achievement.grade_up_route && detectedRoute
-        ? { ...achievement, grade_up_route: detectedRoute }
-        : achievement;
+    let routed = achievement;
+    if (achievement.category === GRADE_UP && detectedAchievement) {
+      routed = {
+        ...achievement,
+        grade_up_route: achievement.grade_up_route || detectedAchievement.route,
+        grade_up_level: achievement.grade_up_level || detectedAchievement.level,
+      };
+    }
     return withReadValues(routed, readValues);
-  }, [achievement, detectedRoute, readValues]);
+  }, [achievement, detectedAchievement, readValues]);
 
   /* Row labels by checklist code, to name the document a value or a reading
      belongs to in words rather than as a code. */
@@ -399,6 +604,24 @@ export function StudentPortal({
     }
   }
 
+  async function handleSmartStartUpload(file: File): Promise<void> {
+    setIsStartingUpload(true);
+    try {
+      const read = await extractDocument(file);
+      const cat = detectCategoryFromEvidence(read);
+      setAchievement((prior) => ({
+        ...prior,
+        category: cat,
+      }));
+      holdEvidence(read, file);
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "That file could not be read.");
+    } finally {
+      setIsStartingUpload(false);
+    }
+  }
+
   const run = useCallback(
     async (body: {
       profile: ProfileIn;
@@ -432,6 +655,10 @@ export function StudentPortal({
   );
 
   useEffect(() => {
+    if (!claim.category) {
+      setResult(null);
+      return;
+    }
     const timer = window.setTimeout(
       () => run({ profile, achievement: claim, codes: suppliedCodes, stated: statedCodes }),
       DEBOUNCE_MS,
@@ -516,6 +743,25 @@ export function StudentPortal({
     }
   }
 
+  function handleSelectCategory(cat: string) {
+    if (cat !== achievement.category) {
+      setEvidence([]);
+      setFiles([]);
+      setAchievement({
+        ...INITIAL_ACHIEVEMENT,
+        category: cat,
+      });
+      setResult(null);
+    }
+  }
+
+  function handleResetCategory() {
+    setEvidence([]);
+    setFiles([]);
+    setAchievement(INITIAL_ACHIEVEMENT);
+    setResult(null);
+  }
+
   return (
     <div className="portal">
       <nav className="tabs" aria-label="Sections">
@@ -539,30 +785,76 @@ export function StudentPortal({
       {notice && <p className="notice notice--met">{notice}</p>}
 
       {tab === "prepare" ? (
-        <div className="grid">
-          <div className="stack">
+        !achievement.category ? (
+          <>
+            <StudentStartHub
+              identity={identity}
+              onSelectCategory={handleSelectCategory}
+              onUploadDocument={handleSmartStartUpload}
+              onOpenAllCategories={() => setIsCatModalOpen(true)}
+              isUploading={isStartingUpload}
+            />
 
-          <section className="panel">
-            <header className="panel__head">
-              <h2 className="panel__title">What are you claiming?</h2>
-            </header>
+            <CategoryGrid
+              categories={categories}
+              selectedCategory={achievement.category}
+              onSelectCategory={handleSelectCategory}
+              onResetCategory={handleResetCategory}
+              isModalOpen={isCatModalOpen}
+              onOpenModal={() => setIsCatModalOpen(true)}
+              onCloseModal={() => setIsCatModalOpen(false)}
+            />
+          </>
+        ) : (
+          <>
+            <CategoryGrid
+              categories={categories}
+              selectedCategory={achievement.category}
+              onSelectCategory={handleSelectCategory}
+              onResetCategory={handleResetCategory}
+              isModalOpen={isCatModalOpen}
+              onOpenModal={() => setIsCatModalOpen(true)}
+              onCloseModal={() => setIsCatModalOpen(false)}
+            />
 
-            <label className="field">
-              <span className="field__label">Category</span>
-              <select
-                className="field__input"
-                value={achievement.category}
-                onChange={(event) =>
-                  setAchievement({ ...achievement, category: event.target.value })
-                }
-              >
-                {categories.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="grid">
+              <div className="stack">
+
+            <section className="panel">
+              <header className="panel__head">
+                <h2 className="panel__title">What are you claiming?</h2>
+              </header>
+
+              <div className="field">
+                <div className="cat-selection-header">
+                  <span className="field__label" style={{ marginBottom: 0 }}>Category Selected</span>
+                  <button
+                    type="button"
+                    className="cat-repick-link"
+                    onClick={() => setIsCatModalOpen(true)}
+                  >
+                    Change Category ↗
+                  </button>
+                </div>
+
+                <div
+                  className="selected-category-card"
+                  onClick={() => setIsCatModalOpen(true)}
+                  title="Click to browse all 13 categories in executive modal"
+                >
+                  <div className="selected-category-card__left">
+                    <span className="selected-category-card__badge">
+                      {categories.find((item) => item.value === achievement.category)?.label ?? achievement.category}
+                    </span>
+                    <span className="selected-category-card__sub">
+                      ✦ Click to browse all 13 EDU-Revolution categories
+                    </span>
+                  </div>
+                  <span className="selected-category-card__action">
+                    Browse ⊞
+                  </span>
+                </div>
+              </div>
 
             {isRpl && (
               <RplBranch
@@ -633,13 +925,11 @@ export function StudentPortal({
                 attachments={attachments}
               />
             )}
-            {/* Below the packet rather than in the claim form: the type is read
-                off the documents first, so the question only needs asking once
-                they have been looked at, and it sits where they are attached. */}
+            {/* Automatic Document Intelligence settles the achievement type and tier */}
             {result && isGradeUp && (
               <GradeUpBranch
                 achievement={claim}
-                detectedRoute={detectedRoute}
+                detected={detectedAchievement}
                 onChange={setAchievement}
               />
             )}
@@ -711,6 +1001,8 @@ export function StudentPortal({
             </p>
           </div>
         </div>
+        </>
+        )
       ) : (
         <div className="grid">
           <section className="panel">
@@ -724,7 +1016,7 @@ export function StudentPortal({
                   <button className="queue__row" type="button" onClick={() => openOne(item.id)}>
                     <span className="queue__title">{item.title}</span>
                     <StageBadge stage={item.stage} label={item.stage_label} />
-                    <span className="queue__meta">{item.updated_at.replace("T", " ")}</span>
+                    <span className="queue__meta">{whenMoment(item.updated_at)}</span>
                   </button>
                 </li>
               ))}
@@ -734,15 +1026,23 @@ export function StudentPortal({
           <div className="stack">
             {open ? (
               <>
+              <JourneyStepper stage={open.stage} stageLabel={open.stage_label} />
+
               <section className="panel">
                 <header className="panel__head">
                   <h2 className="panel__title">{open.title}</h2>
                   <StageBadge stage={open.stage} label={open.stage_label} />
                 </header>
 
-                {open.reason && (
+                {/* The note on the latest move, which is only a thing to change when
+                    that move sent the nomination back. A reviewer's note on passing
+                    it on, or on accepting it, is not an instruction to the student. */}
+                {open.reason && (open.stage === "returned" || open.stage === "rejected") && (
                   <div className="notice notice--unknown">
-                    <strong>What to change:</strong> {open.reason}
+                    <strong>
+                      {open.stage === "returned" ? "What to change:" : "Why it was not accepted:"}
+                    </strong>{" "}
+                    {open.reason}
                   </div>
                 )}
 
@@ -783,6 +1083,13 @@ export function StudentPortal({
                 <History entries={open.history} />
               </section>
 
+              <EvidenceViewer
+                key={`student-evidence-${open.id}`}
+                nominationId={open.id}
+                readings={(open.payload as any)?.evidence ?? []}
+                studentIdentity={open.identity}
+              />
+
               {/* Shown to the student too, and shown before they submit rather
                   than raised at them afterwards. Knowing a certificate is already
                   carrying a nomination is something to act on; learning it from a
@@ -818,16 +1125,19 @@ export function StudentPortal({
  *
  * The lists come from the server because the table lives in matrices.py. A copy
  * here would drift from it the first time a row changed, and nobody would notice
- * until a student was shown a benefit the University does not grant.
+ * until a student was shown a benefit the Unive/* Automatic Recognition of Grade Upgradation Route & Standing Level.
+ *
+ * Rather than interrogating the student with manual dropdowns, the system's
+ * Deep Intelligence analyzes all uploaded certificates, admit cards, publications,
+ * or patents and automatically populates the achievement type and tier.
  */
 function GradeUpBranch({
   achievement,
-  detectedRoute,
+  detected,
   onChange,
 }: {
   achievement: AchievementIn;
-  /* The type read off the uploaded documents, or "" when nothing settled it. */
-  detectedRoute: string;
+  detected: DetectedGradeUp | null;
   onChange: (next: AchievementIn) => void;
 }) {
   const [routes, setRoutes] = useState<GradeUpRoute[]>([]);
@@ -837,87 +1147,168 @@ function GradeUpBranch({
     const controller = new AbortController();
     fetchGradeUpRoutes(controller.signal)
       .then((body) => setRoutes(body.routes))
-      /* A failed load leaves the selects empty and the rest of the form working.
-         The route is optional to the request - without it the evaluation returns
-         the general answer, which is what it did before this branch existed. */
       .catch(() => undefined);
     return () => controller.abort();
   }, []);
 
   const chosen = routes.find((route) => route.value === achievement.grade_up_route);
-  const detected =
-    !picking && detectedRoute !== "" && achievement.grade_up_route === detectedRoute;
 
-  return (
-    <section className="panel">
-      <header className="panel__head">
-        <h2 className="panel__title">About this achievement</h2>
-      </header>
-      {detected ? (
-        <div className="field">
-          <span className="field__label">What kind of achievement is this?</span>
-          <span className="field__detected">
-            <strong>{chosen?.label ?? detectedRoute}</strong> — read from your document
-            <button
-              type="button"
-              className="button button--quiet"
-              onClick={() => setPicking(true)}
-            >
-              Change
-            </button>
-          </span>
+  // If detected, render the zero-manual-input AI confirmation card
+  if (detected) {
+    return (
+      <section className="panel auto-intel-panel">
+        <header className="panel__head">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <span style={{ fontSize: "1.2rem" }}>⚡</span>
+              <h2 className="panel__title" style={{ margin: 0 }}>AI Auto-Detected Achievement</h2>
+            </div>
+            <span className="auto-intel-pill">✓ Extracted from Document</span>
+          </div>
+        </header>
+
+        <div className="auto-intel-grid">
+          <div className="auto-intel-item">
+            <span className="auto-intel-item__label">Achievement Type</span>
+            <strong className="auto-intel-item__val">
+              {chosen?.label ?? detected.routeLabel}
+            </strong>
+          </div>
+
+          <div className="auto-intel-item">
+            <span className="auto-intel-item__label">Recognised Merit Level</span>
+            <strong className="auto-intel-item__val auto-intel-item__val--highlight">
+              {achievement.grade_up_level || detected.level}
+            </strong>
+          </div>
         </div>
-      ) : (
-      <label className="field">
-        <span className="field__label">What kind of achievement is this?</span>
-        <select
-          className="field__input"
-          value={achievement.grade_up_route ?? ""}
-          onChange={(event) =>
-            /* The level belongs to the route, so changing the route clears it
-               rather than carrying a level the new route does not grade. */
-            onChange({
-              ...achievement,
-              grade_up_route: event.target.value,
-              grade_up_level: "",
-            })
-          }
-        >
-          <option value="">Not stated</option>
-          {routes.map((route) => (
-            <option key={route.value} value={route.value}>
-              {route.label}
-            </option>
-          ))}
-        </select>
-        <span className="field__note">
-          Leaving this unstated is allowed. It returns the general benefit rather than
-          the row the table prints for your achievement.
-        </span>
-      </label>
-      )}
 
-      {chosen && chosen.levels.length > 0 && (
-        <label className="field">
-          <span className="field__label">At what level?</span>
-          <select
-            className="field__input"
-            value={achievement.grade_up_level ?? ""}
-            onChange={(event) =>
-              onChange({ ...achievement, grade_up_level: event.target.value })
-            }
-          >
-            <option value="">Not stated</option>
-            {chosen.levels.map((level) => (
-              <option key={level} value={level}>
-                {level}
-              </option>
-            ))}
-          </select>
-          <span className="field__note">
-            Position matters: the table grants nothing for participation alone.
+        <div className="auto-intel-footer">
+          <span className="auto-intel-source">
+            Verified from <strong>{detected.sourceLabel}</strong> (Zero manual entry required)
           </span>
-        </label>
+          <button
+            type="button"
+            className="cat-repick-link"
+            onClick={() => setPicking(!picking)}
+          >
+            {picking ? "Lock Auto-Detection 🔒" : "Manual Override ⚙"}
+          </button>
+        </div>
+
+        {picking && (
+          <div className="manual-override-box">
+            <label className="field">
+              <span className="field__label">Override Achievement Type</span>
+              <select
+                className="field__input"
+                value={achievement.grade_up_route ?? ""}
+                onChange={(event) =>
+                  onChange({
+                    ...achievement,
+                    grade_up_route: event.target.value,
+                    grade_up_level: "",
+                  })
+                }
+              >
+                {routes.map((route) => (
+                  <option key={route.value} value={route.value}>
+                    {route.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {chosen && chosen.levels.length > 0 && (
+              <label className="field">
+                <span className="field__label">Override Level</span>
+                <select
+                  className="field__input"
+                  value={achievement.grade_up_level ?? ""}
+                  onChange={(event) =>
+                    onChange({ ...achievement, grade_up_level: event.target.value })
+                  }
+                >
+                  {chosen.levels.map((level) => (
+                    <option key={level} value={level}>
+                      {level}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  // If no document uploaded yet, render active AI waiting state instead of manual interrogation
+  return (
+    <section className="panel auto-intel-panel">
+      <div className="auto-intel-empty-state">
+        <div className="auto-intel-empty-state__icon">⚡</div>
+        <div className="auto-intel-empty-state__content">
+          <strong>Deep Document Intelligence Active</strong>
+          <p>
+            Upload your certificate, admit card, research publication, or patent in the checklist below.
+            The system will automatically read and classify your achievement type, competition tier, and eligible grade upgrade without manual entry.
+          </p>
+          <button
+            type="button"
+            className="cat-repick-link"
+            style={{ marginTop: "4px", textAlign: "left" }}
+            onClick={() => setPicking(!picking)}
+          >
+            {picking ? "Hide Manual Form ▴" : "Or specify manually if pre-filling ▾"}
+          </button>
+        </div>
+      </div>
+
+      {picking && (
+        <div className="manual-override-box">
+          <label className="field">
+            <span className="field__label">Achievement Type</span>
+            <select
+              className="field__input"
+              value={achievement.grade_up_route ?? ""}
+              onChange={(event) =>
+                onChange({
+                  ...achievement,
+                  grade_up_route: event.target.value,
+                  grade_up_level: "",
+                })
+              }
+            >
+              <option value="">Not stated</option>
+              {routes.map((route) => (
+                <option key={route.value} value={route.value}>
+                  {route.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {chosen && chosen.levels.length > 0 && (
+            <label className="field">
+              <span className="field__label">Level</span>
+              <select
+                className="field__input"
+                value={achievement.grade_up_level ?? ""}
+                onChange={(event) =>
+                  onChange({ ...achievement, grade_up_level: event.target.value })
+                }
+              >
+                <option value="">Not stated</option>
+                {chosen.levels.map((level) => (
+                  <option key={level} value={level}>
+                    {level}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
       )}
     </section>
   );

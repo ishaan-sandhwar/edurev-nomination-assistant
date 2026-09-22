@@ -45,20 +45,24 @@ body {
 .masthead {
   border-bottom: 1px solid var(--rule);
   background: var(--surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .masthead__brand {
   display: flex;
   align-items: center;
-  gap: calc(var(--step) * 3);
-  padding: calc(var(--step) * 2.5) calc(var(--step) * 8);
-  background: var(--brand-bright);
-  color: #1a1713;
+  gap: calc(var(--step) * 3.5);
+  padding: calc(var(--step) * 3) calc(var(--step) * 8);
+  background: linear-gradient(90deg, #090d16 0%, #0f172a 50%, #1e293b 100%);
+  color: #ffffff;
+  border-bottom: 2px solid var(--brand);
 }
 
 .masthead__crest {
   flex: none;
   object-fit: contain;
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.4));
+  border-radius: 4px;
 }
 
 .masthead__university {
@@ -70,16 +74,20 @@ body {
 
 .masthead__university b {
   font-family: var(--body);
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #ffffff;
 }
 
 .masthead__university i {
-  font-family: var(--display);
+  font-family: var(--body);
   font-size: 12px;
-  font-style: italic;
-  opacity: 0.78;
+  font-style: normal;
+  font-weight: 500;
+  color: #f59e0b;
+  letter-spacing: 0.02em;
+  margin-top: 1px;
 }
 
 .masthead__bar {
@@ -88,7 +96,8 @@ body {
   gap: calc(var(--step) * 4);
   align-items: center;
   justify-content: space-between;
-  padding: calc(var(--step) * 3) calc(var(--step) * 8);
+  padding: calc(var(--step) * 3.5) calc(var(--step) * 8);
+  background: var(--surface);
 }
 
 .masthead__service {
@@ -99,38 +108,42 @@ body {
 
 .masthead__division {
   font-family: var(--mono);
-  font-size: 10.5px;
-  letter-spacing: 0.13em;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--ink-faint);
+  color: var(--brand-deep);
 }
 
 .masthead__role {
   font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--ink-soft);
-  padding: 3px calc(var(--step) * 2);
-  border: 1px solid var(--rule);
-  border-radius: 2px;
+  color: #f8fafc;
+  background: #0f172a;
+  padding: 4px calc(var(--step) * 2.5);
+  border: 1px solid #334155;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 
 .eyebrow {
   font-family: var(--mono);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0.13em;
   text-transform: uppercase;
-  color: var(--ink-faint);
+  color: var(--brand);
   margin: 0 0 var(--step);
 }
 
 .masthead__title {
   font-family: var(--display);
-  font-weight: 700;
-  font-size: clamp(20px, 2.4vw, 26px);
-  letter-spacing: -0.018em;
+  font-weight: 800;
+  font-size: clamp(22px, 2.5vw, 28px);
+  letter-spacing: -0.022em;
   line-height: 1.15;
   color: var(--ink);
 }
@@ -339,24 +352,31 @@ main {
 .section-head h2 {
   font-family: var(--display);
   font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.012em;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   margin: 0;
+  color: var(--ink);
 }
 
 .section-head p {
   margin: 0;
-  font-size: 12.5px;
-  color: var(--ink-faint);
+  font-size: 13px;
+  color: var(--ink-soft);
   max-width: 44ch;
 }
 
 .card {
   background: var(--surface);
   border: 1px solid var(--rule);
-  border-radius: 2px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
   overflow: hidden;
+  transition: all var(--sweep) var(--ease);
+}
+
+.card:hover {
+  box-shadow: var(--shadow-lg);
+  border-color: var(--rule-strong);
 }
 
 .footnote {
@@ -374,12 +394,13 @@ main {
 .field {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
   margin-bottom: calc(var(--step) * 3);
 }
 
 .field__label {
   font-size: 12.5px;
+  font-weight: 600;
   color: var(--ink-soft);
 }
 
@@ -387,17 +408,24 @@ main {
 .field select {
   background: var(--surface);
   border: 1px solid var(--rule);
-  border-radius: 2px;
-  padding: calc(var(--step) * 1.5) calc(var(--step) * 2);
+  border-radius: var(--radius);
+  padding: calc(var(--step) * 2) calc(var(--step) * 2.5);
   font-family: var(--mono);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  transition: border-color 140ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .field input:hover,
 .field select:hover {
-  border-color: var(--ink-faint);
+  border-color: var(--brand);
+}
+
+.field input:focus,
+.field select:focus {
+  border-color: var(--brand);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--brand-wash);
 }
 
 .field input::placeholder {

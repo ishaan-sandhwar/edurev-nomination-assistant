@@ -1,92 +1,730 @@
-/* The inline page viewer in the review portal.
+/* Executive Candidate Dossier & Document Intelligence Viewer Styling
  *
- * Sized so a certificate is legible without scrolling the panel it sits in: the
- * point of the whole panel is that a reviewer reads the page beside the checks,
- * not that they scroll to it. Colour comes from the shared tokens.
+ * Modern, high-tech, vibrant university design.
+ * Features extracted photo avatar, cryptographic signature pad, digital hash strip,
+ * segmented intelligence tabs, and responsive layout.
  */
 
+.evidence-panel {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  padding: calc(var(--step) * 5);
+}
+
+.evidence-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 3);
+  margin-bottom: calc(var(--step) * 4);
+  padding-bottom: calc(var(--step) * 3);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.evidence-panel__title-group {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--step) * 3);
+}
+
+.evidence-panel__icon {
+  font-size: 1.6rem;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius);
+  background: var(--brand-wash);
+  border: 1px solid rgba(234, 88, 12, 0.2);
+}
+
+.evidence-panel__subtitle {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--ink-faint);
+  margin-top: 2px;
+}
+
+/* Tabs switcher for held documents */
 .viewer__tabs {
   list-style: none;
-  margin: 0 0 calc(var(--step) * 3);
+  margin: 0 0 calc(var(--step) * 4);
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--step);
+  gap: calc(var(--step) * 2);
 }
 
 .viewer__tab {
-  display: flex;
-  align-items: baseline;
-  gap: calc(var(--step) * 1.5);
-  padding: calc(var(--step) * 1.5) calc(var(--step) * 2.5);
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--step) * 2);
+  padding: calc(var(--step) * 2) calc(var(--step) * 3.5);
   border: 1px solid var(--rule);
-  border-radius: calc(var(--step) * 0.75);
-  background: var(--surface);
+  border-radius: var(--radius);
+  background: var(--surface-2);
   color: var(--ink-soft);
   font-family: var(--body);
-  font-size: 0.82rem;
+  font-size: 0.84rem;
+  font-weight: 500;
   cursor: pointer;
+  transition: all var(--sweep) var(--ease);
 }
 
 .viewer__tab:hover:not(:disabled) {
-  border-color: var(--ink-faint);
+  border-color: var(--brand);
+  background: var(--surface);
   color: var(--ink);
-}
-
-.viewer__tab:focus-visible {
-  outline: 2px solid var(--met);
-  outline-offset: 2px;
-}
-
-.viewer__tab:disabled {
-  cursor: progress;
-  opacity: 0.6;
+  transform: translateY(-1px);
 }
 
 .viewer__tab--on {
-  border-color: var(--met);
-  background: var(--met-wash);
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.viewer__tab-label {
-  overflow-wrap: anywhere;
+  border-color: var(--brand);
+  background: var(--brand-wash);
+  color: var(--brand-deep);
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.15);
 }
 
 .viewer__tab-size {
   font-family: var(--mono);
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   color: var(--ink-faint);
-  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
 }
 
-.viewer__frame {
+/* ------------------------------------------------------------- Dossier Root */
+
+.dossier-root {
+  margin-bottom: calc(var(--step) * 6);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  transition: all var(--sweep) var(--ease);
+}
+
+/* Top Intelligence Banner */
+.dossier-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+  padding: calc(var(--step) * 2.5) calc(var(--step) * 4);
+  background: linear-gradient(90deg, #0f172a 0%, #1e293b 100%);
+  color: #f8fafc;
+}
+
+.dossier-banner__left {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--step) * 2);
+}
+
+.dossier-banner__pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 10px #10b981;
+  animation: pulse-dot 1.8s infinite;
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(1.2); }
+}
+
+.dossier-banner__tag {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+}
+
+.dossier-banner__doctype {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(234, 88, 12, 0.25);
+  color: #ffedd5;
+  border: 1px solid rgba(234, 88, 12, 0.4);
+}
+
+.dossier-banner__sec-pill {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.15);
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+/* ------------------------------------------------------------- Hero: Photo & Candidate Info */
+
+.dossier-hero {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: calc(var(--step) * 5);
+  padding: calc(var(--step) * 5);
+  background: linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
+  border-bottom: 1px solid var(--rule);
+}
+
+@media (min-width: 52rem) {
+  .dossier-hero {
+    grid-template-columns: 180px minmax(0, 1fr);
+  }
+}
+
+/* Photo & Signature Column */
+.dossier-photo-col {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 3);
+  align-items: center;
+}
+
+.dossier-photo-card {
+  width: 150px;
+  height: 190px;
+  border-radius: var(--radius);
+  overflow: hidden;
+  position: relative;
+  background: #e2e8f0;
+  border: 3px solid #ffffff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--rule);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dossier-photo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.3s ease;
+}
+
+.dossier-photo-img:hover {
+  transform: scale(1.05);
+}
+
+.dossier-photo-badge {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.64rem;
+  font-weight: 700;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.85);
+  backdrop-filter: blur(4px);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.dossier-photo-card--placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+}
+
+.dossier-photo-avatar {
+  font-size: 3rem;
+  opacity: 0.4;
+}
+
+/* Handwritten Signature Card */
+.dossier-signature-card {
+  width: 100%;
+  max-width: 160px;
+  padding: calc(var(--step) * 2);
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 1);
+}
+
+.dossier-signature-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dossier-signature-title {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-faint);
+}
+
+.dossier-signature-status {
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: var(--met);
+}
+
+.dossier-signature-box {
+  width: 100%;
+  height: 52px;
+  background: #fbfbfb;
+  border: 1px dashed var(--rule-strong);
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 4px;
+}
+
+.dossier-signature-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  filter: contrast(1.1);
+}
+
+.dossier-signature-esig {
+  font-size: 0.65rem;
+  color: var(--ink-soft);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Candidate Demographics Info Column */
+.dossier-info-col {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 3);
+  min-width: 0;
+}
+
+.dossier-header-group {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 1);
+}
+
+.dossier-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2.5);
+}
+
+.dossier-candidate-name {
+  font-family: var(--display);
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -0.015em;
   margin: 0;
+  line-height: 1.2;
+}
+
+.dossier-verified-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #065f46;
+  background: #d1fae5;
+  border: 1px solid #a7f3d0;
+  padding: 3px 10px;
+  border-radius: 9999px;
+}
+
+.dossier-candidate-sub {
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+  margin: 0;
+  font-weight: 500;
+}
+
+/* Demographics Chips Row */
+.dossier-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+}
+
+.dossier-chip-item {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  padding: calc(var(--step) * 1.5) calc(var(--step) * 2.5);
+  border-radius: var(--radius);
+  min-width: 5rem;
+}
+
+.dossier-chip-label {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-faint);
+}
+
+.dossier-chip-val {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink);
+  margin-top: 1px;
+}
+
+.dossier-chip-val--highlight {
+  color: var(--brand-deep);
+}
+
+.dossier-mono {
+  font-family: var(--mono);
+  letter-spacing: 0.02em;
+}
+
+/* Contact Details Grid */
+.dossier-contact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: calc(var(--step) * 2);
+  padding: calc(var(--step) * 2.5);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.dossier-contact-item {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--step) * 2);
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+.dossier-contact-item--full {
+  grid-column: 1 / -1;
+}
+
+.dossier-contact-icon {
+  font-size: 0.95rem;
+  flex: none;
+  opacity: 0.75;
+}
+
+.dossier-contact-text {
+  overflow-wrap: anywhere;
+}
+
+/* Digital Fingerprint Strip */
+.dossier-fingerprint-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+  padding: calc(var(--step) * 2.5) calc(var(--step) * 3);
+  background: #0f172a;
+  border-radius: var(--radius);
+  color: #f8fafc;
+}
+
+.dossier-fingerprint-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dossier-fingerprint-title {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+}
+
+.dossier-fingerprint-hash {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: #38bdf8;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+.dossier-copy-btn {
+  background: #1e293b;
+  color: #f8fafc;
+  border: 1px solid #334155;
+  border-radius: var(--radius-sm);
+  padding: 5px 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--sweep) var(--ease);
+  flex: none;
+}
+
+.dossier-copy-btn:hover {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #ffffff;
+}
+
+/* ------------------------------------------------------------- Categorized Fact Tabs */
+
+.dossier-tabs-wrap {
+  padding: calc(var(--step) * 4);
+}
+
+.dossier-nav-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 1.5);
+  margin-bottom: calc(var(--step) * 4);
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: calc(var(--step) * 2);
+}
+
+.dossier-nav-btn {
+  background: none;
+  border: none;
+  padding: calc(var(--step) * 2) calc(var(--step) * 3);
+  border-radius: var(--radius);
+  font-family: var(--body);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: all var(--sweep) var(--ease);
+}
+
+.dossier-nav-btn:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.dossier-nav-btn--active {
+  background: var(--brand-wash);
+  color: var(--brand-deep);
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(234, 88, 12, 0.1);
+}
+
+.dossier-tab-content {
+  min-height: 8rem;
+}
+
+.dossier-pane-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: calc(var(--step) * 3);
+}
+
+.dossier-metric-card {
+  padding: calc(var(--step) * 3);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 1);
+}
+
+.dossier-metric-card--accent {
+  background: var(--brand-wash);
+  border-color: rgba(234, 88, 12, 0.25);
+}
+
+.dossier-metric-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-faint);
+}
+
+.dossier-metric-val {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.dossier-text-brand {
+  color: var(--brand-deep);
+}
+
+.dossier-text-green {
+  color: var(--met);
+}
+
+/* Exam Cities list */
+.dossier-cities-block {
+  margin-top: calc(var(--step) * 4);
+  padding: calc(var(--step) * 3);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+}
+
+.dossier-cities-title {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  margin-bottom: calc(var(--step) * 2);
+}
+
+.dossier-cities-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+}
+
+.dossier-city-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--step) * 1.5);
+  background: var(--surface);
+  border: 1px solid var(--rule-strong);
+  padding: calc(var(--step) * 1.5) calc(var(--step) * 2.5);
+  border-radius: var(--radius-full);
+}
+
+.dossier-city-idx {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: #0f172a;
+  color: #f8fafc;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+}
+
+.dossier-city-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Dynamic Extracted Attributes */
+.dossier-attributes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: calc(var(--step) * 2.5);
+}
+
+.dossier-attr-item {
+  padding: calc(var(--step) * 2.5);
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 0.5);
+}
+
+.dossier-attr-key {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-faint);
+}
+
+.dossier-attr-val {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.dossier-attr-cat {
+  font-size: 0.68rem;
+  color: var(--brand-deep);
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+/* ------------------------------------------------------------- Viewer Frame (PDF / Image) */
+
+.viewer__frame {
+  margin: calc(var(--step) * 4) 0 0;
   display: flex;
   flex-direction: column;
   gap: calc(var(--step) * 2);
 }
 
-.viewer__page {
-  width: 100%;
-  height: min(72vh, 46rem);
+.viewer__frame-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+  padding: calc(var(--step) * 2) calc(var(--step) * 3);
+  background: var(--surface-2);
   border: 1px solid var(--rule);
-  border-radius: calc(var(--step) * 0.75);
-  background: var(--surface);
+  border-radius: var(--radius) var(--radius) 0 0;
+  border-bottom: none;
 }
 
-/* An image is not a document: letting it stretch to the PDF height would blow up
-   a small geo-tagged photograph into a blurred wall. */
+.viewer__frame-label {
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+
+.viewer__frame-badge {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--ink-faint);
+  background: var(--surface);
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--rule);
+}
+
+.viewer__page {
+  width: 100%;
+  height: min(78vh, 52rem);
+  border: 1px solid var(--rule);
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+}
+
 .viewer__page--img {
   height: auto;
-  max-height: min(72vh, 46rem);
+  max-height: min(78vh, 52rem);
   object-fit: contain;
 }
 
-/* The page stays on screen while the next one loads, dimmed rather than removed.
-   Swapping a document a reviewer is reading for a loading line costs them their
-   place; this says "working" without taking anything away. */
 .viewer__frame--busy {
   opacity: 0.55;
   transition: opacity 120ms ease-out;
@@ -96,4 +734,5 @@
   font-size: 0.76rem;
   line-height: 1.55;
   color: var(--ink-faint);
+  text-align: center;
 }

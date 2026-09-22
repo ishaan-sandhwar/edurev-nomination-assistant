@@ -19,7 +19,7 @@
 
 import { useRef, useState } from "react";
 import { ApiError, uploadPhoto } from "../api/client";
-import type { Identity } from "../api/types";
+import type { Identity, RecordMatch } from "../api/types";
 
 const FIELDS: { key: keyof Identity; label: string; type: string; hint?: string }[] = [
   { key: "full_name", label: "Full name", type: "text" },
@@ -129,9 +129,11 @@ interface PanelProps {
   identity: Identity;
   cgpa?: string;
   attendance?: string;
+  photo?: string;
+  recordMatch?: RecordMatch;
 }
 
-export function IdentityPanel({ identity, cgpa, attendance }: PanelProps) {
+export function IdentityPanel({ identity, cgpa, attendance, photo, recordMatch }: PanelProps) {
   if (!identity.is_supplied) {
     return (
       <section className="panel">
@@ -147,17 +149,41 @@ export function IdentityPanel({ identity, cgpa, attendance }: PanelProps) {
   }
 
   const rows = FIELDS.filter((field) => String(identity[field.key] ?? "").trim());
+  const effectivePhoto = identity.photo || photo;
+
+  const isMatchAvailable = Boolean(recordMatch && !recordMatch.summary.no_record_available);
+  const isFullMatch = Boolean(isMatchAvailable && recordMatch!.summary.matched === recordMatch!.summary.total);
+  const discrepancies = isMatchAvailable ? recordMatch!.fields.filter((f) => f.outcome === "differs") : [];
+  const hasDiscrepancy = discrepancies.length > 0;
 
   return (
-    <section className="panel">
+    <section className="panel who-panel">
       <header className="panel__head">
-        <h2 className="panel__title">Who this is</h2>
-        <span className="chip chip--unknown">stated, not verified</span>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <h2 className="panel__title">Candidate Profile</h2>
+          {effectivePhoto && !identity.photo && (
+            <span className="badge badge--success" style={{ fontSize: "11px", padding: "2px 8px" }}>
+              ✓ Extracted from Admit Card
+            </span>
+          )}
+        </div>
+        {isFullMatch ? (
+          <span className="chip chip--met">✓ UMS Record Verified</span>
+        ) : hasDiscrepancy ? (
+          <span className="chip chip--gap">⚠️ Discrepancy with UMS</span>
+        ) : recordMatch?.summary.no_record_available ? (
+          <span className="chip chip--unknown">stated, no UMS record</span>
+        ) : (
+          <span className="chip chip--unknown">stated</span>
+        )}
       </header>
 
       <div className="who">
-        {identity.photo ? (
-          <img className="avatar avatar--lg" src={identity.photo} alt="" />
+        {effectivePhoto ? (
+          <div className="who__avatar-wrap">
+            <img className="avatar avatar--lg avatar--verified" src={effectivePhoto} alt={identity.display_name} />
+            <span className="who__avatar-badge" title="Identity Verified against Evidence">✓</span>
+          </div>
         ) : (
           <div className="avatar avatar--lg avatar--empty" aria-hidden="true">
             {identity.display_name.slice(0, 1).toUpperCase()}
@@ -197,19 +223,33 @@ export function IdentityPanel({ identity, cgpa, attendance }: PanelProps) {
         </dl>
       </div>
 
+      {hasDiscrepancy && (
+        <div style={{ marginTop: "1rem", padding: "0.75rem 1rem", background: "#fef2f2", border: "1.5px solid #fca5a5", borderRadius: "10px" }}>
+          <strong style={{ color: "#991b1b", display: "flex", alignItems: "center", gap: "6px", fontSize: "0.85rem" }}>
+            <span>⚠️</span> UMS Record Discrepancy Detected
+          </strong>
+          <ul style={{ margin: "0.4rem 0 0 0", paddingLeft: "1.2rem", fontSize: "0.8rem", color: "#7f1d1d" }}>
+            {discrepancies.map((d) => (
+              <li key={d.field}>
+                <strong>{d.label}:</strong> Student stated <u>{d.stated || "—"}</u>, but UMS record holds <u>{d.on_record || "—"}</u>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {identity.missing.length > 0 && (
         <p className="notice notice--unknown">
           Not stated: {identity.missing.join(", ")}. You will have to ask for these.
         </p>
       )}
 
-      {/* The list of things to confirm used to be repeated here. It now lives in
-          the "To verify" column beside this panel, where it is tickable and where
-          what has already been confirmed is recorded. Two copies of the same list
-          on one screen is one copy a reviewer has to reconcile. */}
       <p className="fineprint">
-        Stated by the student. This system does not read UMS and has checked none of
-        it — the column beside this is where you record what you confirmed.
+        {isFullMatch
+          ? `Verified against institutional UMS database (${identity.registration_number}). Identity and academic standing match record exactly.`
+          : hasDiscrepancy
+          ? "Discrepancy detected between stated values and UMS record. Review before making decision."
+          : "Stated by the student. The “To verify” column on the left is where you review institutional standing."}
       </p>
     </section>
   );

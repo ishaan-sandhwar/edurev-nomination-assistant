@@ -1,0 +1,184 @@
+/* ==========================================================================
+   Journey Stepper - Dual-Desk Nomination Path
+   ========================================================================== */
+
+.journey-stepper {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1.25rem;
+  box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.05);
+}
+
+.journey-stepper__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1.25rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.journey-stepper__title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #64748b;
+}
+
+.journey-stepper__status {
+  font-size: 0.82rem;
+  color: #475569;
+}
+
+.journey-stepper__status strong {
+  color: #ea580c;
+  font-weight: 700;
+}
+
+.journey-stepper__track {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+  position: relative;
+}
+
+.journey-step {
+  display: flex;
+  flex-direction: column;
+}
+
+.journey-step__node {
+  display: flex;
+  align-items: center;
+  position: relative;
+  margin-bottom: 0.75rem;
+}
+
+.journey-step__indicator {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 1rem;
+  background: #f1f5f9;
+  border: 2px solid #cbd5e1;
+  color: #64748b;
+  position: relative;
+  z-index: 2;
+  transition: all 0.2s ease;
+  flex: none;
+}
+
+.journey-step--completed .journey-step__indicator {
+  background: #10b981;
+  border-color: #10b981;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.35);
+}
+
+.journey-step__check {
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
+.journey-step--current .journey-step__indicator {
+  background: #fffaf5;
+  border-color: #ea580c;
+  color: #ea580c;
+  box-shadow: 0 0 0 4px rgba(234, 88, 12, 0.15), 0 4px 12px rgba(234, 88, 12, 0.2);
+}
+
+.journey-step__pulse {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid #ea580c;
+  animation: step-pulse 2s infinite;
+}
+
+@keyframes step-pulse {
+  0% { transform: scale(1); opacity: 0.8; }
+  70% { transform: scale(1.35); opacity: 0; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+
+.journey-step__line {
+  position: absolute;
+  left: 36px;
+  right: -0.75rem;
+  top: 50%;
+  height: 2px;
+  background: #e2e8f0;
+  transform: translateY(-50%);
+  z-index: 1;
+}
+
+.journey-step--completed .journey-step__line {
+  background: #10b981;
+}
+
+.journey-step__content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.journey-step__role {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #94a3b8;
+}
+
+.journey-step--current .journey-step__role {
+  color: #ea580c;
+}
+
+.journey-step__name {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.journey-step__desc {
+  font-size: 0.74rem;
+  color: #64748b;
+  line-height: 1.35;
+  margin-top: 2px;
+}
+
+.journey-stepper__alert {
+  margin-top: 1rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.journey-stepper__alert--warn {
+  background: #fffbeb;
+  border: 1px solid #fef3c7;
+  color: #b45309;
+}
+
+.journey-stepper__alert--reject {
+  background: #fef2f2;
+  border: 1px solid #fee2e2;
+  color: #b91c1c;
+}
+
+@media (max-width: 768px) {
+  .journey-stepper__track {
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+  }
+  
+  .journey-step__line {
+    display: none;
+  }
+}
