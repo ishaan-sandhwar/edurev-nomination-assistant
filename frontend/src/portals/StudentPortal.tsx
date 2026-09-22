@@ -516,7 +516,10 @@ export function StudentPortal({
       controller.abort();
       setDrafting(false);
     };
-  }, [readingsKey, draftInputs]);
+    /* The category is a dependency, not only an input: choosing a suggested
+       category keeps the documents, and a title drafted for the old category
+       ("Grade Upgradation in …") stayed on an RPL claim until it re-ran here. */
+  }, [readingsKey, achievement.category, draftInputs]);
 
   /* Intelligent Auto-Detection of Achievement Type & Merit Level from Document Evidence */
   const detectedAchievement = useMemo(() => detectGradeUpAchievement(evidence), [evidence]);
