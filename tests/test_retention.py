@@ -3,8 +3,8 @@
 The pages go the moment no review is outstanding (``Store.purge_evidence``). The
 form details read off them - the dossier: date of birth, category, parent, address,
 payment reference - and the photo and signature crops (``visual_assets``) stay with
-the nomination. That is Ishaan's decision of 2026-09-22, recorded in
-docs/design-rules.md §5. Both halves are pinned here, so a change to either is a
+the nomination, as decided on 2026-09-22 and recorded in docs/design-rules.md §5.
+Both halves are pinned here, so a change to either is a
 decision someone makes, not an accident a refactor makes for them.
 """
 

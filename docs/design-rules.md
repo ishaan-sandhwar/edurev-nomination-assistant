@@ -225,9 +225,8 @@ nomination is under review and deleted the moment no review is outstanding
 (`Store.purge_evidence`), with the issuer-page pictures taken for them. What stays with the
 nomination's record is everything read off those pages: the extracted fields, the **form
 details** (date of birth, gender, category, parent's name and mobile, address, payment
-reference) and the **photo and signature crops**. Keeping these was decided by the author on
-2026-09-22; the authority behind the decision is still to be named here. Pinned by
-`tests/test_retention.py`, so changing it is a decision rather than an accident.
+reference) and the **photo and signature crops**. Keeping these was decided on 2026-09-22.
+Pinned by `tests/test_retention.py`, so changing it is a decision rather than an accident.
 
 One caveat belongs beside it: permission from the University is not the same thing as
 compliance with India's Digital Personal Data Protection Act, 2023. A production deployment
