@@ -928,9 +928,12 @@ class Store:
         """Delete every document held against one nomination. Returns how many.
 
         Called automatically when a nomination reaches a stage where no further
-        review is outstanding. The extraction results survive - they carry no
-        source pages, only the fields read from them - so the audit trail of what
-        was decided remains after the pages themselves are gone.
+        review is outstanding. The pages and their issuer-page pictures go. What
+        was read off them stays in the nomination's payload - the fields, and with
+        them the form details (date of birth, category, parent, address, payment)
+        and the photo and signature crops - so the audit trail of what was decided
+        remains. Keeping those was decided on 2026-09-22 (design rules §5) and is
+        pinned by tests/test_retention.py.
         """
         record = self.get(nomination_id)
         with self._connection as connection:

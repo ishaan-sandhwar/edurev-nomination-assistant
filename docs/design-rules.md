@@ -217,8 +217,21 @@ external reference resolution disabled; malware scan before processing.
 
 ### Data protection
 
-TLS in transit, encryption at rest. Source documents deleted after processing. Institutional
-data anonymised: pseudonymous IDs, CGPA and attendance as **bands**, never exact values.
+TLS in transit, encryption at rest. Institutional data anonymised: pseudonymous IDs, CGPA and
+attendance as **bands**, never exact values.
+
+**Retention - what goes and what stays after a decision.** Source pages are held while a
+nomination is under review and deleted the moment no review is outstanding
+(`Store.purge_evidence`), with the issuer-page pictures taken for them. What stays with the
+nomination's record is everything read off those pages: the extracted fields, the **form
+details** (date of birth, gender, category, parent's name and mobile, address, payment
+reference) and the **photo and signature crops**. Keeping these was decided by the author on
+2026-09-22; the authority behind the decision is still to be named here. Pinned by
+`tests/test_retention.py`, so changing it is a decision rather than an accident.
+
+One caveat belongs beside it: permission from the University is not the same thing as
+compliance with India's Digital Personal Data Protection Act, 2023. A production deployment
+needs a stated retention period and a lawful purpose for these fields.
 
 **PII redaction is written but not wired.** `redact_pii` in `src/extraction/security.py` removes
 structured identifiers by pattern (email, phone, PAN, Aadhaar, IFSC, account and registration
