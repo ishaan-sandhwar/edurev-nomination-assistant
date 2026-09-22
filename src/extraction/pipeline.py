@@ -183,6 +183,43 @@ GENERIC_PATTERNS: dict[str, tuple[str, ...] | str] = {
     ),
 }
 
+# What an exam's application or confirmation page calls itself, and what an admit
+# card calls itself. GATE's application form was typed as an admit card until
+# 2026-09-22; it is the registration, the admit card comes weeks later, and Duty
+# Leave asks for the admit card itself.
+APPLICATION_FORM_MARKERS: tuple[str, ...] = (
+    "application form",
+    "confirmation page",
+    "application fee",
+    "exam registration",
+    "examination form",
+)
+ADMIT_CARD_TITLES: tuple[str, ...] = ("admit card", "hall ticket")
+
+
+def _first_position(text: str, markers: tuple[str, ...]) -> int:
+    """Where the earliest of these markers starts in the text, or -1 if none does."""
+    found = [text.find(marker) for marker in markers if marker in text]
+    return min(found) if found else -1
+
+
+def exam_form_type(lowered: str) -> DocumentType | None:
+    """An exam document's type from what it calls itself first, or None if neither.
+
+    A page is what its title says. An application form rarely names the admit card
+    and an admit card sometimes mentions "the application form" in its
+    instructions, so the marker that appears first decides, not the one that
+    appears at all.
+    """
+    form = _first_position(lowered, APPLICATION_FORM_MARKERS)
+    admit = _first_position(lowered, ADMIT_CARD_TITLES)
+    if form >= 0 and (admit < 0 or form < admit):
+        return DocumentType.APPLICATION_FORM
+    if admit >= 0:
+        return DocumentType.ADMIT_CARD
+    return None
+
+
 # Words that identify what a document is, when the layout is unknown. The first type
 # with a matching marker wins, so the types whose markers are specific come first and
 # the certificate type, whose markers ("this is to certify that") are printed on
@@ -228,6 +265,10 @@ TYPE_MARKERS: tuple[tuple[DocumentType, tuple[str, ...]], ...] = (
             "proctored certification",
         ),
     ),
+    # An exam's application form comes before the admit card in the table, but a
+    # page that calls itself an admit card first - one whose instructions mention
+    # "the application form" - is still an admit card (see `exam_form_type`).
+    (DocumentType.APPLICATION_FORM, APPLICATION_FORM_MARKERS),
     (
         DocumentType.ADMIT_CARD,
         (
@@ -236,15 +277,10 @@ TYPE_MARKERS: tuple[tuple[DocumentType, tuple[str, ...]], ...] = (
             # of "aggregate 20" and "delegate 20".
             "admit card",
             "hall ticket",
-            "application form",
-            "confirmation page",
-            "exam registration",
-            "examination form",
             "exam city",
             "examination city",
             "allotted center",
             "examination admit card",
-            "application fee",
         ),
     ),
     (DocumentType.SCORE_CARD, ("score card", "scorecard", "consolidated score")),
@@ -292,6 +328,8 @@ def classify(text: str) -> DocumentType:
     for document_type, markers in TYPE_MARKERS:
         search_in = sanitized_for_score if document_type is DocumentType.SCORE_CARD else lowered
         if any(marker in search_in for marker in markers):
+            if document_type is DocumentType.APPLICATION_FORM:
+                return exam_form_type(lowered) or document_type
             return document_type
     return DocumentType.UNRECOGNISED
 
@@ -681,6 +719,9 @@ DOCUMENT_TYPE_TO_CHECKLIST_CODES: dict[DocumentType, set[str]] = {
     DocumentType.NGO_CERTIFICATE: {"ORG_80G_CERTIFICATE"},
     DocumentType.UNDERTAKING: {"UNDERTAKING"},
     DocumentType.ADMIT_CARD: {"ADMIT_CARD", "ACHIEVEMENT_EVIDENCE"},
+    # Evidence of the exam the claim rests on, but not the admit card a Duty Leave
+    # packet asks for: that row stays open until the admit card itself arrives.
+    DocumentType.APPLICATION_FORM: {"ACHIEVEMENT_EVIDENCE"},
     DocumentType.GEOTAGGED_PHOTO: {"GEOTAGGED_PHOTOS"},
     # Grade Upgradation is the category these two carry: a granted patent or a Q1
     # paper is the top of its ladder. Both were trainable, typed correctly, and

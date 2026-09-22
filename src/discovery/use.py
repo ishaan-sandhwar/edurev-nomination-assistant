@@ -194,6 +194,7 @@ def should_discover(verification: DocumentVerification, extraction: Extraction) 
         return False
     non_discovery_types = {
         DocumentType.ADMIT_CARD,
+        DocumentType.APPLICATION_FORM,
         DocumentType.UNDERTAKING,
         DocumentType.BANK_STATEMENT,
         DocumentType.INCOME_TAX_RETURN,

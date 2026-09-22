@@ -65,6 +65,7 @@ DOCUMENT_LABELS: dict[str, str] = {
     "ngo_certificate": "NGO certificate",
     "undertaking": "undertaking",
     "admit_card": "admit card",
+    "application_form": "exam application form",
     "publication": "publication record",
     "patent": "patent document",
     "geotagged_photo": "geo-tagged photograph",

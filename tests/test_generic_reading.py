@@ -47,9 +47,27 @@ class TestWhatAPageIs:
         )
         assert classify(text) is DocumentType.SCORE_CARD
 
-    def test_a_gate_application_form_is_still_an_admit_card(self) -> None:
+    def test_a_gate_application_form_is_an_application_form(self) -> None:
         text = "GATE 2025 Application Form Confirmation Page Graduate Aptitude Test in Engineering"
+        assert classify(text) is DocumentType.APPLICATION_FORM
+
+    def test_an_admit_card_that_mentions_the_application_form_is_an_admit_card(self) -> None:
+        # What the page calls itself first decides, not a word in its instructions.
+        text = (
+            "GATE 2027 Admit Card\nName of Candidate: A. Mehta\nExamination Centre: Jalandhar\n"
+            "Bring a printout of your application form and a photo ID."
+        )
         assert classify(text) is DocumentType.ADMIT_CARD
+
+    def test_an_application_form_that_mentions_the_admit_card_is_a_form(self) -> None:
+        text = (
+            "GATE 2027 Application Form\nExam City 1: Jalandhar\n2000.0 Application Fee\n"
+            "The admit card will be available for download in January."
+        )
+        assert classify(text) is DocumentType.APPLICATION_FORM
+
+    def test_a_plain_admit_card_is_still_one(self) -> None:
+        assert classify("ADMIT CARD\nRoll Number 2210\nReporting time 08:30") is DocumentType.ADMIT_CARD
 
     def test_gate_inside_another_word_is_not_an_exam(self) -> None:
         # "gate 20" is a substring of "delegate 2025" and of "aggregate 20".

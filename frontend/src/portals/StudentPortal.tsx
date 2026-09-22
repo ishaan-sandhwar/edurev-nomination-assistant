@@ -130,6 +130,7 @@ function detectGradeUpAchievement(evidence: ExtractionResult[]): DetectedGradeUp
     // 2. Recruitment examination (GATE, CAT, UPSC, National Exams, Admit Cards, Score Cards)
     if (
       item.document_type === "admit_card" ||
+      item.document_type === "application_form" ||
       item.document_type === "score_card" ||
       /\bgate\b|\bcat\b|\bupsc\b|\bgre\b|\bgmat\b|\bnda\b|\bcds\b|recruitment\s+exam|examination\s+form|application\s+form|hall\s+ticket/.test(textBlob)
     ) {
@@ -270,6 +271,7 @@ export function detectCategoryFromEvidence(item: ExtractionResult): string {
   // 3. GATE, CAT, UPSC, Admit Card, Exam Application Form -> 10% Attendance Benefit
   if (
     item.document_type === "admit_card" ||
+    item.document_type === "application_form" ||
     /\bgate\b|\bcat\b|\bupsc\b|\bgre\b|\bgmat\b|\bnda\b|\bcds\b|recruitment|examination form|application form|hall ticket/.test(textBlob)
   ) {
     return "attendance_benefit_10_percent";

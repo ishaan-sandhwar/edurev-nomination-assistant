@@ -37,6 +37,7 @@ from dataclasses import dataclass
 
 from config import DocTypeConfig
 from src.extraction.pipeline import classify as classify_by_keyword
+from src.extraction.pipeline import exam_form_type
 from src.extraction.schema import DocumentType
 
 logger = logging.getLogger(__name__)
@@ -193,7 +194,10 @@ def classify_document(text: str) -> TypeDecision:
                 has_admit = any(m in lowered for m in admit_markers)
                 has_score = any(s in lowered for s in score_markers)
                 if has_admit and not has_score:
-                    return TypeDecision(DocumentType.ADMIT_CARD, ROUTE_KEYWORD, 1.0)
+                    # Which exam document it is follows what the page calls itself
+                    # first: GATE's application form is not its admit card.
+                    exam_type = exam_form_type(lowered) or DocumentType.ADMIT_CARD
+                    return TypeDecision(exam_type, ROUTE_KEYWORD, 1.0)
 
                 if confidence >= 0.70:
                     return TypeDecision(DocumentType(predicted), ROUTE_MODEL, confidence)

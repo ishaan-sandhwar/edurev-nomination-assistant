@@ -454,6 +454,7 @@ FALLBACK_TIER: dict[DocumentType, VerificationTier] = {
     DocumentType.MOOC_CERTIFICATE: VerificationTier.CROSS_DOCUMENT,
     DocumentType.SCORE_CARD: VerificationTier.CROSS_DOCUMENT,
     DocumentType.ADMIT_CARD: VerificationTier.CROSS_DOCUMENT,
+    DocumentType.APPLICATION_FORM: VerificationTier.CROSS_DOCUMENT,
     DocumentType.INTERNSHIP_OFFER_LETTER: VerificationTier.CROSS_DOCUMENT,
     DocumentType.INTERNSHIP_COMPLETION: VerificationTier.CROSS_DOCUMENT,
     DocumentType.BANK_STATEMENT: VerificationTier.CROSS_DOCUMENT,

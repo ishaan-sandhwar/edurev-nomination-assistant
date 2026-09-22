@@ -645,12 +645,34 @@ class TestBadgeLinkRelevance:
         assert "ACHIEVEMENT_EVIDENCE" in codes
         assert "ADMIT_CARD" in codes
 
-    def test_gate_application_form_is_classified_as_admit_card(self) -> None:
+    def test_gate_application_form_is_classified_as_an_application_form(self) -> None:
+        """It was typed as an admit card until 2026-09-22; it is the registration."""
         from src.extraction.pipeline import classify
         from src.extraction.schema import DocumentType
 
         text = "GATE 2025 Application Form Confirmation Page Graduate Aptitude Test in Engineering"
-        assert classify(text) is DocumentType.ADMIT_CARD
+        assert classify(text) is DocumentType.APPLICATION_FORM
+
+    def test_an_application_form_rejects_badge_links_too(self) -> None:
+        from src.api.portal import _accepts_badge_link
+        from src.extraction.schema import DocumentType, Extraction, ExtractionRoute
+        from src.verification.schema import DocumentVerification, VerificationTier
+
+        ext = Extraction(
+            document_id="doc3",
+            route=ExtractionRoute.TEXT_LAYER,
+            document_type=DocumentType.APPLICATION_FORM,
+        )
+        prov = DocumentVerification(document_id="doc3", tier=VerificationTier.ATTESTED_ONLY)
+        assert not _accepts_badge_link(ext, prov)
+
+    def test_an_application_form_is_not_the_admit_card_duty_leave_asks_for(self) -> None:
+        from src.extraction.pipeline import DOCUMENT_TYPE_TO_CHECKLIST_CODES
+        from src.extraction.schema import DocumentType
+
+        codes = DOCUMENT_TYPE_TO_CHECKLIST_CODES[DocumentType.APPLICATION_FORM]
+        assert "ACHIEVEMENT_EVIDENCE" in codes
+        assert "ADMIT_CARD" not in codes
 
     def test_should_discover_ignores_admit_cards_and_administrative_docs(self) -> None:
         from src.discovery.use import should_discover

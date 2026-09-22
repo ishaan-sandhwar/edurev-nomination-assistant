@@ -207,7 +207,7 @@ export function EvidenceViewer({
 
               const isCert = activeDocType === "mooc_certificate" || Boolean(activeFields.find((f) => f.name === "verification_id" || f.name === "organization_tier" || f.name === "role"));
               const isPub = activeDocType === "publication";
-              const hasExam = Boolean(dossier.examination?.exam_title || dossier.examination?.paper || activeDocType === "admit_card" || activeDocType === "score_card");
+              const hasExam = Boolean(dossier.examination?.exam_title || dossier.examination?.paper || activeDocType === "admit_card" || activeDocType === "application_form" || activeDocType === "score_card");
               const hasAcademic = Boolean(dossier.academic?.degree || dossier.academic?.institution);
               const hasPayment = Boolean(dossier.payment?.fee_amount || dossier.payment?.transaction_ref);
 

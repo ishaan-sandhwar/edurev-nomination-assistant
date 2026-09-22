@@ -91,6 +91,10 @@ class DocumentType(str, Enum):
     NGO_CERTIFICATE = "ngo_certificate"
     UNDERTAKING = "undertaking"
     ADMIT_CARD = "admit_card"
+    # An exam's application or confirmation page: proof of registering, with the
+    # fee receipt and the exam-city choices. Not an admit card - that is issued
+    # later, and Duty Leave asks for the admit card itself (criteria.md §11).
+    APPLICATION_FORM = "application_form"
     PUBLICATION = "publication"
     PATENT = "patent"
     GEOTAGGED_PHOTO = "geotagged_photo"

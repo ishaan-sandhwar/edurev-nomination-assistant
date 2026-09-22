@@ -158,6 +158,21 @@ DOCUMENT_TYPE_ROUTES: Final[dict[DocumentType, tuple[tuple[Category, float, str]
             f"{CRITERIA} §11 requires the admit card for exam-day duty leave",
         ),
     ),
+    # The exam's application form: §10 and §11 both name it among the exam
+    # documents. It points at the same two categories as the admit card; the admit
+    # card and the result card follow once the exam has been taken.
+    DocumentType.APPLICATION_FORM: (
+        (
+            Category.ATTENDANCE_BENEFIT_10_PERCENT,
+            WEIGHT_DOCUMENT_TYPE,
+            f"{CRITERIA} §10 names the application form among the exam documents",
+        ),
+        (
+            Category.DUTY_LEAVE,
+            WEIGHT_DOCUMENT_TYPE,
+            f"{CRITERIA} §11 names the application form among the exam documents",
+        ),
+    ),
     DocumentType.SCORE_CARD: (
         (
             Category.ATTENDANCE_BENEFIT_10_PERCENT,

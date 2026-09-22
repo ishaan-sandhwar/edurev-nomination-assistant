@@ -441,6 +441,7 @@ def _accepts_badge_link(
     """
     non_badge_types = {
         DocumentType.ADMIT_CARD,
+        DocumentType.APPLICATION_FORM,
         DocumentType.UNDERTAKING,
         DocumentType.SCORE_CARD,
         DocumentType.BANK_STATEMENT,
