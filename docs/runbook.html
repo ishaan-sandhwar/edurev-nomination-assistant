@@ -505,7 +505,7 @@
     </p>
     <div class="stamp">
       <span><b>Updated</b> 22 September 2026</span>
-      <span><b>Tests</b> 1,519 passing</span>
+      <span><b>Tests</b> 1,595 passing</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
       <span><b>Issuers</b> 21 of 21 routed, 1 checked by signature</span>
     </div>
@@ -1462,7 +1462,7 @@
         <div>
           <p class="qa__q">How much of this is tested?</p>
           <p class="qa__a">
-            1,383 tests. The interesting ones are not the happy paths — they are the ones that
+            1,595 tests. The interesting ones are not the happy paths — they are the ones that
             assert a hard rule holds: that no route writes to an institutional system, that
             nothing moves without confirmation, that a returned nomination cannot reach the
             Category Incharge, that one Incharge cannot see another's category, that a
@@ -1503,6 +1503,64 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">22 Sep 2026 (evening)</div>
+          <p class="log__what">
+            <b>Every label now names the record it checked.</b> The record behind the Candidate
+            Profile is still the demo fixture, so the badge reads <b>&ldquo;Matches demo record &middot;
+            UMS link pending&rdquo;</b>, settled points say &ldquo;checked against the demo record (UMS link
+            pending)&rdquo;, and the sign-in feature list says the same. One constant at the seam
+            (<code>RECORD_SOURCE</code> in <code>src/workflow/identity.py</code>) flips all of them to
+            &ldquo;UMS Record Verified&rdquo; the day UMS read access is granted &mdash; no screen is edited.
+            Also removed: the caption &ldquo;Nothing on this page has been altered&rdquo; (now &ldquo;shown
+            exactly as it was uploaded&rdquo;), stand-ins such as &ldquo;Verified Organization&rdquo; and the
+            student&rsquo;s own name printed as the certificate&rsquo;s name (now &ldquo;Not read from the
+            page&rdquo;), the always-on &ldquo;Authenticated against LPU Student Records&rdquo; card, the
+            &ldquo;Auto-Crosschecked with LPU UMS&rdquo; chip, and a fixed 0.95 confidence on form details.
+            The journey stepper never marks the UMS step done, and a Committee rejection shows on the
+            Committee&rsquo;s step.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">22 Sep 2026 (evening)</div>
+          <p class="log__what">
+            <b>Names that OCR saw are now read &mdash; locally, no API tokens.</b> On the CodeXtreme and
+            Oracle PNG certificates OCR had read the name all along; the reader missed it (spaces
+            dropped: &ldquo;Thiscertificateispresentedto / IshaanSandhwar&rdquo;; and Oracle prints the name
+            under &ldquo;Certificate of Recognition&rdquo; with &ldquo;the above named&rdquo; after it). Now:
+            spaces are put back, two layout rules find a whole-line name, organisation words and a
+            trailing degree are refused, and when a certificate still has no name an enlarged second
+            OCR pass looks again (measured: finds the name in 2 of 6 shrunk-and-blurred copies where
+            the first pass found none). Both certificates now read &ldquo;Ishaan Sandhwar&rdquo;.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">22 Sep 2026 (evening)</div>
+          <p class="log__what">
+            <b>The GATE file is an application form, and the student portal stops guessing.</b> A new
+            document type, <code>application_form</code>: it counts as evidence of the exam but not
+            as the admit card Duty Leave asks for, so that row stays open until the admit card
+            arrives. A dropped document opens in the <b>server&rsquo;s</b> first-ranked category: the Infosys
+            and Oracle certificates open in NPTEL / MOOCs, as the pitch says, where the old
+            browser guess had sent any certificate to Grade Upgradation. Grade-up levels are filled only
+            when the page states them (no more &ldquo;International, completed&rdquo;, &ldquo;Qualified&rdquo;
+            or &ldquo;Tier-I, 1st position&rdquo; by default); an unstated level is picked inline.
+            &ldquo;13 categories&rdquo; is now counted from the API (12). Category cards&rsquo; benefit lines
+            now match the criteria (&ldquo;up to 10%&rdquo;; Revenue does not give Duty Leave). A drafted
+            title re-drafts when the category changes. The Infosys picture waits for the page to
+            finish animating, so the green tick and all four rows are in it.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">22 Sep 2026 (evening)</div>
+          <p class="log__what">
+            <b>Retention, and the work is committed.</b> By his decision, the form details and the
+            photo and signature crops stay with a nomination after the decision; only the pages
+            go. Design rules &sect;5, this runbook and both HOS briefs now say so, with one line
+            that University permission is not DPDP Act compliance. Everything since 17 Sep is now
+            in git, in feature commits.
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">22 Sep 2026</div>
           <p class="log__what">

@@ -88,8 +88,8 @@ The red message appears, and nothing is sent to the server.]**
 **[Upload the GATE application form PDF.]**
 
 (It is the GATE 2027 *application form* — six exam-city choices and the fee receipt — not the
-admit card, which comes out later. The system currently labels it "admit card"; say
-"application form" and do not dwell on the label.)
+admit card, which comes out later. Since 22 Sep the system labels it "application form" too,
+so the Duty Leave admit-card row stays open until the admit card itself is uploaded.)
 
 > This is my GATE 2027 application form. The system reads the enrollment ID, the paper,
 > the institute that runs the exam, and it even picks out my photo and signature.
@@ -134,6 +134,10 @@ Infosys nomination.]**
 > number — so nobody has to open UMS in another window. Beside it: every document,
 > what was read from it, and what the issuer confirmed. The name is compared across
 > all the documents.
+>
+> The badge says "Matches demo record · UMS link pending". That is honest: today the
+> record is demo data. With read access, the same badge says "UMS Record Verified" —
+> nothing on this screen changes except where the record comes from.
 >
 > Most points are already settled by the system — for this certificate, the issuer
 > confirmed it and the name matches the record. The committee ticks whatever the system
