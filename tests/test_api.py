@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from src.api.main import app
 from src.eligibility.constants import DOCUMENTED_CATEGORIES
+from tests.sealing import student_headers
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
@@ -51,7 +52,7 @@ def prepare(client: TestClient, **overrides) -> dict:
         "supplied_document_codes": [],
     }
     body.update(overrides)
-    response = client.post("/api/prepare", json=body)
+    response = client.post("/api/prepare", headers=student_headers(client), json=body)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -104,6 +105,7 @@ class TestFourStatesSurviveTheBoundary:
     def test_out_of_range_values_are_still_rejected(self, client: TestClient) -> None:
         response = client.post(
             "/api/prepare",
+            headers=student_headers(client),
             json={"profile": {"cgpa": 44.0}, "achievement": MOOC_ACHIEVEMENT},
         )
         assert response.status_code == 422
@@ -111,6 +113,7 @@ class TestFourStatesSurviveTheBoundary:
     def test_unknown_field_is_rejected(self, client: TestClient) -> None:
         response = client.post(
             "/api/prepare",
+            headers=student_headers(client),
             json={"profile": {"gpa": 8.0}, "achievement": MOOC_ACHIEVEMENT},
         )
         assert response.status_code == 422
@@ -195,7 +198,7 @@ class TestPayloadShape:
             },
             "supplied_document_codes": [],
         }
-        response = client.post("/api/prepare", json=rpl)
+        response = client.post("/api/prepare", headers=student_headers(client), json=rpl)
         assert response.status_code == 200, response.text
         packet = response.json()["packet"]
         outstanding = {item["code"] for item in packet["on_record_outstanding"]}
@@ -324,7 +327,7 @@ class TestHardRules:
         self, client: TestClient
     ) -> None:
         """A new write route has to be added here deliberately, and justified."""
-        schema = client.get("/openapi.json").json()
+        schema = app.openapi()
         found = {
             (verb.lower(), path)
             for path, verbs in schema["paths"].items()
@@ -335,7 +338,7 @@ class TestHardRules:
 
     def test_no_route_touches_an_institutional_system(self, client: TestClient) -> None:
         """design rules §2, rule 4. Nothing addresses UMS, by name or by shape."""
-        schema = client.get("/openapi.json").json()
+        schema = app.openapi()
         blob = " ".join(schema["paths"]).lower()
         assert not any(word in blob for word in ("ums", "erp", "marksheet", "gradebook"))
 
@@ -476,6 +479,7 @@ class TestStudentNote:
     def test_an_over_long_note_is_refused_at_the_edge(self, client: TestClient) -> None:
         response = client.post(
             "/api/prepare",
+            headers=student_headers(client),
             json={
                 "profile": COMPLETE_PROFILE,
                 "achievement": {"category": "revenue_generation", "student_note": "x" * 5000},

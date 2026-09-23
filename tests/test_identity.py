@@ -25,6 +25,7 @@ from src.api.main import app
 from src.workflow import identity
 from src.workflow.identity import LABELS, VERIFY_IN_UMS, StudentIdentity, from_json
 from tests.pdf_builder import make_pdf
+from tests.sealing import sealed_body
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
@@ -69,6 +70,7 @@ def create(client: TestClient, headers: dict[str, str], **overrides) -> dict:
         "note_confirmed": True,
     }
     body.update(overrides)
+    body = sealed_body(client, headers, body)
     response = client.post("/api/nominations", json=body, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()

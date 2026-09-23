@@ -55,6 +55,7 @@ from src.workflow.accounts import (
 from src.workflow.accounts import MAX_DEPARTMENT as MAX_ACCOUNT_DEPARTMENT
 from src.workflow.accounts import MAX_NAME as MAX_ACCOUNT_NAME
 from src.workflow.models import Role
+from src.workflow.security_log import get_security_log
 from src.workflow.store import Session
 
 logger = logging.getLogger(__name__)
@@ -577,3 +578,32 @@ def account_history(login_id: str, _: AdminSession) -> dict[str, Any]:
     if directory.get(login_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such account.")
     return {"login_id": login_id, "entries": directory.audit(login_id)}
+
+
+# ---------------------------------------------------------------------------
+# What the server refused
+# ---------------------------------------------------------------------------
+
+
+@router.get("/api/admin/security-events")
+def security_events(
+    _: AdminSession,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 200,
+) -> dict[str, Any]:
+    """The requests this server refused, newest first, and a day's summary.
+
+    Wrong codes, locks, rate limits, oversized bodies, unknown hosts, sessions that
+    open nothing, a role asking for another desk's route, and drafts whose prepared
+    content did not carry this server's seal. For the Internal Team only: an event
+    names a network address and at most a pseudonymous handle, never a code, a
+    token or what was typed into the login box (src/workflow/security_log.py).
+    """
+    log = get_security_log()
+    return {
+        "events": log.recent(limit),
+        "summary": log.summary(hours=24),
+        "note": (
+            "A refused request is a fact about a request, not a finding about a "
+            "person. Repeats within a minute are counted on one row."
+        ),
+    }

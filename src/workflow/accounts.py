@@ -42,6 +42,7 @@ import os
 import re
 import secrets
 import sqlite3
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -50,7 +51,9 @@ from typing import Any
 
 from src.eligibility.constants import CATEGORY_LABELS
 from src.schemas import Category
+from src.workflow import security_log
 from src.workflow.models import ROLE_LABELS, Role
+from src.workflow.server_key import keyed_digest
 from src.workflow.store import Store, get_store
 
 logger = logging.getLogger(__name__)
@@ -94,6 +97,26 @@ CREATE TABLE IF NOT EXISTS account_audit (
 );
 
 CREATE INDEX IF NOT EXISTS idx_account_audit_login ON account_audit(login_id);
+
+-- One row per sign-in attempt that got as far as comparing a code, written
+-- BEFORE the comparison so that a burst of parallel attempts cannot all pass the
+-- count together. `login_key` is a keyed hash of the login ID that was typed,
+-- not the ID: an attempt against an ID nobody holds is counted exactly like one
+-- against a real account, and what was typed may be a UMS password in the wrong
+-- box, which must never be stored (design rules §2, rule 5). `client` is the
+-- network address the request came from.
+CREATE TABLE IF NOT EXISTS login_attempts (
+    attempt_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    login_key  TEXT NOT NULL,
+    client     TEXT NOT NULL,
+    at         TEXT NOT NULL,
+    -- pending while the code is being compared, then failed or ok. A cleared row
+    -- no longer counts: a correct code clears its own address's failures.
+    outcome    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_login_attempts_key ON login_attempts(login_key, at);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_client ON login_attempts(client, at);
 """
 
 # Every access code has this shape: a fixed prefix and two groups of four. Short
@@ -107,8 +130,23 @@ CODE_BODY_LENGTH = 8
 # A registration number, or a short staff ID such as "hod.cse".
 LOGIN_ID_SHAPE = re.compile(r"[a-z0-9][a-z0-9._-]{2,39}")
 
+# Wrong codes from one network address against one login ID before that address
+# is locked out of that ID. Keyed on the pair, not the ID alone: a lock that any
+# stranger can trigger is a way to keep the Head of Department out of the portal
+# during a review, and "five wrong codes" is all it would take.
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_MINUTES = 15
+# Wrong codes against one login ID from every address together. Past this the ID is
+# locked everywhere and the Internal Team is told: many addresses trying one ID is
+# a distributed guess, and the per-address lock alone would let it continue.
+MAX_FAILED_PER_ACCOUNT = 30
+ACCOUNT_LOCK_MINUTES = 60
+# Wrong codes from one address across every login ID. Past this the address is
+# refused for a while whatever ID it names: that is someone trying IDs, not a
+# person who mistyped their own.
+MAX_FAILED_PER_CLIENT = 20
+# Attempt rows older than this are deleted. Longer than every window above.
+ATTEMPT_RETENTION_HOURS = 24
 
 # scrypt at the interactive-login setting from the scrypt paper: about 16 MB and a
 # few tens of milliseconds per check. Nothing to a person signing in; a great deal
@@ -145,14 +183,46 @@ DEMO_SWITCHED_OFF = (
     "access code of your own."
 )
 
+TOO_MANY_FROM_HERE = (
+    "Too many sign-in attempts from this device. Wait {minutes} minute{plural} and "
+    "try again, or ask the Internal Team for help."
+)
+
 DEMO_ENV = "PORTAL_DEMO_ACCOUNTS"
 OPEN_SIGN_IN_ENV = "PORTAL_OPEN_SIGN_IN"
 SYSTEM_ACTOR = "system"
 
+# What PORTAL_DEMO_ACCOUNTS may say. Unset means off: a demo code is published in
+# this file and in the README, so a server that forgot the switch must not be a
+# server anyone can walk into as the Internal Team.
+DEMO_OFF = "off"
+DEMO_STUDENTS = "students"
+DEMO_ALL = "all"
+
+
+def demo_mode() -> str:
+    """Which published demo accounts may sign in: off, students, or all.
+
+    ``students`` is the setting for letting outsiders try the portal: they get the
+    student desk, and every staff desk still needs a code the Internal Team issued.
+    """
+    raw = os.environ.get(DEMO_ENV, "").strip().lower()
+    if raw in {"1", "true", "yes", "on", "all"}:
+        return DEMO_ALL
+    if raw in {"students", "student"}:
+        return DEMO_STUDENTS
+    return DEMO_OFF
+
 
 def demo_accounts_enabled() -> bool:
-    """Whether the published demo accounts exist and may sign in. On unless set to 0."""
-    return os.environ.get(DEMO_ENV, "1").strip().lower() not in {"0", "false", "no", "off"}
+    """Whether any published demo account may sign in. Off unless switched on."""
+    return demo_mode() != DEMO_OFF
+
+
+def demo_allows(role: Role) -> bool:
+    """Whether a demo account holding this role may sign in under the current mode."""
+    mode = demo_mode()
+    return mode == DEMO_ALL or (mode == DEMO_STUDENTS and role is Role.STUDENT)
 
 
 def open_sign_in_enabled() -> bool:
@@ -182,6 +252,17 @@ def normalise_login_id(raw: str) -> str | None:
     """The login ID as stored (lower case, trimmed), or None when it cannot be one."""
     folded = raw.strip().lower()
     return folded if LOGIN_ID_SHAPE.fullmatch(folded) else None
+
+
+def login_key(raw: str) -> str:
+    """What a sign-in attempt is counted under: a keyed hash of the typed login ID.
+
+    Whatever was typed, shaped like an ID or not, known or not. The hash is keyed
+    with the server's secret, so the table of attempts cannot be turned back into
+    the strings people typed by hashing guesses.
+    """
+    folded = " ".join(str(raw).split()).lower()[:120]
+    return keyed_digest("login-attempt", folded)[:32]
 
 
 def issue_code() -> str:
@@ -298,14 +379,20 @@ class SignInRefused(AccountError):
 class LockedOut(AccountError):
     """Too many wrong codes. Carries when the lock lifts."""
 
-    def __init__(self, until: str) -> None:
+    def __init__(self, until: str, *, from_here: bool = False) -> None:
         self.until = until
+        self.from_here = from_here
         remaining = datetime.fromisoformat(until) - datetime.now(UTC)
         minutes = max(1, -(-int(remaining.total_seconds()) // 60))  # rounded up
-        super().__init__(
-            f"Too many wrong codes for this login ID. Try again in {minutes} "
-            f"minute{'s' if minutes != 1 else ''}, or ask the Internal Team to issue a new code."
-        )
+        plural = "s" if minutes != 1 else ""
+        if from_here:
+            message = TOO_MANY_FROM_HERE.format(minutes=minutes, plural=plural)
+        else:
+            message = (
+                f"Too many wrong codes for this login ID. Try again in {minutes} "
+                f"minute{plural}, or ask the Internal Team to issue a new code."
+            )
+        super().__init__(message)
 
 
 class AccountNotFound(AccountError, LookupError):
@@ -581,6 +668,8 @@ class AccountDirectory:
             spec = _DEMO_BY_LOGIN.get(account.login_id)
             if spec is None or not account.is_demo or not account.is_active:
                 continue
+            if not demo_allows(account.role):
+                continue
             listing.append(
                 {
                     "login_id": account.login_id,
@@ -659,65 +748,260 @@ class AccountDirectory:
 
     # -- signing in ----------------------------------------------------------
 
-    def authenticate(self, login_id: str, access_code: str) -> Account:
+    def authenticate(self, login_id: str, access_code: str, client: str = "") -> Account:
         """The account these credentials open, or the reason they open nothing.
 
         The code's shape is checked first and on its own. Something that is not a
         code - a UMS password, most likely - is refused there, before it is hashed,
         compared or written anywhere.
+
+        Then the attempt is counted, and only then compared. Counting first is what
+        makes the limits hold against a burst: fifty requests sent in the same
+        instant are fifty rows, so the sixth one is refused before its code is ever
+        looked at, where counting afterwards would have let all fifty through. An
+        unknown login ID is counted and locked exactly like a real one, so neither
+        the answer nor the lockout tells anyone which IDs exist.
         """
         code = normalise_code(access_code)
         if code is None:
             raise NotAnAccessCode(NOT_A_CODE)
 
+        where = security_log.clean(client, 64) or "unknown"
+        key = login_key(login_id)
         account = self.get(login_id)
-        if account is None:
-            _digest(code, _DUMMY_SALT)  # the same cost as a wrong code
-            raise SignInRefused(NO_MATCH)
-        if account.locked():
-            raise LockedOut(account.locked_until)
+        attempt = self._reserve_attempt(key, where, account)
 
-        row = self._connection.execute(
-            "SELECT code_salt, code_hash FROM accounts WHERE login_id = ?", (account.login_id,)
-        ).fetchone()
-        if not _matches(code, row["code_salt"], row["code_hash"]):
-            self._record_failure(account)
+        matched = False
+        try:
+            if account is None:
+                _digest(code, _DUMMY_SALT)  # the same cost as a wrong code
+            else:
+                row = self._connection.execute(
+                    "SELECT code_salt, code_hash FROM accounts WHERE login_id = ?",
+                    (account.login_id,),
+                ).fetchone()
+                matched = _matches(code, row["code_salt"], row["code_hash"])
+        finally:
+            if not matched:
+                self._record_failure(account, key, where, attempt)
+
+        if not matched:
             raise SignInRefused(NO_MATCH)
+        assert account is not None  # matched implies an account
         if not account.is_active:
+            self._settle(attempt, "refused")
             raise SignInRefused(NO_MATCH)
-        if account.is_demo and not demo_accounts_enabled():
+        if account.is_demo and not demo_allows(account.role):
+            self._settle(attempt, "refused")
             raise SignInRefused(DEMO_SWITCHED_OFF)
 
-        if account.failed_attempts or account.locked_until:
-            with self._connection:
-                self._connection.execute(
-                    "UPDATE accounts SET failed_attempts = 0, locked_until = '' WHERE login_id = ?",
-                    (account.login_id,),
-                )
+        with self._connection as connection:
+            connection.execute(
+                "UPDATE login_attempts SET outcome = 'ok' WHERE attempt_id = ?", (attempt,)
+            )
+            # A correct code clears this address's own wrong ones. Other addresses'
+            # stay counted: someone else guessing is not answered by this person
+            # signing in.
+            connection.execute(
+                "UPDATE login_attempts SET outcome = 'cleared'"
+                " WHERE login_key = ? AND client = ? AND outcome = 'failed'",
+                (key, where),
+            )
+            connection.execute(
+                "UPDATE accounts SET failed_attempts = 0 WHERE login_id = ?",
+                (account.login_id,),
+            )
         return account
 
-    def _record_failure(self, account: Account) -> None:
-        """Count one wrong code; lock the account when the count reaches the limit."""
-        attempts = account.failed_attempts + 1
-        with self._connection:
-            if attempts >= MAX_FAILED_ATTEMPTS:
-                until = _stamp(datetime.now(UTC) + timedelta(minutes=LOCKOUT_MINUTES))
-                self._connection.execute(
-                    "UPDATE accounts SET failed_attempts = 0, locked_until = ? WHERE login_id = ?",
-                    (until, account.login_id),
+    # -- counting attempts ----------------------------------------------------
+
+    def _begin_immediate(self) -> sqlite3.Connection:
+        """This thread's connection, inside a write transaction taken now.
+
+        IMMEDIATE takes the database's write lock at BEGIN rather than at the first
+        write, so two attempts cannot both read a count of four and both go ahead.
+        """
+        connection = self._connection
+        if connection.in_transaction:  # pragma: no cover - every method commits its own
+            connection.commit()
+        connection.execute("BEGIN IMMEDIATE")
+        return connection
+
+    def _reserve_attempt(self, key: str, client: str, account: Account | None) -> int:
+        """Write a pending attempt and return its id, or raise LockedOut first.
+
+        Three limits, each a count of wrong codes (a pending attempt counts as one
+        until it is settled): this address against this login ID, this login ID
+        from everywhere, and this address against every login ID.
+        """
+        now = datetime.now(UTC)
+        stamp = _stamp(now)
+        counted = "outcome IN ('pending', 'failed')"
+        connection = self._begin_immediate()
+        try:
+            self._prune_attempts(connection, now)
+            if account is not None:
+                held = connection.execute(
+                    "SELECT locked_until FROM accounts WHERE login_id = ?", (account.login_id,)
+                ).fetchone()
+                if held is not None and held["locked_until"] > stamp:
+                    raise LockedOut(held["locked_until"])
+
+            pair_lock = self._lock_from(
+                connection,
+                f"SELECT at FROM login_attempts WHERE login_key = ? AND client = ?"
+                f" AND at > ? AND {counted} ORDER BY at DESC LIMIT 1 OFFSET ?",
+                (key, client, _stamp(now - timedelta(minutes=LOCKOUT_MINUTES)),
+                 MAX_FAILED_ATTEMPTS - 1),
+                timedelta(minutes=LOCKOUT_MINUTES),
+            )
+            if pair_lock is not None:
+                raise LockedOut(pair_lock)
+
+            everywhere = self._lock_from(
+                connection,
+                f"SELECT at FROM login_attempts WHERE login_key = ?"
+                f" AND at > ? AND {counted} ORDER BY at DESC LIMIT 1 OFFSET ?",
+                (key, _stamp(now - timedelta(minutes=ACCOUNT_LOCK_MINUTES)),
+                 MAX_FAILED_PER_ACCOUNT - 1),
+                timedelta(minutes=ACCOUNT_LOCK_MINUTES),
+            )
+            if everywhere is not None:
+                raise LockedOut(everywhere)
+
+            from_here = self._lock_from(
+                connection,
+                f"SELECT at FROM login_attempts WHERE client = ?"
+                f" AND at > ? AND {counted} ORDER BY at DESC LIMIT 1 OFFSET ?",
+                (client, _stamp(now - timedelta(minutes=LOCKOUT_MINUTES)),
+                 MAX_FAILED_PER_CLIENT - 1),
+                timedelta(minutes=LOCKOUT_MINUTES),
+            )
+            if from_here is not None:
+                raise LockedOut(from_here, from_here=True)
+
+            cursor = connection.execute(
+                "INSERT INTO login_attempts (login_key, client, at, outcome)"
+                " VALUES (?, ?, ?, 'pending')",
+                (key, client, stamp),
+            )
+            connection.commit()
+            return int(cursor.lastrowid)
+        except BaseException:
+            connection.rollback()
+            raise
+
+    @staticmethod
+    def _lock_from(
+        connection: sqlite3.Connection, query: str, parameters: tuple, window: timedelta
+    ) -> str | None:
+        """When a lock lifts, or None when the limit behind ``query`` is not reached.
+
+        ``query`` selects the Nth most recent counted failure. If there is one, N
+        failures fall inside the window, and the lock lasts until that one ages out.
+        """
+        row = connection.execute(query, parameters).fetchone()
+        if row is None:
+            return None
+        return _stamp(datetime.fromisoformat(row["at"]) + window)
+
+    _last_prune: float = 0.0
+
+    def _prune_attempts(self, connection: sqlite3.Connection, now: datetime) -> None:
+        """Delete attempt rows past every window, at most once a minute."""
+        moment = time.monotonic()
+        if moment - AccountDirectory._last_prune < 60:
+            return
+        AccountDirectory._last_prune = moment
+        connection.execute(
+            "DELETE FROM login_attempts WHERE at < ?",
+            (_stamp(now - timedelta(hours=ATTEMPT_RETENTION_HOURS)),),
+        )
+
+    def _settle(self, attempt: int, outcome: str) -> None:
+        """Record how one attempt ended."""
+        with self._connection as connection:
+            connection.execute(
+                "UPDATE login_attempts SET outcome = ? WHERE attempt_id = ?", (outcome, attempt)
+            )
+
+    def _record_failure(
+        self, account: Account | None, key: str, client: str, attempt: int
+    ) -> None:
+        """Count one wrong code, and say so when it reaches a limit.
+
+        The counts that decide are the attempt rows. What is written here besides is
+        what a person reads: the account's audit history, and the security log.
+        """
+        now = datetime.now(UTC)
+        pair_since = _stamp(now - timedelta(minutes=LOCKOUT_MINUTES))
+        account_since = _stamp(now - timedelta(minutes=ACCOUNT_LOCK_MINUTES))
+        with self._connection as connection:
+            connection.execute(
+                "UPDATE login_attempts SET outcome = 'failed' WHERE attempt_id = ?", (attempt,)
+            )
+            pair = connection.execute(
+                "SELECT count(*) FROM login_attempts WHERE login_key = ? AND client = ?"
+                " AND at > ? AND outcome IN ('pending', 'failed')",
+                (key, client, pair_since),
+            ).fetchone()[0]
+            everywhere = connection.execute(
+                "SELECT count(*) FROM login_attempts WHERE login_key = ?"
+                " AND at > ? AND outcome IN ('pending', 'failed')",
+                (key, account_since),
+            ).fetchone()[0]
+            from_here = connection.execute(
+                "SELECT count(*) FROM login_attempts WHERE client = ?"
+                " AND at > ? AND outcome IN ('pending', 'failed')",
+                (client, pair_since),
+            ).fetchone()[0]
+
+            if account is not None:
+                connection.execute(
+                    "UPDATE accounts SET failed_attempts = failed_attempts + 1 WHERE login_id = ?",
+                    (account.login_id,),
                 )
-                self._audit(
-                    account.login_id, "locked", SYSTEM_ACTOR, SYSTEM_ACTOR,
-                    f"{MAX_FAILED_ATTEMPTS} wrong codes; locked until {until}",
-                )
-                logger.warning(
-                    "Account %s locked after %d wrong codes.", account.subject_id, attempts
-                )
-            else:
-                self._connection.execute(
-                    "UPDATE accounts SET failed_attempts = ? WHERE login_id = ?",
-                    (attempts, account.login_id),
-                )
+                if pair == MAX_FAILED_ATTEMPTS:
+                    until = _stamp(now + timedelta(minutes=LOCKOUT_MINUTES))
+                    self._audit(
+                        account.login_id, "locked", SYSTEM_ACTOR, SYSTEM_ACTOR,
+                        f"{MAX_FAILED_ATTEMPTS} wrong codes from {client}; locked there "
+                        f"until {until}",
+                    )
+                if everywhere == MAX_FAILED_PER_ACCOUNT:
+                    until = _stamp(now + timedelta(minutes=ACCOUNT_LOCK_MINUTES))
+                    connection.execute(
+                        "UPDATE accounts SET locked_until = ? WHERE login_id = ?",
+                        (until, account.login_id),
+                    )
+                    self._audit(
+                        account.login_id, "locked", SYSTEM_ACTOR, SYSTEM_ACTOR,
+                        f"{MAX_FAILED_PER_ACCOUNT} wrong codes from several addresses; "
+                        f"locked everywhere until {until}",
+                    )
+
+        who = account.login_id if account is not None else "an unknown login ID"
+        if pair == MAX_FAILED_ATTEMPTS:
+            security_log.record(
+                "sign_in_locked", client=client, subject=who,
+                detail=f"{MAX_FAILED_ATTEMPTS} wrong codes for {who} from this address",
+            )
+        if everywhere == MAX_FAILED_PER_ACCOUNT:
+            security_log.record(
+                "account_locked", severity=security_log.CRITICAL, client=client, subject=who,
+                detail=f"{MAX_FAILED_PER_ACCOUNT} wrong codes for {who} from several addresses "
+                "within an hour: a distributed guess. Locked everywhere; a new code lifts it.",
+            )
+        if from_here == MAX_FAILED_PER_CLIENT:
+            security_log.record(
+                "address_throttled", severity=security_log.CRITICAL, client=client,
+                detail=f"{MAX_FAILED_PER_CLIENT} wrong codes from this address across login IDs",
+            )
+        if pair < MAX_FAILED_ATTEMPTS:
+            security_log.record(
+                "sign_in_failed", severity=security_log.INFO, client=client, subject=who,
+                detail=f"a wrong code for {who}",
+            )
 
     # -- the Internal Team's changes ---------------------------------------
 
@@ -837,6 +1121,11 @@ class AccountDirectory:
                 " is_demo = 0, failed_attempts = 0, locked_until = '', updated_at = ?"
                 " WHERE login_id = ?",
                 (salt, digest, stamp, stamp, account.login_id),
+            )
+            # Every lock on this ID lifts with the old code: whatever was being
+            # guessed no longer opens anything.
+            self._connection.execute(
+                "DELETE FROM login_attempts WHERE login_key = ?", (login_key(account.login_id),)
             )
             self._close_sessions(account)
             self._audit(account.login_id, "code_issued", Role.ADMIN.value, actor_id)

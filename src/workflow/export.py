@@ -196,6 +196,25 @@ def _sheet_title(category: Category) -> str:
     return " ".join(cleaned.split())[:MAX_TITLE]
 
 
+# What a spreadsheet reads as the start of a formula. A cell beginning with one of
+# these, typed by a student into a title or a name, would otherwise be written as a
+# live formula - =HYPERLINK(...) that sends the row somewhere when the Examination
+# department opens the sheet, or worse (OWASP: CSV/formula injection).
+FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r", "\n")
+
+
+def _as_text(cells) -> None:
+    """Store every text cell in a row as text, never as a formula."""
+    for cell in cells:
+        value = cell.value
+        if isinstance(value, str) and value.startswith(FORMULA_STARTS):
+            # Written as a plain string, and marked so Excel shows it as typed and
+            # does not re-read it as a formula when someone edits the cell.
+            cell.value = value
+            cell.data_type = "s"
+            cell.quotePrefix = True
+
+
 def to_xlsx(rows: list[DecisionRow], category: Category) -> bytes:
     """The rows as a single-sheet workbook, ready to be sent as a file.
 
@@ -219,6 +238,7 @@ def to_xlsx(rows: list[DecisionRow], category: Category) -> bytes:
 
     for row in rows:
         sheet.append(list(row.as_cells()))
+        _as_text(sheet[sheet.max_row])
 
     # A reader opening this in Excel should not have to widen a column to find the
     # registration number. Width follows the longest cell, capped so that one long

@@ -34,6 +34,7 @@ from src.workflow.models import (
     next_stage,
 )
 from tests.pdf_builder import NPTEL_CERTIFICATE_TEXT, make_pdf, make_scan
+from tests.sealing import sealed_body, student_headers
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
@@ -77,7 +78,7 @@ def sign_in(
 
 def create(client: TestClient, headers: dict[str, str], **overrides) -> str:
     """Create a draft and return its id."""
-    body = {**MOOC, **overrides}
+    body = sealed_body(client, headers, {**MOOC, **overrides})
     response = client.post("/api/nominations", json=body, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()["id"]
@@ -275,7 +276,7 @@ class TestSessions:
         field to the session is allowed - ``category`` is one - but it has to be
         done deliberately, with this line changed to say so.
         """
-        schema = client.get("/openapi.json").json()
+        schema = app.openapi()
         body = schema["components"]["schemas"]["SessionRequest"]["properties"]
         assert set(body) == {"role", "subject_id", "category"}
 
@@ -305,7 +306,7 @@ class TestEditingRules:
         nomination = create(client, student)
         updated = client.put(
             f"/api/nominations/{nomination}",
-            json={**MOOC, "title": "Edited"},
+            json=sealed_body(client, student, {**MOOC, "title": "Edited"}),
             headers=student,
         )
         assert updated.status_code == 200
@@ -318,7 +319,7 @@ class TestEditingRules:
 
         refused = client.put(
             f"/api/nominations/{nomination}",
-            json={**MOOC, "title": "Sneaky edit"},
+            json=sealed_body(client, student, {**MOOC, "title": "Sneaky edit"}),
             headers=student,
         )
         assert refused.status_code == 409
@@ -361,6 +362,9 @@ class TestEvidenceUpload:
         "dossier",
         "visual_assets",
         "note",
+        # This server's seal on the reading, checked when the draft carrying it is
+        # saved, so a reviewer reads what was read here (src/api/integrity.py).
+        "seal",
     }
 
     def test_a_digital_pdf_is_read_and_costs_nothing(self, client: TestClient) -> None:
@@ -544,6 +548,7 @@ class TestVerificationChecks:
         """RPL turns on the academic record, so the CGPA is what a reviewer confirms."""
         prepared = client.post(
             "/api/prepare",
+            headers=student_headers(client),
             json={
                 "profile": {"cgpa": 8.42, "year_of_study": 3, "current_term_number": 6},
                 "achievement": {
@@ -569,6 +574,7 @@ class TestVerificationChecks:
         """
         prepared = client.post(
             "/api/prepare",
+            headers=student_headers(client),
             json={"achievement": {"category": "nptel_mooc", "title": "ML"}},
         ).json()
         labels = " ".join(p["label"] for p in prepared["verification_points"]).lower()
@@ -714,6 +720,7 @@ class TestReadDocumentsMoveTheMeter:
 
         prepared = client.post(
             "/api/prepare",
+            headers=student_headers(client),
             json={
                 "profile": {"cgpa": 8.4},
                 "achievement": {"category": "nptel_mooc"},

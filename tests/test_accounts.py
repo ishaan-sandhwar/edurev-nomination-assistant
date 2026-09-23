@@ -33,6 +33,7 @@ from src.workflow.accounts import (
 )
 from src.workflow.models import Role
 from src.workflow.store import get_store
+from tests.sealing import sealed_body
 
 MOOC = {
     "category": "nptel_mooc",
@@ -114,7 +115,7 @@ class TestAccessCodes:
 
     def test_the_login_body_has_exactly_two_fields(self, client: TestClient) -> None:
         """Pinned, like the session body: the one secret field is an access code."""
-        schema = client.get("/openapi.json").json()
+        schema = app.openapi()
         body = schema["components"]["schemas"]["LoginRequest"]["properties"]
         assert set(body) == {"login_id", "access_code"}
 
@@ -339,7 +340,8 @@ class TestWhoPassedIt:
         """A nomination the demo Head of Department has passed to the NPTEL Incharge."""
         code = new_account(Role.STUDENT, student_login)
         student = log_in(client, student_login, code)
-        created = client.post("/api/nominations", json=MOOC, headers=student)
+        body = sealed_body(client, student, MOOC)
+        created = client.post("/api/nominations", json=body, headers=student)
         assert created.status_code == 201, created.text
         nomination = created.json()["id"]
         act(client, student, nomination, "submit")

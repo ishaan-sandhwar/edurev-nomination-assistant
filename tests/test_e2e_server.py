@@ -64,6 +64,8 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         "NOMINATION_DB": str(database),
         "PORTAL_OPEN_SIGN_IN": "1",
         "PORTAL_DEMO_ACCOUNTS": "1",
+        # Every test here signs in from one address; the limiter has its own tests.
+        "PORTAL_RATE_LIMIT": "0",
     }
     process = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "src.api.main:app",
@@ -154,11 +156,31 @@ def queue_ids(http: httpx.Client, headers: dict[str, str]) -> list[str]:
     return [item["id"] for item in listed]
 
 
-def test_the_server_starts_and_serves_its_own_schema(http: httpx.Client) -> None:
-    """The command in the README produces a working server, not just a working app."""
+def test_the_server_starts_and_keeps_its_route_map_to_itself(http: httpx.Client) -> None:
+    """The command in the README produces a working server, not just a working app.
+
+    The API explorer and its schema are off unless PORTAL_API_DOCS is set: a map of
+    every route is the first thing anyone probing this server would ask for. The
+    routes themselves are there - one refuses for want of a session, not a 404.
+    """
     assert http.get("/api/health").status_code == 200
-    paths = http.get("/openapi.json").json()["paths"]
-    assert "/api/nominations/{nomination_id}/actions" in paths
+    for path in ("/openapi.json", "/docs", "/redoc"):
+        assert http.get(path).status_code == 404, path
+    assert http.post("/api/nominations/x/actions", json={}).status_code == 401
+
+
+def test_every_answer_carries_the_security_headers(http: httpx.Client) -> None:
+    """Checked on the wire, where the middleware order is the real one."""
+    response = http.get("/api/health")
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_a_host_this_server_is_not_is_refused(http: httpx.Client) -> None:
+    """DNS rebinding arrives with somebody else's host name; it gets a 400."""
+    assert http.get("/api/health", headers={"Host": "attacker.example"}).status_code == 400
 
 
 def test_a_route_without_a_session_is_refused_over_http(http: httpx.Client) -> None:
@@ -257,6 +279,7 @@ def test_a_prepared_draft_reaches_no_verdict(http: httpx.Client) -> None:
     """design rules §2, rules 1 and 2: the response prepares, and says so."""
     response = http.post(
         "/api/prepare",
+        headers=headers_for(http, "student", "e2e-prepare"),
         json={
             "profile": {"cgpa": 8.2, "attendance_excluding_bonus": 78.0},
             "achievement": {"category": "nptel_mooc", "title": "Introduction to Machine Learning"},

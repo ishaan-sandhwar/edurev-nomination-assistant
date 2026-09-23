@@ -17,9 +17,21 @@ is forced off here and a test that wants one turns it on for itself.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
-from src.workflow.store import Store, set_store
+# The server's secret, fixed for the suite and set before anything reads it, so no
+# test run writes a key file under outputs/ and every seal a test makes is checked
+# against the same key the app uses (src/workflow/server_key.py). A server started
+# by a test in a subprocess inherits it.
+TEST_SECRET = "5e" * 32
+os.environ["PORTAL_SECRET_KEY"] = TEST_SECRET
+# The Starlette test client sends "Host: testserver", a name the host check does not
+# know. A real server needs a real name, or a private address, and nothing else.
+os.environ["PORTAL_ALLOWED_HOSTS"] = "testserver"
+
+from src.workflow.store import Store, set_store  # noqa: E402 - after the environment above
 
 # Everything that can open a socket. Forced off for every test; a test that wants
 # one sets it with its own monkeypatch, which runs after this.
@@ -53,11 +65,22 @@ def developer_door_open(monkeypatch: pytest.MonkeyPatch) -> None:
     POST /api/session - a role and a handle, no code - is served only when
     PORTAL_OPEN_SIGN_IN is set, and is off on every real server. The suite turns it
     on so the hundreds of workflow tests need no accounts; tests/test_accounts.py
-    turns it off again where the point is that it is shut. Demo accounts are left
-    at their default (on) whatever someone's .env says.
+    turns it off again where the point is that it is shut. Demo accounts are off by
+    default on a real server; the suite switches all of them on, whatever someone's
+    .env says, and the tests of the default unset it again.
     """
     monkeypatch.setenv("PORTAL_OPEN_SIGN_IN", "1")
-    monkeypatch.delenv("PORTAL_DEMO_ACCOUNTS", raising=False)
+    monkeypatch.setenv("PORTAL_DEMO_ACCOUNTS", "1")
+
+
+@pytest.fixture(autouse=True)
+def rate_limits_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hundreds of tests share one client address; the limiter is tested on its own.
+
+    tests/test_hardening.py switches it back on, with a fresh limiter, where the
+    point is that it refuses.
+    """
+    monkeypatch.setenv("PORTAL_RATE_LIMIT", "0")
 
 
 @pytest.fixture(autouse=True)

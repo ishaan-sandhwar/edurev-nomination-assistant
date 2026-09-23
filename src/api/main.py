@@ -24,19 +24,33 @@ Design notes worth keeping:
 from __future__ import annotations
 
 import logging
+import os
 import time
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.api import admin, portal
+from src.api.hardening import (
+    BodyLimitMiddleware,
+    RateLimitMiddleware,
+    SecurityHeadersMiddleware,
+    TrustedHostMiddleware,
+    client_address,
+)
+from src.api.integrity import seal_prepared
 from src.api.models import PrepareRequest
-from src.api.security import TOKEN_HEADER
+from src.api.security import TOKEN_HEADER, StudentSession
 from src.api.serialize import eligibility_to_json, packet_to_json, review_to_json, to_json
 from src.committee import local_polish
 from src.committee.note import note_to_json, read_note
@@ -52,6 +66,7 @@ from src.mapping import syllabus
 from src.mapping.corpus import CourseCorpus, load_corpus
 from src.mapping.retrieval import EmbeddingRetriever, Retriever, TfidfRetriever
 from src.schemas import Category
+from src.workflow import security_log
 
 # The app object is built at import time, so the environment is read first.
 load_env()
@@ -67,19 +82,38 @@ FIXTURE_CORPUS_PATH = PROJECT_ROOT / "tests" / "fixtures" / "courses_synthetic.j
 # for http://192.168.x.x:5173, and a fixed loopback allowlist blocks every request
 # it makes before the request leaves the handset.
 #
-# Only loopback and the three private ranges are accepted, on any port. A public
-# origin never matches. Production serves the built bundle from the same origin
-# and makes no cross-origin request at all.
+# Only loopback and the three private ranges are accepted, and only on the ports
+# Vite serves from (dev 5173/5174, preview 4173). A public origin never matches,
+# and neither does some other program on the same network - a page on
+# http://192.168.1.50:8080 is not this portal. Production serves the built bundle
+# from the same origin and makes no cross-origin request at all.
 DEV_ORIGIN_PATTERN = (
-    r"^http://("
+    r"^https?://("
     r"localhost"
     r"|127\.\d{1,3}\.\d{1,3}\.\d{1,3}"
     r"|\[::1\]"
     r"|10\.\d{1,3}\.\d{1,3}\.\d{1,3}"
     r"|192\.168\.\d{1,3}\.\d{1,3}"
     r"|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"
-    r")(:\d+)?$"
+    r"):(5173|5174|4173)$"
 )
+# Other origins that may call this API from a browser, comma-separated - a tunnel
+# serving the dev frontend, say. Unset is the right value for a built frontend.
+CORS_ORIGINS_ENV = "PORTAL_CORS_ORIGINS"
+# FastAPI's interactive API explorer (/docs, /redoc, /openapi.json). Off unless set:
+# it is a map of every route and every field, which is a gift to anyone probing.
+API_DOCS_ENV = "PORTAL_API_DOCS"
+
+
+def _api_docs_enabled() -> bool:
+    """Whether /docs, /redoc and /openapi.json are served."""
+    return os.environ.get(API_DOCS_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _cors_origins() -> list[str]:
+    """The extra origins named in PORTAL_CORS_ORIGINS."""
+    raw = os.environ.get(CORS_ORIGINS_ENV, "")
+    return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
 
 DISCLAIMER = (
     "This service prepares a draft. It never approves, rejects, submits, or writes "
@@ -120,18 +154,23 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     yield
 
 
+_docs = _api_docs_enabled()
 app = FastAPI(
     title="EDU Revolution nomination assistant",
     description=DISCLAIMER,
     version="0.1.0",
     lifespan=lifespan,
+    docs_url="/docs" if _docs else None,
+    redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
 )
 
 app.add_middleware(
     CORSMiddleware,
+    allow_origins=_cors_origins(),
     allow_origin_regex=DEV_ORIGIN_PATTERN,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Content-Type", TOKEN_HEADER],
     # A browser hides every response header but the safelisted six from the page
     # that fetched it. The decision sheet is served cross-origin in development
@@ -141,6 +180,13 @@ app.add_middleware(
     # is a row count the page could have derived from its own queue.
     expose_headers=["Content-Disposition", "X-Decision-Count"],
 )
+# Added innermost first: each wraps everything added before it, so a request meets
+# them in the reverse order - headers on every answer, then the host check, the
+# rate limit and the body limit, and only then CORS and a route (src/api/hardening.py).
+app.add_middleware(BodyLimitMiddleware)
+app.add_middleware(RateLimitMiddleware)
+app.add_middleware(TrustedHostMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
 
 # Both portals. Authorization lives on the routes themselves, not here.
 app.include_router(portal.router)
@@ -329,8 +375,14 @@ def checklist(category: Category) -> dict[str, Any]:
 
 
 @app.post("/api/prepare")
-def prepare(request: PrepareRequest) -> dict[str, Any]:
-    """Evaluate one nomination end to end and return every panel in one response."""
+def prepare(request: PrepareRequest, session: StudentSession) -> dict[str, Any]:
+    """Evaluate one nomination end to end and return every panel in one response.
+
+    Behind a student session, and sealed for that student (``src/api/integrity.py``):
+    the browser carries this result back when the draft is saved, and the seal is
+    how the save route knows the eligibility a reviewer will read is the one this
+    server computed, not one edited on the way.
+    """
     from src.eligibility.engine import evaluate_all
 
     profile = request.profile.to_domain()
@@ -374,7 +426,9 @@ def prepare(request: PrepareRequest) -> dict[str, Any]:
     if request.include_mapping:
         payload["mapping"] = suggest_courses(achievement, request.mapping_top_k)
 
-    return payload
+    # Sealed in the shape it is sent in, so what the browser returns is compared
+    # with exactly what it was given.
+    return seal_prepared(jsonable_encoder(payload), session.subject_id, achievement.category.value)
 
 
 def suggest_courses(achievement, top_k: int) -> dict[str, Any]:
@@ -440,9 +494,53 @@ def suggest_courses(achievement, top_k: int) -> dict[str, Any]:
 
 
 @app.exception_handler(FileNotFoundError)
-def corpus_missing(_request, error: FileNotFoundError) -> HTTPException:
-    """A missing corpus is a configuration problem, not a bad request."""
-    raise HTTPException(status_code=503, detail=str(error)) from error
+def corpus_missing(_request, error: FileNotFoundError) -> JSONResponse:
+    """A missing corpus is a configuration problem, not a bad request.
+
+    The path is logged and not sent: a file path in a response tells a stranger
+    where this server keeps its data.
+    """
+    logger.error("A file the server needs is missing: %s", error)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "The server is missing a file it needs. Tell the Internal Team."},
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def refused(request: Request, error: StarletteHTTPException):
+    """Every refusal a route raises, answered as FastAPI would, and a probe noted.
+
+    A 404 on a nomination is what a student trying other students' ids gets -
+    visibility answers a nomination someone may not see exactly like one that
+    does not exist - so a run of them from one address is worth the Internal
+    Team's eye. One or two are a stale link, which is why it is only information.
+    """
+    if error.status_code == 404 and request.url.path.startswith("/api/nominations/"):
+        security_log.record(
+            "nomination_not_found",
+            severity=security_log.INFO,
+            client=client_address(request.scope),
+            detail=f"{request.method} {request.url.path}",
+        )
+    return await http_exception_handler(request, error)
+
+
+@app.exception_handler(Exception)
+def unexpected(request: Request, error: Exception) -> JSONResponse:
+    """Any failure nobody anticipated: logged in full here, one line and a reference out.
+
+    A traceback in a response is a map of the code; the reference is enough for
+    the person reading the log to find this one.
+    """
+    reference = uuid.uuid4().hex[:10]
+    logger.error(
+        "Unhandled error %s on %s %s", reference, request.method, request.url.path, exc_info=error
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Something went wrong on the server. Reference {reference}."},
+    )
 
 
 # Last line of the module on purpose: a StaticFiles mount at "/" matches

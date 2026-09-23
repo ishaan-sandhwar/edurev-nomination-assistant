@@ -17,8 +17,10 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 
+from src.api.hardening import client_address
+from src.workflow import security_log
 from src.workflow.models import ROLE_LABELS, Role
 from src.workflow.store import Session, get_store
 
@@ -26,12 +28,15 @@ TOKEN_HEADER = "X-Session-Token"
 
 
 def current_session(
+    request: Request,
     x_session_token: Annotated[str | None, Header(alias=TOKEN_HEADER)] = None,
 ) -> Session:
     """The session behind the request, or 401.
 
     The message names the header rather than saying "unauthorized", because the
-    most common cause is a browser that has not opened a session yet.
+    most common cause is a browser that has not opened a session yet. A token that
+    resolves to nothing is written to the security log - a tab whose session
+    expired sends one or two, a script guessing tokens sends thousands.
     """
     if not x_session_token:
         raise HTTPException(
@@ -41,6 +46,12 @@ def current_session(
 
     session = get_store().resolve_session(x_session_token)
     if session is None:
+        security_log.record(
+            "session_refused",
+            severity=security_log.INFO,
+            client=client_address(request.scope),
+            detail=f"a token that opens no session, on {request.url.path}",
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="This session is not open. Sign in again.",
@@ -60,9 +71,17 @@ def require(*roles: Role):
     """
     permitted = frozenset(roles)
 
-    def guard(session: CurrentSession) -> Session:
+    def guard(request: Request, session: CurrentSession) -> Session:
         """Refuse a session whose role is not in the permitted set."""
         if session.role not in permitted:
+            # A student's session asking for a reviewer's route is either a stale
+            # tab or somebody trying the door; either way the Internal Team sees it.
+            security_log.record(
+                "role_refused",
+                client=client_address(request.scope),
+                subject=f"{session.role.value}:{session.subject_id}",
+                detail=f"{session.role.value} asked for {request.method} {request.url.path}",
+            )
             who = " or ".join(sorted(ROLE_LABELS[item] for item in permitted))
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

@@ -29,6 +29,7 @@ from src.committee.names import (
     to_json,
 )
 from src.schemas import FlagKind
+from tests.sealing import sealed_body
 from tests.test_portal import MOOC, sign_in
 
 
@@ -336,6 +337,7 @@ class TestOverHttp:
             "payload": {"eligibility": [], "packet": {}, "evidence": readings},
             "identity": {"full_name": stated} if stated else {},
         }
+        body = sealed_body(client, headers, body)
         created = client.post("/api/nominations", json=body, headers=headers)
         assert created.status_code == 201, created.text
         detail = client.get(f"/api/nominations/{created.json()['id']}", headers=headers)

@@ -26,6 +26,7 @@ import contextlib
 import json
 import logging
 import os
+import secrets
 import sqlite3
 import threading
 import uuid
@@ -48,6 +49,7 @@ from src.workflow.models import (
     TransitionError,
     next_stage,
 )
+from src.workflow.server_key import token_digest
 
 # Stages with no further review outstanding. Reaching one purges the evidence and
 # stamps the ledger, and those two happen in the same transaction as the move
@@ -217,6 +219,10 @@ CREATE TABLE IF NOT EXISTS checks (
     PRIMARY KEY (nomination_id, item_code)
 );
 
+-- One row per signed-in tab. `token` holds the SHA-256 of the token the browser
+-- carries, never the token: a copy of this file is not a way to sign in as
+-- anyone (server_key.token_digest). A session ends when it is closed, when it has
+-- been idle too long, or when it reaches its absolute lifetime, whichever is first.
 CREATE TABLE IF NOT EXISTS sessions (
     token      TEXT PRIMARY KEY,
     role       TEXT NOT NULL,
@@ -225,7 +231,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     -- every other role. An Incharge holds one category per session, so this is
     -- the scope of everything they can see and every action they can take.
     category   TEXT NOT NULL DEFAULT '',
-    opened_at  TEXT NOT NULL
+    opened_at  TEXT NOT NULL,
+    last_seen  TEXT NOT NULL DEFAULT '',
+    expires_at TEXT NOT NULL DEFAULT ''
 );
 
 -- The benefit catalogue the internal team maintains (src/admin/).
@@ -282,6 +290,62 @@ CREATE INDEX IF NOT EXISTS idx_captures_nomination ON issuer_captures(nomination
 # is deleted. A draft is prepared in one sitting - upload, read, save - so a day is
 # generous, and a picture nobody attached shows a name for no reason.
 STAGED_CAPTURE_HOURS = 24
+
+# How long a session lives. Idle: no request at all for this long ends it - an open
+# tab polls its queue every few seconds, so only a closed or abandoned tab gets
+# there. Absolute: however busy, a token stops working this long after sign-in, so
+# a token copied off a shared machine is worth hours, not weeks.
+SESSION_IDLE_MINUTES = 60
+SESSION_MAX_HOURS = 12
+# last_seen is written at most this often, so a tab polling every four seconds
+# costs one write a minute rather than fifteen.
+SESSION_TOUCH_SECONDS = 60
+# Sign-ins one account may hold open at once. Several tabs is normal; hundreds is a
+# script, and the oldest are closed to make room rather than the table growing.
+MAX_SESSIONS_PER_ACCOUNT = 20
+
+IDLE_ENV = "PORTAL_SESSION_IDLE_MINUTES"
+LIFETIME_ENV = "PORTAL_SESSION_MAX_HOURS"
+
+
+def _minutes_from_env(name: str, default: int, floor: int, ceiling: int) -> int:
+    """A whole-number setting from the environment, clamped to a sane range."""
+    raw = os.environ.get(name, "").strip()
+    try:
+        value = int(raw) if raw else default
+    except ValueError:
+        return default
+    return max(floor, min(ceiling, value))
+
+
+def session_idle() -> timedelta:
+    """How long a session may go without a request."""
+    return timedelta(minutes=_minutes_from_env(IDLE_ENV, SESSION_IDLE_MINUTES, 5, 24 * 60))
+
+
+def session_lifetime() -> timedelta:
+    """How long a session may live from sign-in, however busy."""
+    return timedelta(hours=_minutes_from_env(LIFETIME_ENV, SESSION_MAX_HOURS, 1, 72))
+
+
+# A file this big is not a certificate, and a packet this big is not a nomination.
+# Checked when a page is attached, because that is where the bytes are stored.
+MAX_EVIDENCE_FILES = 20
+MAX_EVIDENCE_BYTES_PER_STUDENT = 200 * 1024 * 1024
+# Drafts one student may hold at once. A draft costs a row and its pages; a student
+# preparing honestly has a handful, and a loop creating them has thousands.
+MAX_OPEN_DRAFTS = 40
+
+
+class LimitReached(ValueError):
+    """A write that would take a student past one of the limits above."""
+
+# The answer when two people move the same nomination at the same moment, and the
+# second one's view of it is already out of date.
+CHANGED_UNDERNEATH = (
+    "This nomination changed while you had it open. Reload it to see where it is "
+    "now, then decide again."
+)
 
 
 @dataclass(frozen=True)
@@ -435,6 +499,21 @@ class Store:
             connection.execute(
                 "ALTER TABLE sessions ADD COLUMN category TEXT NOT NULL DEFAULT ''"
             )
+        for column in ("last_seen", "expires_at"):
+            if column not in in_sessions:
+                logger.info("Adding the %s column to an existing sessions table.", column)
+                connection.execute(
+                    f"ALTER TABLE sessions ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
+                )
+        # Sessions written before tokens were stored hashed hold the token itself,
+        # 32 hex characters. They are dropped rather than hashed in place: a token
+        # that sat in this file in the clear may have been copied, and signing in
+        # again costs nothing. Rows without an expiry predate expiry and go too.
+        dropped = connection.execute(
+            "DELETE FROM sessions WHERE length(token) != 64 OR expires_at = ''"
+        ).rowcount
+        if dropped:
+            logger.info("Closed %d session(s) stored before tokens were hashed.", dropped)
 
         # A database written before the chain was corrected holds "hod" roles and
         # "hod_review" stages. Those strings are not members of the enums any
@@ -536,26 +615,82 @@ class Store:
                 f"{ROLE_LABELS[role]} does not."
             )
 
-        token = uuid.uuid4().hex
-        self._connection.execute(
-            "INSERT INTO sessions (token, role, subject_id, category, opened_at)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (token, role.value, subject_id, category.value if category else "", _now()),
-        )
-        self._connection.commit()
+        # 256 random bits. Handed to the browser once, here; the table keeps only
+        # its hash, so nothing read back out of the database is a way in.
+        token = secrets.token_urlsafe(32)
+        opened = datetime.now(UTC)
+        stamp = opened.isoformat(timespec="seconds")
+        expires = (opened + session_lifetime()).isoformat(timespec="seconds")
+        with self._connection as connection:
+            connection.execute(
+                "INSERT INTO sessions (token, role, subject_id, category, opened_at,"
+                " last_seen, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    token_digest(token),
+                    role.value,
+                    subject_id,
+                    category.value if category else "",
+                    stamp,
+                    stamp,
+                    expires,
+                ),
+            )
+            # The oldest sign-ins beyond the cap are closed, newest kept.
+            connection.execute(
+                "DELETE FROM sessions WHERE role = ? AND subject_id = ? AND token NOT IN ("
+                " SELECT token FROM sessions WHERE role = ? AND subject_id = ?"
+                " ORDER BY opened_at DESC, rowid DESC LIMIT ?)",
+                (role.value, subject_id, role.value, subject_id, MAX_SESSIONS_PER_ACCOUNT),
+            )
+            self._sweep_sessions(connection, opened)
         return Session(token=token, role=role, subject_id=subject_id, category=category)
 
+    @staticmethod
+    def _sweep_sessions(connection: sqlite3.Connection, now: datetime) -> None:
+        """Delete every session that has expired or gone idle, whoever held it."""
+        connection.execute(
+            "DELETE FROM sessions WHERE expires_at <= ? OR last_seen <= ?",
+            (
+                now.isoformat(timespec="seconds"),
+                (now - session_idle()).isoformat(timespec="seconds"),
+            ),
+        )
+
     def resolve_session(self, token: str) -> Session | None:
-        """The session behind a token, or None when there is not one."""
+        """The session behind a token, or None when there is none, or it has ended.
+
+        An expired or idle session is deleted as it is found, so a token that
+        stopped working stays stopped even if the clock is later wound back.
+        """
+        if not token or len(token) > 256:
+            return None
+        digest = token_digest(token)
         row = self._connection.execute(
-            "SELECT token, role, subject_id, category FROM sessions WHERE token = ?",
-            (token,),
+            "SELECT role, subject_id, category, last_seen, expires_at FROM sessions"
+            " WHERE token = ?",
+            (digest,),
         ).fetchone()
         if row is None:
             return None
+
+        now = datetime.now(UTC)
+        stamp = now.isoformat(timespec="seconds")
+        idle_since = (now - session_idle()).isoformat(timespec="seconds")
+        if row["expires_at"] <= stamp or row["last_seen"] <= idle_since:
+            with self._connection as connection:
+                connection.execute("DELETE FROM sessions WHERE token = ?", (digest,))
+            return None
+
+        touched = (now - timedelta(seconds=SESSION_TOUCH_SECONDS)).isoformat(timespec="seconds")
+        if row["last_seen"] <= touched:
+            with self._connection as connection:
+                connection.execute(
+                    "UPDATE sessions SET last_seen = ? WHERE token = ?", (stamp, digest)
+                )
+
         held = row["category"]
         return Session(
-            token=row["token"],
+            token=token,
             role=Role(row["role"]),
             subject_id=row["subject_id"],
             category=Category(held) if held else None,
@@ -563,8 +698,8 @@ class Store:
 
     def close_session(self, token: str) -> None:
         """Forget a token."""
-        self._connection.execute("DELETE FROM sessions WHERE token = ?", (token,))
-        self._connection.commit()
+        with self._connection as connection:
+            connection.execute("DELETE FROM sessions WHERE token = ?", (token_digest(token),))
 
     # -- nominations -------------------------------------------------------
 
@@ -577,6 +712,15 @@ class Store:
         identity: StudentIdentity | None = None,
     ) -> Nomination:
         """Start a draft. A draft is not a submission (design rules §2, rule 3)."""
+        drafts = self._connection.execute(
+            "SELECT count(*) FROM nominations WHERE student_id = ? AND stage = ?",
+            (student_id, Stage.DRAFT.value),
+        ).fetchone()[0]
+        if drafts >= MAX_OPEN_DRAFTS:
+            raise LimitReached(
+                f"You already have {drafts} drafts open. Submit or finish one of them "
+                "before starting another."
+            )
         stamp = _now()
         record = Nomination(
             id=uuid.uuid4().hex[:12],
@@ -630,18 +774,23 @@ class Store:
             raise KeyError(nomination_id)
         if record.stage is not Stage.DRAFT:
             raise TransitionError(NOT_A_DRAFT)
-        self._connection.execute(
-            "UPDATE nominations SET payload = ?, title = ?, identity = ?, updated_at = ?"
-            " WHERE id = ?",
-            (
-                json.dumps(payload),
-                title,
-                json.dumps(asdict(identity if identity is not None else record.identity)),
-                _now(),
-                nomination_id,
-            ),
-        )
-        self._connection.commit()
+        with self._connection as connection:
+            # Still a draft at the moment of writing, not only when it was read: a
+            # submission landing between the two must not be followed by an edit.
+            changed = connection.execute(
+                "UPDATE nominations SET payload = ?, title = ?, identity = ?, updated_at = ?"
+                " WHERE id = ? AND stage = ?",
+                (
+                    json.dumps(payload),
+                    title,
+                    json.dumps(asdict(identity if identity is not None else record.identity)),
+                    _now(),
+                    nomination_id,
+                    Stage.DRAFT.value,
+                ),
+            )
+            if changed.rowcount != 1:
+                raise TransitionError(NOT_A_DRAFT)
         return self.get(nomination_id)  # type: ignore[return-value]
 
     def visible_to(
@@ -772,10 +921,18 @@ class Store:
         held = self._held_for_learning(nomination_id) if settling else []
 
         with self._connection:
-            self._connection.execute(
-                "UPDATE nominations SET stage = ?, reason = ?, updated_at = ? WHERE id = ?",
-                (destination.value, reason.strip(), stamp, nomination_id),
+            # Compare-and-set on the stage this move was checked against. Two
+            # reviewers pressing different buttons on one nomination at the same
+            # moment would otherwise both pass the check above, both write, and
+            # leave a history holding two decisions of which only the last stuck.
+            # The second one now changes nothing and is told why.
+            moved = self._connection.execute(
+                "UPDATE nominations SET stage = ?, reason = ?, updated_at = ?"
+                " WHERE id = ? AND stage = ?",
+                (destination.value, reason.strip(), stamp, nomination_id, record.stage.value),
             )
+            if moved.rowcount != 1:
+                raise TransitionError(CHANGED_UNDERNEATH)
             self._connection.execute(
                 "INSERT INTO events (nomination_id, actor_role, actor_id, action, source,"
                 " destination, reason, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -854,8 +1011,39 @@ class Store:
         ``credential_id`` is whatever identifier Stage A read off the page; it is
         folded here so every row stores the comparable form and no caller has to
         remember to.
+
+        Only a draft takes a page. Once a nomination is submitted its packet is
+        what the Standing Committee reviewed, and a page that arrived after the
+        Committee passed it would reach the Category Incharge looking as though the
+        Committee had seen it. A returned nomination is reopened into a draft
+        first, which is where a missing page is added.
         """
+        record = self.get(nomination_id)
+        if record is None:
+            raise KeyError(nomination_id)
         with self._connection as connection:
+            if record.stage is not Stage.DRAFT:
+                raise TransitionError(NOT_A_DRAFT)
+            held = connection.execute(
+                "SELECT count(*) FROM evidence WHERE nomination_id = ? AND document_id != ?",
+                (nomination_id, document_id),
+            ).fetchone()[0]
+            if held >= MAX_EVIDENCE_FILES:
+                raise LimitReached(
+                    f"A nomination holds at most {MAX_EVIDENCE_FILES} pages. Remove one "
+                    "before adding another."
+                )
+            stored = connection.execute(
+                "SELECT coalesce(sum(length(e.body)), 0) FROM evidence e"
+                " JOIN nominations n ON n.id = e.nomination_id"
+                " WHERE n.student_id = ? AND NOT (e.nomination_id = ? AND e.document_id = ?)",
+                (record.student_id, nomination_id, document_id),
+            ).fetchone()[0]
+            if stored + len(body) > MAX_EVIDENCE_BYTES_PER_STUDENT:
+                raise LimitReached(
+                    "Your drafts already hold as many pages as one student can keep here. "
+                    "Submit a draft before attaching more."
+                )
             connection.execute(
                 """
                 INSERT INTO evidence (nomination_id, document_id, media_type, label,

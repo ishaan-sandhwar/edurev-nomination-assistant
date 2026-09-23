@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import re
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -42,11 +43,15 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Request,
     Response,
     UploadFile,
     status,
 )
+from fastapi.encoders import jsonable_encoder
 
+from src.api import integrity
+from src.api.hardening import client_address
 from src.api.models import (
     ActionRequest,
     CheckRequest,
@@ -113,7 +118,7 @@ from src.verification.signed_qr import (
 )
 from src.verification.simplilearn import check_simplilearn
 from src.verification.verify import verify_extraction
-from src.workflow import identity
+from src.workflow import identity, security_log
 from src.workflow.accounts import (
     LockedOut,
     NotAnAccessCode,
@@ -139,7 +144,14 @@ from src.workflow.models import (
 )
 from src.workflow.record_match import match_against_record
 from src.workflow.record_match import to_json as matches_to_json
-from src.workflow.store import NOT_A_DRAFT, Nomination, Session, Store, get_store
+from src.workflow.store import (
+    NOT_A_DRAFT,
+    LimitReached,
+    Nomination,
+    Session,
+    Store,
+    get_store,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -323,29 +335,65 @@ def _session_payload(session: Session) -> dict[str, Any]:
 
 
 @router.post("/api/login", status_code=status.HTTP_201_CREATED)
-def log_in(request: LoginRequest) -> dict[str, Any]:
+def log_in(request: LoginRequest, http: Request) -> dict[str, Any]:
     """Sign in with a login ID and the access code the Internal Team issued.
 
     The role - and for a Category Incharge, the one category held - comes from the
     account, not from the request, so nobody can sign in to a desk they were not
     given. The code's shape is checked before anything else: what fails it is not
     hashed, compared, stored or logged, and the refusal does not repeat it
-    (design rules §2, rule 5). Five wrong codes lock the account for fifteen
-    minutes, and an unknown ID gets the same answer as a wrong code.
+    (design rules §2, rule 5). Five wrong codes from one device lock that device out
+    of that login ID for fifteen minutes, many devices guessing one ID lock it
+    everywhere, and an unknown ID gets the same answers as a real one
+    (src/workflow/accounts.py).
     """
+    client = client_address(http.scope)
     try:
-        account = get_accounts().authenticate(request.login_id, request.access_code)
+        account = get_accounts().authenticate(
+            request.login_id, request.access_code, client=client
+        )
     except NotAnAccessCode as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
     except LockedOut as error:
-        raise HTTPException(status_code=429, detail=str(error)) from None
+        security_log.record(
+            "sign_in_while_locked",
+            severity=security_log.INFO,
+            client=client,
+            detail="a sign-in attempt refused by a lock, before its code was compared",
+        )
+        raise HTTPException(
+            status_code=429,
+            detail=str(error),
+            headers={"Retry-After": str(_seconds_until(error.until))},
+        ) from None
     except SignInRefused as error:
         logger.info("A sign-in was refused.")
         raise HTTPException(status_code=401, detail=str(error)) from None
 
     session = get_store().open_session(account.role, account.subject_id, account.category)
     logger.info("Signed in: %s as %s.", account.subject_id, account.role.value)
+    if account.role is not Role.STUDENT:
+        # Staff sign-ins are rare and each one opens a desk that decides; the
+        # Internal Team can see who opened which, from where.
+        security_log.record(
+            "staff_signed_in",
+            severity=security_log.INFO,
+            client=client,
+            subject=f"{account.role.value}:{account.subject_id}",
+            detail=f"{account.login_id} signed in as {account.role.value}",
+        )
     return {"token": session.token, **_session_payload(session), "note": SESSION_NOTE}
+
+
+def _seconds_until(stamp: str) -> int:
+    """Whole seconds from now until an ISO timestamp, at least one."""
+    from datetime import UTC, datetime
+
+    try:
+        remaining = datetime.fromisoformat(stamp) - datetime.now(UTC)
+    except ValueError:
+        return 60
+    return max(1, int(remaining.total_seconds()) + 1)
 
 
 @router.get("/api/login/demo-accounts")
@@ -667,7 +715,7 @@ async def extract_document(
     all_fields = _fields_with_dossier(extraction, dossier)
     visual_assets = extract_visual_assets(data)
 
-    return {
+    reading = {
         "document_id": extraction.document_id,
         "source_label": extraction.source_label,
         "route": extraction.route.value,
@@ -723,6 +771,10 @@ async def extract_document(
             "whether the document is genuine, and nothing here decides anything."
         ),
     }
+    # The browser holds this reading and sends it back inside the draft. Sealed for
+    # this student, so the fields and the issuer's answer a reviewer reads are the
+    # ones this server produced (src/api/integrity.py).
+    return integrity.seal_reading(jsonable_encoder(reading), session.subject_id)
 
 
 @router.get("/api/research/{document_id}")
@@ -754,6 +806,66 @@ def research_again(session: StudentSession, document_id: str) -> dict[str, Any]:
 
 
 PHOTO_MAX_EDGE = 320
+PHOTO_PREFIX = "data:image/jpeg;base64,"
+# A 320px JPEG at quality 82 is 20-40 KB. Anything far past that did not come out
+# of _reencoded_photo.
+MAX_PHOTO_BYTES = 200_000
+
+NOT_OUR_PHOTO = (
+    "The photograph has to be one uploaded through this portal. Upload it again "
+    "with the photo button."
+)
+
+
+def _reencoded_photo(data: bytes) -> bytes:
+    """``data`` decoded and saved again as a small JPEG, with no metadata of any kind.
+
+    Raises whatever Pillow raises for a file it cannot read.
+    """
+    from io import BytesIO
+
+    from PIL import Image
+
+    # Defence in depth behind the header check in ``validate_upload``. Pillow's
+    # own default is a warning, not a refusal, until twice this figure; setting
+    # it to the same ceiling makes an oversized image raise here rather than
+    # allocate.
+    Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+
+    image = Image.open(BytesIO(data))
+    image = image.convert("RGB")
+    image.thumbnail((PHOTO_MAX_EDGE, PHOTO_MAX_EDGE))
+    buffer = BytesIO()
+    image.save(buffer, format="JPEG", quality=82, optimize=True)
+    return buffer.getvalue()
+
+
+def _clean_photo(value: str) -> str:
+    """The stated photograph, re-encoded on this side, or a 422.
+
+    The identity's photo is a field the browser sends, and a reviewer's screen
+    draws it as an image. Without this it could be any address at all - a picture
+    on someone else's server, which would tell that server every time a reviewer
+    opened the nomination - or bytes that are not a picture. So only a JPEG data
+    URI is accepted, and it is decoded and saved again here whatever it contains.
+    """
+    import binascii
+
+    if not value:
+        return ""
+    if not value.startswith(PHOTO_PREFIX):
+        raise HTTPException(status_code=422, detail=NOT_OUR_PHOTO)
+    try:
+        raw = base64.b64decode(value[len(PHOTO_PREFIX):], validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=422, detail=NOT_OUR_PHOTO) from None
+    if len(raw) > MAX_PHOTO_BYTES or validate_upload(raw).detected_kind != "jpg":
+        raise HTTPException(status_code=422, detail=NOT_OUR_PHOTO)
+    try:
+        jpeg = _reencoded_photo(raw)
+    except Exception:  # noqa: BLE001 - any decoder failure is a photo we refuse
+        raise HTTPException(status_code=422, detail=NOT_OUR_PHOTO) from None
+    return PHOTO_PREFIX + base64.standard_b64encode(jpeg).decode("ascii")
 
 
 @router.post("/api/photo")
@@ -782,31 +894,17 @@ async def upload_photo(
         )
 
     try:
-        from io import BytesIO
-
-        from PIL import Image
-
-        # Defence in depth behind the header check in ``validate_upload``. Pillow's
-        # own default is a warning, not a refusal, until twice this figure; setting
-        # it to the same ceiling makes an oversized image raise here rather than
-        # allocate. The except below turns that into a 400.
-        Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
-
-        image = Image.open(BytesIO(data))
-        image = image.convert("RGB")
-        image.thumbnail((PHOTO_MAX_EDGE, PHOTO_MAX_EDGE))
-        buffer = BytesIO()
-        image.save(buffer, format="JPEG", quality=82, optimize=True)
+        jpeg = _reencoded_photo(data)
     except Exception as error:  # a decoder failure is a bad file, not a crash
         logger.warning("Photograph could not be read: %s", error)
         raise HTTPException(
             status_code=400, detail="That image could not be read."
         ) from error
 
-    encoded = base64.standard_b64encode(buffer.getvalue()).decode("ascii")
+    encoded = base64.standard_b64encode(jpeg).decode("ascii")
     return {
-        "photo": f"data:image/jpeg;base64,{encoded}",
-        "bytes": buffer.tell(),
+        "photo": f"{PHOTO_PREFIX}{encoded}",
+        "bytes": len(jpeg),
         "note": (
             "Reduced to a thumbnail and re-encoded, which removes EXIF - including "
             "any location the camera recorded. It is shown to the Standing "
@@ -992,19 +1090,107 @@ def _note_into(request: NominationRequest, original: str, english: str) -> dict[
     return payload
 
 
+# The checklist row a page was attached against, as the browser labels it: a
+# checklist code such as ACHIEVEMENT_CERTIFICATE.
+ATTACHED_FOR_SHAPE = re.compile(r"[A-Z0-9_]{1,64}")
+
+TAMPERED = (
+    "This draft was not saved, because part of what the portal prepared for it was "
+    "changed before it came back. Nothing was stored. Upload the pages again and "
+    "let the form refresh, then save."
+)
+STALE_PREPARED = (
+    "The eligibility check on this draft is from before you changed the category. "
+    "Wait a moment for it to refresh, then save again."
+)
+
+
+def _refuse_tampered(session: Session, http: Request, what: str) -> None:
+    """Refuse a draft whose prepared content does not carry this server's seal."""
+    security_log.record(
+        "draft_tampered",
+        severity=security_log.CRITICAL,
+        client=client_address(http.scope),
+        subject=f"{session.role.value}:{session.subject_id}",
+        detail=f"{what} did not match the seal this server put on it",
+    )
+    raise HTTPException(status_code=422, detail=TAMPERED)
+
+
+def _checked_payload(session: Session, request: NominationRequest, http: Request) -> dict[str, Any]:
+    """The draft's payload, once every part the server prepared is shown to be its own.
+
+    The payload travels through the student's browser, so it is the one place a
+    request could put words in this server's mouth - an issuer's confirmation, a
+    criterion marked met. Each part carries the seal it was given when it was
+    prepared (src/api/integrity.py): the prepared result from /api/prepare, bound
+    to this student and this category, and each page's reading from /api/extract,
+    bound to this student. A part whose seal does not match is refused. An empty
+    payload has nothing to seal and is accepted as it is.
+    """
+    payload = request.payload
+    evidence = payload.get("evidence")
+    if evidence is None:
+        evidence = []
+    if not isinstance(evidence, list):
+        _refuse_tampered(session, http, "the list of page readings")
+
+    prepared = integrity.sealed_part(payload, integrity.PREPARED_UNSEALED)
+    if (prepared or integrity.SEAL_KEY in payload) and not integrity.prepared_is_sealed(
+        payload, session.subject_id, request.category.value
+    ):
+        claimed = payload.get("claimed_category")
+        if (
+            isinstance(claimed, str)
+            and claimed != request.category.value
+            and integrity.prepared_is_sealed(payload, session.subject_id, claimed)
+        ):
+            raise HTTPException(status_code=422, detail=STALE_PREPARED)
+        _refuse_tampered(session, http, "the prepared eligibility and packet")
+
+    for number, item in enumerate(evidence, start=1):
+        if not isinstance(item, dict) or not integrity.reading_is_sealed(
+            item, session.subject_id
+        ):
+            _refuse_tampered(session, http, f"the reading of page {number}")
+        attached = item.get("attached_for")
+        if attached is not None and not (
+            isinstance(attached, str) and ATTACHED_FOR_SHAPE.fullmatch(attached)
+        ):
+            _refuse_tampered(session, http, f"the checklist row of page {number}")
+        for key in ("research", "suggested_categories"):
+            if item.get(key) is not None and not isinstance(item.get(key), dict):
+                _refuse_tampered(session, http, f"the {key} of page {number}")
+    return payload
+
+
+def _stated_identity(request: NominationRequest):
+    """The identity as the store keeps it, with the photograph re-encoded here."""
+    from dataclasses import replace
+
+    stated = request.identity.to_domain()
+    return replace(stated, photo=_clean_photo(stated.photo))
+
+
 @router.post("/api/nominations", status_code=status.HTTP_201_CREATED)
-def create_nomination(session: StudentSession, request: NominationRequest) -> dict[str, Any]:
+def create_nomination(
+    session: StudentSession, request: NominationRequest, http: Request
+) -> dict[str, Any]:
     """Save a prepared draft. A draft is not a submission (design rules §2, rule 3)."""
     original, english = _confirmed_note(request)
+    _checked_payload(session, request, http)
     payload = _note_into(request, original, english)
 
-    record = get_store().create(
-        student_id=session.subject_id,
-        category=request.category.value,
-        title=request.title,
-        payload=payload,
-        identity=request.identity.to_domain(),
-    )
+    try:
+        record = get_store().create(
+            student_id=session.subject_id,
+            category=request.category.value,
+            title=request.title,
+            payload=payload,
+            identity=_stated_identity(request),
+        )
+    except LimitReached as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
     return _serialise(record, session.role)
 
 
@@ -1514,6 +1700,11 @@ def read_nomination(session: WorkflowSession, nomination_id: str) -> dict[str, A
     }
 
 
+# What a check point's code looks like: identity:full_name, record:CGPA_MIN,
+# issuer:<document id>, names:packet.
+CHECK_CODE_SHAPE = re.compile(r"[A-Za-z0-9_.:\-]{1,120}")
+
+
 @router.put("/api/nominations/{nomination_id}/checks/{item_code}")
 def set_check(
     session: ReviewerSession,
@@ -1532,6 +1723,8 @@ def set_check(
     Reviewers only. A student cannot mark their own claim as checked, which is why
     this route takes a reviewer session rather than any session at all.
     """
+    if not CHECK_CODE_SHAPE.fullmatch(item_code):
+        raise HTTPException(status_code=422, detail="That is not a check point on any nomination.")
     store = get_store()
     if not store.can_see(
         session.role, session.subject_id, nomination_id, session.category
@@ -1554,7 +1747,7 @@ def set_check(
 
 @router.put("/api/nominations/{nomination_id}")
 def update_nomination(
-    session: StudentSession, nomination_id: str, request: NominationRequest
+    session: StudentSession, nomination_id: str, request: NominationRequest, http: Request
 ) -> dict[str, Any]:
     """Replace a draft's content. Only the owner, and only while it is a draft."""
     store = get_store()
@@ -1575,11 +1768,20 @@ def update_nomination(
     # student's original and the scan points dropped on the floor. The rule is
     # about what a reviewer ends up reading, and that is decided here.
     original, english = _confirmed_note(request)
+    # The category is fixed when a draft is created (it decides which Incharge
+    # will ever see it), so an edit's prepared result must be for that category.
+    if request.category.value != record.category:
+        raise HTTPException(
+            status_code=409,
+            detail="A draft's category is fixed when it is created. Start a new draft "
+            "for a different category.",
+        )
+    _checked_payload(session, request, http)
     payload = _note_into(request, original, english)
 
     try:
         updated = store.update_draft(
-            nomination_id, payload, request.title, request.identity.to_domain()
+            nomination_id, payload, request.title, _stated_identity(request)
         )
     except TransitionError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
@@ -1807,11 +2009,19 @@ async def attach_evidence(
     nomination_id: str,
     file: Annotated[UploadFile, File()],
 ) -> dict[str, Any]:
-    """Attach one already-read document to the student's own nomination."""
+    """Attach one already-read document to the student's own nomination.
+
+    Only while it is a draft: what the Standing Committee reviews is what the
+    Category Incharge later reads, so a submitted packet does not change
+    (``Store.attach_evidence``). Refused before the file is read, so a page sent
+    to a submitted nomination costs no parsing.
+    """
     store = get_store()
     record = store.get(nomination_id)
     if record is None or record.student_id != session.subject_id:
         raise HTTPException(status_code=404, detail="No such nomination.")
+    if record.stage is not Stage.DRAFT:
+        raise HTTPException(status_code=409, detail=NOT_A_DRAFT)
 
     data = await file.read()
     if len(data) > EVIDENCE_MAX_BYTES:
@@ -1838,18 +2048,23 @@ async def attach_evidence(
 
     extraction = extract(data, filename=file.filename or "", cache=_cache)
     credential_id = extraction.value("verification_id") or ""
-    store.attach_evidence(
-        nomination_id=nomination_id,
-        document_id=extraction.document_id,
-        media_type=media_type,
-        label=extraction.source_label,
-        body=data,
-        credential_id=credential_id,
-        # Carried so a decision can write the learning corpus without re-reading
-        # the file, at the one moment the page and the decision coexist.
-        document_type=extraction.document_type.value,
-        issuer=extraction.value("organization") or "",
-    )
+    try:
+        store.attach_evidence(
+            nomination_id=nomination_id,
+            document_id=extraction.document_id,
+            media_type=media_type,
+            label=extraction.source_label,
+            body=data,
+            credential_id=credential_id,
+            # Carried so a decision can write the learning corpus without re-reading
+            # the file, at the one moment the page and the decision coexist.
+            document_type=extraction.document_type.value,
+            issuer=extraction.value("organization") or "",
+        )
+    except TransitionError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+    except LimitReached as error:
+        raise HTTPException(status_code=413, detail=str(error)) from None
     # The picture of the issuer's page this file's upload produced, if there was
     # one, joins the nomination with the file. Taken from this server's own copy,
     # never from anything the browser sent.
