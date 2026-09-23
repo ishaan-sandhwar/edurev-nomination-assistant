@@ -18,6 +18,7 @@
 import { useState } from "react";
 import type { DocumentVerification } from "../api/types";
 import { IssuerPage } from "./IssuerPage";
+import { safeHref } from "../api/links";
 import "./Provenance.css";
 
 /* Which token family each tier borrows. Checkable and confirmed both read as
@@ -95,7 +96,7 @@ export function Provenance({ verification, onLink }: ProvenanceProps) {
 
       {link && (
         <p className="prov__link">
-          <a href={link.url} target="_blank" rel="noopener noreferrer">
+          <a href={safeHref(link.url)} target="_blank" rel="noopener noreferrer">
             {link.is_search_form ? "Open the issuer's verification page" : "Open the issuer's record"}
           </a>
           <span className="prov__instruction">{link.instruction}</span>

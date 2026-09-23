@@ -28,6 +28,7 @@
 import { useState } from "react";
 import { ApiError, polishNote } from "../api/client";
 import type { AchievementIn, NoteReading, PolishedNote } from "../api/types";
+import { safeHref } from "../api/links";
 import "./StudentNote.css";
 
 const MAX_NOTE_CHARS = 2000;
@@ -61,7 +62,7 @@ function NotePointers({ note }: { note: NoteReading | undefined }) {
         <ul className="note__links">
           {note.links.map((link) => (
             <li key={link.url} className="note__link">
-              <a href={link.url} target="_blank" rel="noopener noreferrer">
+              <a href={safeHref(link.url)} target="_blank" rel="noopener noreferrer">
                 {link.host}
               </a>
               {link.label && <span className="note__label">{link.label}</span>}

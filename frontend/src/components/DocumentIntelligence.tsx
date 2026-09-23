@@ -21,6 +21,7 @@
  */
 
 import type { ResearchFinding, ResearchSource, SuggestionSet } from "../api/types";
+import { safeHref } from "../api/links";
 import "./DocumentIntelligence.css";
 
 const STATUS_LINES: Record<ResearchFinding["status"], string> = {
@@ -95,7 +96,7 @@ export function DocumentIntelligence({ research, ranking, current, onChoose }: D
               <dd>
                 <span className="ddi__value">
                   {fact.link ? (
-                    <a href={fact.link} target="_blank" rel="noreferrer noopener">
+                    <a href={safeHref(fact.link)} target="_blank" rel="noreferrer noopener">
                       {fact.value}
                     </a>
                   ) : (

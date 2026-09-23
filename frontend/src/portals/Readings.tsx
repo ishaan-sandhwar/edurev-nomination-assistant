@@ -18,6 +18,7 @@
  */
 
 import type { ExtractionResult } from "../api/types";
+import { safeHref } from "../api/links";
 import "./Readings.css";
 
 const ROUTE_LABELS: Record<string, string> = {
@@ -82,7 +83,7 @@ export function Readings({ readings }: { readings: ExtractionResult[] }) {
               <div className="reading__verify">
                 <a
                   className="button button--primary"
-                  href={check.link.url}
+                  href={safeHref(check.link.url)}
                   target="_blank"
                   rel="noreferrer noopener"
                 >

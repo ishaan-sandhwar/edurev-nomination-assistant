@@ -1,0 +1,154 @@
+"""Start the portal the way it should face people who are trying to break it.
+
+    npm --prefix frontend run build     # once, after any frontend change
+    python scripts/serve.py             # http on port 8000, every interface
+    python scripts/serve.py --tls       # https on port 8443 (scripts/make_tls_cert.py first)
+
+What it does differently from ``uvicorn src.api.main:app --reload``:
+
+* **One origin.** The built frontend and the API come from the same port, so the
+  browser makes no cross-origin request at all and the page's Content Security
+  Policy applies (src/api/hardening.py). The Vite dev server is for development;
+  it is not something to put on a network full of people probing it.
+* **No reload, no banner.** A file written under ``src/`` does not restart the
+  server, and responses carry no ``Server: uvicorn`` header naming what to attack.
+* **Refuses an unsafe environment.** It will not start with the developer door
+  open (``PORTAL_OPEN_SIGN_IN``), and says so loudly when the published demo
+  accounts, the API explorer or the rate limits are switched to their open setting.
+* **Bounded connections.** Idle keep-alive sockets close after five seconds and the
+  number of open connections is capped, so a slow-loris client cannot hold them all.
+* **https on request**, with the certificate from ``scripts/make_tls_cert.py``.
+
+Behind a tunnel or a reverse proxy on this machine, pass ``--forwarded-header``
+(for Cloudflare, ``cf-connecting-ip``) and ``--allowed-host`` with the public
+name, so limits count the real client and the host check admits the tunnel.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+TLS_DIR = PROJECT_ROOT / "outputs" / "secrets" / "tls"
+DIST = PROJECT_ROOT / "frontend" / "dist" / "index.html"
+TRUTHY = {"1", "true", "yes", "on"}
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """The command line."""
+    parser = argparse.ArgumentParser(description="Serve the portal, hardened.")
+    parser.add_argument("--host", default="0.0.0.0", help="interface to listen on")
+    parser.add_argument("--port", type=int, default=None, help="8000, or 8443 with --tls")
+    parser.add_argument("--tls", action="store_true", help="serve https")
+    parser.add_argument("--cert", default=str(TLS_DIR / "cert.pem"))
+    parser.add_argument("--key", default=str(TLS_DIR / "key.pem"))
+    parser.add_argument("--max-connections", type=int, default=256)
+    parser.add_argument(
+        "--forwarded-header", default="",
+        help="a header naming the client, trusted only from this machine (e.g. cf-connecting-ip)",
+    )
+    parser.add_argument(
+        "--allowed-host", action="append", default=[],
+        help="a public host name this server answers to (a tunnel's name)",
+    )
+    parser.add_argument(
+        "--api-only", action="store_true", help="start even with no built frontend"
+    )
+    return parser.parse_args(argv)
+
+
+def _on(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in TRUTHY
+
+
+def preflight(args: argparse.Namespace) -> list[str]:
+    """Reasons not to start. Warnings are printed; these stop it."""
+    from src.workflow.accounts import DEMO_ALL, DEMO_STUDENTS, demo_mode
+
+    problems: list[str] = []
+    if _on("PORTAL_OPEN_SIGN_IN"):
+        problems.append(
+            "PORTAL_OPEN_SIGN_IN is set: anyone could open a session as any desk with no "
+            "code. Unset it - it exists for the test suite."
+        )
+    if not DIST.exists() and not args.api_only:
+        problems.append(
+            f"No built frontend at {DIST}. Run `npm --prefix frontend run build`, or pass "
+            "--api-only."
+        )
+    if args.tls and not (Path(args.cert).exists() and Path(args.key).exists()):
+        problems.append(
+            f"No certificate at {args.cert}. Run `python scripts/make_tls_cert.py` first."
+        )
+
+    mode = demo_mode()
+    if mode == DEMO_ALL:
+        print(
+            "WARNING: PORTAL_DEMO_ACCOUNTS is on for every desk. The Internal Team and "
+            "Committee demo codes are published in the README - anyone can sign in as "
+            "them. Use PORTAL_DEMO_ACCOUNTS=students, or issue real codes with "
+            "scripts/issue_access_code.py.",
+            file=sys.stderr,
+        )
+    elif mode == DEMO_STUDENTS:
+        print("Demo accounts: student desks only. Staff need issued codes.")
+    if _on("PORTAL_API_DOCS"):
+        print("WARNING: PORTAL_API_DOCS is on: /docs publishes every route.", file=sys.stderr)
+    if os.environ.get("PORTAL_RATE_LIMIT", "").strip().lower() in {"0", "false", "no", "off"}:
+        print("WARNING: PORTAL_RATE_LIMIT is off.", file=sys.stderr)
+    if not args.tls:
+        print(
+            "Note: plain http. On a shared network, codes and tokens can be read in "
+            "transit; use --tls."
+        )
+    return problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Check the environment, then run uvicorn with the hardened settings."""
+    from src.env import load as load_env
+
+    load_env()
+    args = parse_args(argv)
+    if args.forwarded_header:
+        os.environ["PORTAL_FORWARDED_HEADER"] = args.forwarded_header
+    if args.allowed_host:
+        existing = os.environ.get("PORTAL_ALLOWED_HOSTS", "")
+        os.environ["PORTAL_ALLOWED_HOSTS"] = ",".join(
+            item for item in [existing, *args.allowed_host] if item
+        )
+
+    problems = preflight(args)
+    if problems:
+        for problem in problems:
+            print(f"Not starting: {problem}", file=sys.stderr)
+        return 2
+
+    import uvicorn
+
+    os.chdir(PROJECT_ROOT)
+    port = args.port or (8443 if args.tls else 8000)
+    uvicorn.run(
+        "src.api.main:app",
+        host=args.host,
+        port=port,
+        server_header=False,
+        # The forwarded header is read by src/api/hardening.py, and only from this
+        # machine; uvicorn's own rewriting of the client address stays off.
+        proxy_headers=False,
+        timeout_keep_alive=5,
+        limit_concurrency=args.max_connections,
+        ssl_certfile=args.cert if args.tls else None,
+        ssl_keyfile=args.key if args.tls else None,
+        log_level="info",
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -40,6 +40,7 @@ import {
 } from "../api/client";
 import { DiscoveryPanel } from "./Discovery";
 import { PeoplePanel } from "./People";
+import { SecurityPanel } from "./Security";
 import { whenDay } from "./Shared";
 import type {
   AdminCategory,
@@ -420,6 +421,8 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
       <DiscoveryPanel />
 
       <PeoplePanel subjectId={subjectId} />
+
+      <SecurityPanel />
 
       {confirming && (
         <ConfirmDelete

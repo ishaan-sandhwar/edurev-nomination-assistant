@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import crest from "./assets/lpu-crest.png";
-import { readToken, signOut, whoAmI } from "./api/client";
+import { SESSION_ENDED, readToken, signOut, whoAmI } from "./api/client";
 import type {
   Identity as StudentDetails,
   ProfileIn,
@@ -72,6 +72,16 @@ export default function App() {
       .catch(() => setIdentity(null))
       .finally(() => setChecking(false));
     return () => controller.abort();
+  }, []);
+
+  /* A session can end while the tab is open: idle past its limit, past its
+     absolute lifetime, or signed out by the Internal Team. The client clears the
+     token when the server says so and raises this; the screen goes back to the
+     sign-in form rather than showing panels it can no longer refresh. */
+  useEffect(() => {
+    const ended = () => setIdentity(null);
+    window.addEventListener(SESSION_ENDED, ended);
+    return () => window.removeEventListener(SESSION_ENDED, ended);
   }, []);
 
   const enter = useCallback((session: SessionResponse) => {

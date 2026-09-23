@@ -31,6 +31,7 @@ import type {
   DiscoveryRunResult,
 } from "../api/types";
 import { whenDay } from "./Shared";
+import { safeHref } from "../api/links";
 import "./Discovery.css";
 
 const STATUS_LABEL: Record<DiscoveredStatus, string> = {
@@ -92,7 +93,7 @@ function RecipeCard({
           <h3 className="disc__issuer">{item.issuer_name || "Issuer not named"}</h3>
           <p className="disc__where">
             {item.portal_domain ? (
-              <a href={item.portal_url} target="_blank" rel="noopener noreferrer">
+              <a href={safeHref(item.portal_url)} target="_blank" rel="noopener noreferrer">
                 {item.portal_domain}
               </a>
             ) : (

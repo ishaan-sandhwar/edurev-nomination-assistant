@@ -1,0 +1,147 @@
+/* What the server refused, for the Internal Team.
+ *
+ * Every refusal the server makes on its own - a wrong access code, a device locked
+ * out, a flood of requests, an oversized upload, a request for a host this server
+ * is not, a draft whose prepared content was changed in the browser - is written
+ * to the security log (src/workflow/security_log.py). This panel reads it, so an
+ * attack is visible while it is happening rather than reconstructed afterwards.
+ *
+ * An event names a network address and, at most, a pseudonymous handle. Never a
+ * code, never a token, never what was typed into the login box. It is a fact about
+ * a request, not a finding about a person, and it is shown to nobody but this desk.
+ */
+
+import { useCallback, useEffect, useState } from "react";
+import { ApiError, listSecurityEvents } from "../api/client";
+import type { SecurityEvent, SecurityEvents } from "../api/types";
+import { whenMoment } from "./Shared";
+import "./Security.css";
+
+const REFRESH_MS = 15_000;
+
+/* Plain words for each kind of refusal. A kind this build does not know is shown
+   as it is named, rather than hidden. */
+const KIND_LABELS: Record<string, string> = {
+  sign_in_failed: "Wrong access code",
+  sign_in_locked: "Device locked out of a login ID",
+  sign_in_while_locked: "Sign-in tried while locked",
+  account_locked: "Login ID locked everywhere",
+  address_throttled: "One device trying many login IDs",
+  staff_signed_in: "Staff sign-in",
+  session_refused: "Token that opens no session",
+  role_refused: "Route of another desk asked for",
+  draft_tampered: "Draft changed in the browser",
+  rate_limited: "Too many requests",
+  body_too_large: "Oversized request",
+  host_refused: "Unknown host name",
+  nomination_not_found: "Nomination id not found",
+};
+
+function label(kind: string): string {
+  return KIND_LABELS[kind] ?? kind.replace(/_/g, " ");
+}
+
+export function SecurityPanel() {
+  const [data, setData] = useState<SecurityEvents | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    try {
+      setData(await listSecurityEvents(200, signal));
+      setError(null);
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === "AbortError") return;
+      setError(cause instanceof ApiError ? cause.message : "Could not load the security log.");
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    const timer = window.setInterval(() => void load(controller.signal), REFRESH_MS);
+    return () => {
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [load]);
+
+  const events = data?.events ?? [];
+  const critical = events.filter((event) => event.severity === "critical").length;
+
+  return (
+    <section className="security" aria-labelledby="security-title">
+      <header className="security__head">
+        <div>
+          <h2 className="security__title" id="security-title">
+            Security log
+          </h2>
+          <p className="security__sub">
+            Requests this server refused on its own, newest first, refreshed every 15
+            seconds. Repeats from one address within a minute are counted on one row.
+          </p>
+        </div>
+        <button type="button" className="btn" onClick={() => void load()}>
+          Refresh
+        </button>
+      </header>
+
+      {error && <p className="admin__error">{error}</p>}
+
+      {data && (
+        <div className="security__summary" aria-label="The last 24 hours">
+          <p className="security__total">
+            <b>{data.summary.by_kind.reduce((sum, row) => sum + row.total, 0)}</b> refused in
+            the last {data.summary.hours} hours
+            {critical > 0 && (
+              <span className="security__alarm">
+                {critical} critical in the latest {events.length}
+              </span>
+            )}
+          </p>
+          <ul className="security__kinds">
+            {data.summary.by_kind.map((row) => (
+              <li key={`${row.kind}-${row.severity}`} className={`sev sev--${row.severity}`}>
+                <span>{label(row.kind)}</span>
+                <b>{row.total}</b>
+                <i>
+                  from {row.clients} address{row.clients === 1 ? "" : "es"}
+                </i>
+              </li>
+            ))}
+          </ul>
+          {data.summary.busiest_clients.length > 0 && (
+            <p className="security__busiest">
+              Busiest addresses:{" "}
+              {data.summary.busiest_clients.map((row) => `${row.client} (${row.total})`).join(", ")}
+            </p>
+          )}
+        </div>
+      )}
+
+      {data && events.length === 0 && (
+        <p className="security__empty">Nothing refused yet.</p>
+      )}
+
+      <ol className="security__list">
+        {events.map((event) => (
+          <Row key={event.event_id} event={event} />
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function Row({ event }: { event: SecurityEvent }) {
+  return (
+    <li className={`security__row sev--${event.severity}`}>
+      <span className="security__when">{whenMoment(event.at)}</span>
+      <span className="security__kind">
+        {label(event.kind)}
+        {event.repeats > 1 && <b className="security__repeats">×{event.repeats}</b>}
+      </span>
+      <span className="security__client">{event.client || "—"}</span>
+      {event.subject && <span className="security__subject">{event.subject}</span>}
+      <span className="security__detail">{event.detail}</span>
+    </li>
+  );
+}

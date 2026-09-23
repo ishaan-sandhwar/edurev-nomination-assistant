@@ -1109,3 +1109,26 @@ export interface AccountAudit {
   detail: string;
   at: string;
 }
+
+/* One refusal the server logged (src/workflow/security_log.py). `repeats` counts
+   the same refusal from the same address within a minute, folded into one row. */
+export interface SecurityEvent {
+  event_id: number;
+  at: string;
+  kind: string;
+  severity: "info" | "warning" | "critical";
+  client: string;
+  subject: string;
+  detail: string;
+  repeats: number;
+}
+
+export interface SecurityEvents {
+  events: SecurityEvent[];
+  summary: {
+    hours: number;
+    by_kind: { kind: string; severity: string; total: number; clients: number }[];
+    busiest_clients: { client: string; total: number }[];
+  };
+  note: string;
+}

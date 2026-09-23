@@ -21,6 +21,7 @@
 import { useEffect, useState } from "react";
 import { ApiError, openCapture } from "../api/client";
 import type { IssuerCapture } from "../api/types";
+import { safeHref } from "../api/links";
 import "./IssuerPage.css";
 
 function hostOf(url: string): string {
@@ -121,7 +122,7 @@ export function IssuerPage({ capture, title }: IssuerPageProps) {
       <figcaption className="shot__caption">
         <span>{capture.caption}</span>
         <span className="shot__meta">
-          <a href={capture.url} target="_blank" rel="noopener noreferrer">
+          <a href={safeHref(capture.url)} target="_blank" rel="noopener noreferrer">
             {where}
           </a>
           <span aria-hidden="true"> · </span>

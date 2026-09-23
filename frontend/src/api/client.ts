@@ -48,21 +48,28 @@ import type {
   ProfileIn,
   ResearchAgain,
   Role,
+  SecurityEvents,
   SessionResponse,
   WorkflowAction,
 } from "./types";
 
 /* Where the API is.
  *
- * Derived from the page's own hostname rather than hardcoded to loopback. A phone
- * opening http://192.168.1.20:5173 would send every request to 127.0.0.1:8000 -
- * which, on the phone, is the phone. Same host, fixed port, so the laptop and the
- * handset both reach the machine actually running uvicorn.
+ * In a built bundle, the page's own origin: scripts/serve.py serves the bundle and
+ * the API from one port, http or https, so every request is same-origin and the
+ * page's Content Security Policy can say connect-src 'self' and mean it.
+ *
+ * In development (Vite on 5173), the page's own hostname on port 8000 rather than
+ * loopback. A phone opening http://192.168.1.20:5173 would send every request to
+ * 127.0.0.1:8000 - which, on the phone, is the phone.
  *
  * VITE_API_BASE still overrides, for the case where the two are not co-located. */
 const API_PORT = "8000";
 const BASE =
-  import.meta.env.VITE_API_BASE ?? `${window.location.protocol}//${window.location.hostname}:${API_PORT}`;
+  import.meta.env.VITE_API_BASE ??
+  (import.meta.env.DEV
+    ? `${window.location.protocol}//${window.location.hostname}:${API_PORT}`
+    : "");
 const TOKEN_HEADER = "X-Session-Token";
 const TOKEN_KEY = "edurev.session";
 
@@ -159,9 +166,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+/* Fired when the server says the session behind this tab's token is over - it
+   expired, went idle, or the Internal Team signed the account out. The app listens
+   and returns to the sign-in screen instead of leaving every panel showing
+   "This session is not open" beside data it can no longer refresh. */
+export const SESSION_ENDED = "edurev:session-ended";
+
 /* FastAPI reports a refusal as {"detail": "..."}. Surfacing that sentence beats
    "Request failed": it is the one written to be read by whoever hit it. */
 async function toError(response: Response, path: string): Promise<ApiError> {
+  if (response.status === 401 && readToken() !== null) {
+    writeToken(null);
+    window.dispatchEvent(new Event(SESSION_ENDED));
+  }
   const body = await response.text();
   let message = body || `Request to ${path} failed`;
   let detail: unknown = null;
@@ -698,6 +715,15 @@ export async function setAccountActive(
     `/api/admin/accounts/${encodeURIComponent(loginId)}/active`,
     { method: "POST", body: JSON.stringify({ active, confirm: true }) },
   );
+}
+
+/* What the server refused - wrong codes, locks, floods, drafts changed in the
+   browser - for the Internal Team's security panel. Handles only, never codes. */
+export function listSecurityEvents(
+  limit = 200,
+  signal?: AbortSignal,
+): Promise<SecurityEvents> {
+  return request<SecurityEvents>(`/api/admin/security-events?limit=${limit}`, { signal });
 }
 
 export async function accountHistory(
