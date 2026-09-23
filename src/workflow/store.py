@@ -343,6 +343,10 @@ MAX_EVIDENCE_BYTES_PER_STUDENT = 200 * 1024 * 1024
 # Drafts one student may hold at once. A draft costs a row and its pages; a student
 # preparing honestly has a handful, and a loop creating them has thousands.
 MAX_OPEN_DRAFTS = 40
+# Nominations one student may have with reviewers at once. Each one holds a place
+# on a Head of Department's desk (src/routing), and a student submitting dozens at
+# once would fill a whole domain's desks while everyone else waited.
+MAX_UNDER_REVIEW = 10
 
 
 class LimitReached(ValueError):
@@ -950,7 +954,6 @@ class Store:
 
         if role is Role.STUDENT and record.student_id != actor_id:
             raise PermissionError("A student may only act on their own nomination.")
-
         destination = next_stage(role, action, record.stage, reason)
         stamp = _now()
 
@@ -961,6 +964,23 @@ class Store:
         held = self._held_for_learning(nomination_id) if settling else []
 
         with self._connection:
+            # The write lock is taken now, not at the first write, so what is read
+            # inside this block cannot change before the move lands. Without it,
+            # twenty submissions sent in parallel all counted the same nine under
+            # review and all went through a limit of ten.
+            if self._connection.in_transaction:  # pragma: no cover - nothing leaves one open
+                self._connection.commit()
+            self._connection.execute("BEGIN IMMEDIATE")
+            if action is Action.SUBMIT:
+                under_review = self._connection.execute(
+                    "SELECT count(*) FROM nominations WHERE student_id = ? AND stage IN (?, ?)",
+                    (record.student_id, Stage.COMMITTEE_REVIEW.value, Stage.INCHARGE_REVIEW.value),
+                ).fetchone()[0]
+                if under_review >= MAX_UNDER_REVIEW:
+                    raise LimitReached(
+                        f"You already have {under_review} nominations with reviewers. Wait for "
+                        "one of them to be decided before submitting another."
+                    )
             # Compare-and-set on the stage this move was checked against. Two
             # reviewers pressing different buttons on one nomination at the same
             # moment would otherwise both pass the check above, both write, and
@@ -1055,6 +1075,15 @@ class Store:
                 " WHERE id = ?",
                 (state, assigned_to, json.dumps(routing), nomination_id),
             )
+
+    def open_by_student(self) -> dict[str, int]:
+        """How many of each student's nominations are on a Head of Department's desk now."""
+        rows = self._connection.execute(
+            "SELECT student_id, count(*) AS open FROM nominations"
+            " WHERE stage = ? AND route_state = 'assigned' GROUP BY student_id",
+            (Stage.COMMITTEE_REVIEW.value,),
+        ).fetchall()
+        return {row["student_id"]: int(row["open"]) for row in rows}
 
     def open_assignments(self) -> dict[str, int]:
         """How many nominations each Head of Department has open right now."""

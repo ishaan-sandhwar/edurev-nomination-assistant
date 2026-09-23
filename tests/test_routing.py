@@ -666,3 +666,166 @@ class TestMeaning:
             classify.use_encoder(None)
         json.dumps(decision.routing)
         assert all(type(item["meaning"]) is float for item in decision.routing["scores"])
+
+
+# ---------------------------------------------------------------------------
+# Routing, attacked
+# ---------------------------------------------------------------------------
+
+
+class TestRoutingUnderAttack:
+    """A student trying to choose their reviewer, or to crowd everyone else out."""
+
+    def test_a_title_stuffed_with_another_fields_words_does_not_steer_it(self) -> None:
+        """The pages say IoT; the student's title says AI. The pages decide."""
+        ai = card("hod-ai", ("ai_ml",))
+        iot = card("hod-iot", ("iot_embedded",))
+        steered = RoutingInput(
+            "n1",
+            "anon-s",
+            "grade_upgradation",
+            text="Patent: soil moisture sensor irrigation controller on an Arduino",
+            document_types=("patent",),
+            student_text="Machine learning deep learning tensorflow pytorch neural network AI",
+        )
+        decision = decide(steered, [ai, iot], None, {}, 10)
+        assert decision.assigned_to == "hod-iot"
+        assert decision.routing["read_from"] == "documents"
+
+    def test_the_students_words_count_only_when_the_pages_name_nothing(self) -> None:
+        ai = card("hod-ai", ("ai_ml",))
+        blank = RoutingInput(
+            "n1",
+            "anon-s",
+            "grade_upgradation",
+            text="Certificate of completion",
+            document_types=("mooc_certificate",),
+            student_text="Deep Learning Specialization",
+        )
+        decision = decide(blank, [ai], None, {}, 10)
+        assert decision.assigned_to == "hod-ai"
+        assert decision.routing["read_from"] == "student"
+        assert "student's own title" in decision.routing["reason"]
+
+    def test_a_returned_claim_goes_back_to_whoever_returned_it(self) -> None:
+        """No shopping for a different reviewer by resubmitting."""
+        strict = card("hod-strict", ("ai_ml",))
+        easy = card("hod-easy", ("ai_ml",))
+        again = RoutingInput(
+            "n1",
+            "anon-s",
+            "grade_upgradation",
+            text="Machine Learning certificate",
+            document_types=("mooc_certificate",),
+            previous_assignee="hod-strict",
+        )
+        decision = decide(again, [strict, easy], None, {"hod-strict": 10, "hod-easy": 0}, 10)
+        assert decision.assigned_to == "hod-strict"
+        assert decision.routing["returning"]
+
+    def test_resubmitting_over_http_returns_it_to_the_same_head(self, client: TestClient) -> None:
+        first = make_hod("hod.first", ["ai_ml"])
+        second_hod = make_hod("hod.second", ["ai_ml"])
+        student = make_student("91100020")
+        nomination = submit(
+            client, student, "ML", [reading("mooc_certificate", "Machine Learning")]
+        )
+        holder = get_store().get(nomination).assigned_to
+        headers = sign_in(client, "committee", holder)
+        returned = client.post(
+            f"/api/nominations/{nomination}/actions",
+            json={"action": "return", "reason": "Add the syllabus.", "confirm": True},
+            headers=headers,
+        )
+        assert returned.status_code == 200, returned.text
+        mine = sign_in(client, "student", student)
+        for action in ("reopen", "submit"):
+            moved = client.post(
+                f"/api/nominations/{nomination}/actions",
+                json={"action": action, "confirm": True},
+                headers=mine,
+            )
+            assert moved.status_code == 200, moved.text
+        assert get_store().get(nomination).assigned_to == holder
+        assert holder in (first, second_hod)
+
+    def test_one_student_cannot_hold_every_desk(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.workflow import store as store_module
+
+        monkeypatch.setattr(store_module, "MAX_UNDER_REVIEW", 2)
+        make_hod("hod.flood", ["ai_ml"])
+        student = make_student("91100021")
+        submit(client, student, "ML 1", [reading("mooc_certificate", "Machine Learning")])
+        submit(client, student, "ML 2", [reading("mooc_certificate", "Machine Learning")])
+        headers = sign_in(client, "student", student)
+        body = sealed_body(
+            client,
+            headers,
+            {
+                "category": "grade_upgradation",
+                "title": "ML 3",
+                "payload": {
+                    "eligibility": [],
+                    "packet": {},
+                    "evidence": [reading("mooc_certificate", "Machine Learning")],
+                },
+                "student_note": NOTE,
+                "student_note_english": NOTE,
+                "note_confirmed": True,
+            },
+        )
+        third = client.post("/api/nominations", json=body, headers=headers).json()["id"]
+        refused = client.post(
+            f"/api/nominations/{third}/actions",
+            json={"action": "submit", "confirm": True},
+            headers=headers,
+        )
+        assert refused.status_code == 409
+        assert "with reviewers" in refused.json()["detail"]
+
+    def test_a_freed_slot_goes_to_the_student_with_fewest_on_a_desk(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Fair queueing: the flooder's third form does not jump the quiet student's first."""
+        monkeypatch.setenv("PORTAL_HOD_CAPACITY", "2")
+        hod = make_hod("hod.fair", ["ai_ml"])
+        flooder = make_student("91100022")
+        quiet = make_student("91100023")
+        placed = [
+            submit(client, flooder, f"F{index}", [reading("mooc_certificate", "Machine Learning")])
+            for index in range(3)
+        ]
+        late = submit(client, quiet, "Q1", [reading("mooc_certificate", "Machine Learning")])
+        assert get_store().get(placed[2]).route_state == "waiting"
+        assert get_store().get(late).route_state == "waiting"
+        client.post(
+            f"/api/nominations/{placed[0]}/actions",
+            json={"action": "approve", "confirm": True},
+            headers=sign_in(client, "committee", hod),
+        )
+        assert get_store().get(late).assigned_to == hod
+        assert get_store().get(placed[2]).route_state == "waiting"
+
+    def test_a_waiting_form_moves_without_its_pages_being_read_again(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A flood of waiting forms must not make every decision parse every PDF."""
+        monkeypatch.setenv("PORTAL_HOD_CAPACITY", "1")
+        hod = make_hod("hod.cheap", ["ai_ml"])
+        student = make_student("91100024")
+        first = submit(client, student, "ML 1", [reading("mooc_certificate", "Machine Learning")])
+        second = submit(client, student, "ML 2", [reading("mooc_certificate", "Machine Learning")])
+        assert get_store().get(second).route_state == "waiting"
+
+        def no_reading(*_args, **_kwargs):
+            raise AssertionError("a waiting form's pages were read again")
+
+        monkeypatch.setattr(assign, "build_input", no_reading)
+        client.post(
+            f"/api/nominations/{first}/actions",
+            json={"action": "approve", "confirm": True},
+            headers=sign_in(client, "committee", hod),
+        )
+        assert get_store().get(second).assigned_to == hod

@@ -1970,6 +1970,8 @@ def act_on_nomination(
         raise HTTPException(status_code=409, detail=str(error)) from error
     except PermissionError as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
+    except LimitReached as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
     # A submission is routed to one Head of Department (src/routing). A Committee
     # decision closes a form, which is room for one that was waiting. Either way the

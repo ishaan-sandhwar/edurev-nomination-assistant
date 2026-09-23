@@ -100,10 +100,18 @@ class TestConcurrentAccess:
 
     def test_concurrent_transitions_keep_the_history_straight(self, store: Store) -> None:
         """One event per move, whoever else is writing at the time."""
-        ids = [store.create("anon-move", "nptel_mooc", f"n{index}", {}).id for index in range(20)]
+        # Four students, five each: under the limit on how many one student may have
+        # with reviewers (store.MAX_UNDER_REVIEW), which has its own test below.
+        owners = {
+            store.create(f"anon-move-{index % 4}", "nptel_mooc", f"n{index}", {}).id: (
+                f"anon-move-{index % 4}"
+            )
+            for index in range(20)
+        }
+        ids = list(owners)
 
         def submit(identifier: str) -> None:
-            store.apply(identifier, Role.STUDENT, "anon-move", Action.SUBMIT)
+            store.apply(identifier, Role.STUDENT, owners[identifier], Action.SUBMIT)
 
         with ThreadPoolExecutor(max_workers=12) as pool:
             list(pool.map(submit, ids))
@@ -113,3 +121,23 @@ class TestConcurrentAccess:
             assert record is not None
             assert record.stage is Stage.COMMITTEE_REVIEW
             assert len(store.history(identifier)) == 1
+
+    def test_parallel_submissions_cannot_pass_the_limit_together(self, store: Store) -> None:
+        """The limit is read inside the write lock, so a burst cannot all count nine."""
+        from src.workflow.store import MAX_UNDER_REVIEW, LimitReached
+
+        ids = [store.create("anon-burst", "nptel_mooc", f"b{index}", {}).id for index in range(25)]
+        refused: list[str] = []
+
+        def submit(identifier: str) -> None:
+            try:
+                store.apply(identifier, Role.STUDENT, "anon-burst", Action.SUBMIT)
+            except LimitReached:
+                refused.append(identifier)
+
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            list(pool.map(submit, ids))
+
+        submitted = [n for n in ids if store.get(n).stage is Stage.COMMITTEE_REVIEW]
+        assert len(submitted) == MAX_UNDER_REVIEW
+        assert len(refused) == len(ids) - MAX_UNDER_REVIEW

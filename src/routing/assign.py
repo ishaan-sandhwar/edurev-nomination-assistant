@@ -85,6 +85,8 @@ DOCUMENT_KINDS: dict[str, tuple[str, ...]] = {
 
 # Text read from each held page, at most.
 PAGE_TEXT_CHARS = 4000
+# Waiting forms looked at per rebalance. A queue longer than this moves in turns.
+MAX_REBALANCE = 200
 
 _lock = threading.Lock()
 
@@ -106,10 +108,21 @@ class RoutingInput:
     nomination_id: str
     student_id: str
     category: str
+    # What the documents say: every value read off the pages, and the pages' own
+    # text. The domain is read from this first.
     text: str
     document_types: tuple[str, ...] = ()
     course_codes: tuple[str, ...] = ()
     previous_assignee: str = ""
+    # What the student wrote or chose: the title, the note, and the courses their
+    # typed claim mapped to. Read for the domain only when the pages name none -
+    # otherwise a title stuffed with another field's words would pick the reviewer.
+    student_text: str = ""
+
+    @property
+    def all_text(self) -> str:
+        """Both, for matching a Head of Department's own sentences within a domain."""
+        return f"{self.text}\n{self.student_text}"
 
     @property
     def kinds(self) -> tuple[str, ...]:
@@ -150,7 +163,9 @@ def _best_statement(hod: HodCard, source: RoutingInput) -> tuple[float, dict[str
     """How well the claim fits this Head of Department's own sentences, and the best one."""
     best, best_statement = 0.0, None
     for statement in hod.statements:
-        strength = match_strength(statement.reading, source.text, source.course_codes, source.kinds)
+        strength = match_strength(
+            statement.reading, source.all_text, source.course_codes, source.kinds
+        )
         if strength > best:
             best = strength
             best_statement = {
@@ -223,14 +238,27 @@ def decide(
 
     scores = scores if scores is not None else classify(source.text)
     strong = confident(scores)
+    read_from = "documents"
+    if not strong and source.student_text.strip():
+        # The pages name no domain - a scan with little text, a certificate that
+        # prints only a name. The student's own words are the next best reading,
+        # and the reason says that is what it rests on.
+        from_student = classify(source.student_text)
+        if confident(from_student):
+            scores, strong = from_student, confident(from_student)
+            read_from = "student"
     base["scores"] = [item.to_json() for item in scores[:3]]
     base["course_codes"] = list(source.course_codes)
+    base["read_from"] = read_from
+    previous = by_id.get(source.previous_assignee) if source.previous_assignee else None
 
     for domain in strong:
         candidates = [hod for hod in active if domain.key in hod.domains]
         if not candidates:
             continue
         about = domain.label + (f" ({', '.join(domain.matched[:5])})" if domain.matched else "")
+        if read_from == "student":
+            about += ", read from the student's own title and note as the pages named no field"
         shared_base = {
             **base,
             "kind": "domain",
@@ -251,6 +279,24 @@ def decide(
                     "shared_courses": shared,
                     "reason": f"About {about}, which the student's own Head of Department "
                     "covers - so it goes to them, whatever else they hold.",
+                },
+            )
+        if previous is not None and previous in candidates:
+            # Returned and resubmitted: it goes back to the Head of Department who
+            # returned it, full or not. Otherwise a student could resubmit until the
+            # claim landed with someone else - shopping for a reviewer.
+            _, statement, shared = _fit(previous, source)
+            return Decision(
+                "assigned",
+                previous.subject_id,
+                {
+                    **shared_base,
+                    "own_hod": False,
+                    "returning": True,
+                    "statement": statement,
+                    "shared_courses": shared,
+                    "reason": f"About {about}. Sent back to the Head of Department who read it "
+                    "before, since they returned it.",
                 },
             )
         ranked = []
@@ -343,12 +389,12 @@ def build_input(store: Store, record: Nomination) -> RoutingInput:
 
     payload = record.payload if isinstance(record.payload, dict) else {}
     evidence = payload.get("evidence") if isinstance(payload.get("evidence"), list) else []
-    parts: list[str] = [record.title]
-    parts.extend(_field_values(evidence))
+    parts: list[str] = _field_values(evidence)
+    written: list[str] = [record.title]
 
     note = payload.get("note")
     if isinstance(note, dict) and note.get("text"):
-        parts.append(str(note["text"]))
+        written.append(str(note["text"]))
 
     codes: list[str] = []
     mapping = payload.get("mapping")
@@ -358,7 +404,8 @@ def build_input(store: Store, record: Nomination) -> RoutingInput:
                 if match.get("course_code"):
                     codes.append(str(match["course_code"]).upper())
                 if match.get("title"):
-                    parts.append(str(match["title"]))
+                    # Ranked against what the student typed, so it counts as theirs.
+                    written.append(str(match["title"]))
 
     for held in store.list_evidence(record.id):
         if held.media_type != "application/pdf":
@@ -373,7 +420,8 @@ def build_input(store: Store, record: Nomination) -> RoutingInput:
         parts.append(text[:PAGE_TEXT_CHARS])
 
     text = "\n".join(part for part in parts if part)
-    for code in course_codes(text):
+    student_text = "\n".join(part for part in written if part)
+    for code in course_codes(f"{text}\n{student_text}"):
         if code not in codes:
             codes.append(code)
     types = tuple(
@@ -389,6 +437,7 @@ def build_input(store: Store, record: Nomination) -> RoutingInput:
         document_types=types,
         course_codes=tuple(codes),
         previous_assignee=store.previous_assignee(record.id),
+        student_text=student_text,
     )
 
 
@@ -453,12 +502,38 @@ def rebalance(store: Store) -> int:
             hods = directory.all_hods()
             active = {hod.subject_id for hod in hods if hod.active}
             limit = capacity()
-            stuck = store.in_route_state("routing", "waiting")
+            cards = [hod for hod in hods if hod.active]
+            stuck = store.in_route_state("routing")
+            # Fair order: the student with the fewest forms already on a desk goes
+            # first, then the oldest. A student who submits twenty claims at once
+            # does not hold every slot that opens while everyone else waits.
+            held_by_student = store.open_by_student()
+            waiting = sorted(
+                store.in_route_state("waiting"),
+                key=lambda record: (held_by_student.get(record.student_id, 0), record.updated_at),
+            )[:MAX_REBALANCE]
             orphaned = [
                 record
                 for record in store.in_route_state("assigned")
                 if record.assigned_to not in active
             ]
+            for record in waiting:
+                placed = _place_waiting(
+                    record,
+                    cards,
+                    directory.allocation(record.student_id),
+                    store.open_assignments(),
+                    limit,
+                )
+                if placed is None:
+                    stuck.append(record)  # its domain lost everyone: route it again
+                    continue
+                if placed.state == "assigned":
+                    _apply(store, record, placed)
+                    held_by_student[record.student_id] = (
+                        held_by_student.get(record.student_id, 0) + 1
+                    )
+                    moved += 1
             for record in [*stuck, *orphaned]:
                 decision = decide(
                     build_input(store, record),
@@ -478,6 +553,69 @@ def rebalance(store: Store) -> int:
         except Exception:  # noqa: BLE001 - a queue that cannot move now moves next time
             logger.exception("The routing queue could not be moved.")
     return moved
+
+
+def _place_waiting(
+    record: Nomination,
+    cards: list[HodCard],
+    own_hod: str | None,
+    open_counts: dict[str, int],
+    limit: int,
+) -> Decision | None:
+    """A waiting form's placement, from the domain its routing already read.
+
+    No page is read again: the domain and the courses were recorded when the form
+    was routed, and a flood of waiting forms must not make every Committee decision
+    parse every one of their PDFs. None when nobody covers the domain any more, so
+    the caller routes it from scratch.
+    """
+    routing = record.routing if isinstance(record.routing, dict) else {}
+    key = routing.get("domain")
+    if not key:
+        return None
+    candidates = [hod for hod in cards if key in hod.domains]
+    if not candidates:
+        return None
+    label = routing.get("domain_label") or label_for(key)
+    own = next((hod for hod in candidates if hod.subject_id == own_hod), None)
+    if own is not None:
+        return Decision(
+            "assigned",
+            own.subject_id,
+            {
+                **routing,
+                "own_hod": True,
+                "waiting": False,
+                "decided_at": _stamp(),
+                "reason": f"About {label}, which the student's own Head of Department now "
+                "covers - so it goes to them.",
+            },
+        )
+    codes = set(routing.get("course_codes") or [])
+    ranked = sorted(
+        candidates,
+        key=lambda hod: (
+            -len(codes & {code for code, _ in hod.courses}),
+            open_counts.get(hod.subject_id, 0),
+            hod.login_id,
+        ),
+    )
+    for hod in ranked:
+        held = open_counts.get(hod.subject_id, 0)
+        if held < limit:
+            return Decision(
+                "assigned",
+                hod.subject_id,
+                {
+                    **routing,
+                    "own_hod": False,
+                    "waiting": False,
+                    "decided_at": _stamp(),
+                    "reason": f"About {label}. It waited while every Head of Department covering "
+                    f"it was full, and came to one with room ({held} of {limit} open).",
+                },
+            )
+    return Decision("waiting", "", routing)
 
 
 def summary_for(record: Nomination, viewer: Role) -> dict[str, Any] | None:
