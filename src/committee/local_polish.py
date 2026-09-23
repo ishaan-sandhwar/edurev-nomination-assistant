@@ -25,19 +25,32 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
 
 # The same parser the hosted providers are read with, deliberately. A local model
 # fencing its JSON and a hosted one doing it should not be two behaviours.
 from ..extraction.providers import ProviderReply, _loads
+from ..hardware import CPU_TIER, local_model_choice
 
 logger = logging.getLogger(__name__)
 
 # The same 3B instruct model Stage E defaults to, for the same reason: in 4-bit it
 # sits at roughly 2.2 GB and leaves room for the Stage C encoder on a 4 GB card.
-# Override with POLISH_MODEL where there is more memory.
-DEFAULT_LOCAL_MODEL = "Qwen/Qwen2.5-3B-Instruct"
+# It is the default for a machine with under 8 GB of GPU memory, or none; a larger
+# card gets a larger model from the table in src/hardware.py, and POLISH_MODEL
+# still overrides both.
+DEFAULT_LOCAL_MODEL = CPU_TIER.model
+
+# Qwen3 and later think out loud before answering unless told not to, and the
+# thinking arrives wrapped in these tags ahead of the object the caller asked for.
+# The chat template is asked to switch it off; whatever still arrives is removed
+# before the reply is parsed, because a brace inside a model's reasoning would
+# otherwise close the "one JSON object" check early.
+_THINKING = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL)
+
+TORCH_DTYPES = ("float32", "float16", "bfloat16")
 
 # A note is capped at MAX_NOTE_CHARS (2000). The English of one is about the same
 # length, the claims list adds a few hundred characters, and JSON punctuation the
@@ -113,14 +126,19 @@ Every key must be present."""
 
 
 def configured_model() -> str:
-    """The model name to load, read from the environment at call time.
+    """The model name to load, read from the environment and the hardware at call time.
 
     Read here rather than into a module constant for the reason ``planner.py``
     documents: ``src/env.py`` loads the .env file at the entry point, which runs
     after this module is imported. A constant would fix the value before .env was
     ever read, so POLISH_MODEL would be documented, set, and silently ignored.
     """
-    return os.environ.get("POLISH_MODEL", "").strip() or DEFAULT_LOCAL_MODEL
+    return local_model_choice().model
+
+
+def without_thinking(text: str) -> str:
+    """The reply with any <think> block removed, including one still being written."""
+    return _THINKING.sub("", text).strip()
 
 
 def warm_at_startup() -> bool:
@@ -222,9 +240,15 @@ class LocalPolisher:
     may never come.
     """
 
-    def __init__(self, model_name: str | None = None, four_bit: bool = True) -> None:
-        self.model_name = model_name or configured_model()
-        self.four_bit = four_bit
+    def __init__(self, model_name: str | None = None, four_bit: bool | None = None) -> None:
+        choice = local_model_choice()
+        self.model_name = model_name or choice.model
+        # 4-bit where the hardware table says so: on the 4 GB card that is the only
+        # way a 3B fits, and on a lab card with room for full precision it is the
+        # dequantisation cost the table exists to avoid.
+        self.four_bit = choice.four_bit if four_bit is None else four_bit
+        self.dtype = choice.dtype
+        self.device_map = choice.device_map
         self.name = f"local[{self.model_name.split('/')[-1]}]"
         self._model = None
         self._tokenizer = None
@@ -252,32 +276,32 @@ class LocalPolisher:
 
         quantisation = None
         # 4-bit needs a CUDA device; on CPU it is neither available nor useful.
-        if self.four_bit and not torch.cuda.is_available():
-            logger.info("No CUDA device, so loading in float32 on CPU instead of 4-bit.")
+        if not torch.cuda.is_available():
+            if self.four_bit:
+                logger.info("No CUDA device, so loading in float32 on CPU instead of 4-bit.")
             self.four_bit = False
+            self.dtype = "float32"
+            self.device_map = "cpu"
+        compute_dtype = getattr(torch, self.dtype if self.dtype in TORCH_DTYPES else "float16")
         if self.four_bit:
             try:
                 from transformers import BitsAndBytesConfig
 
                 quantisation = BitsAndBytesConfig(
                     load_in_4bit=True,
-                    bnb_4bit_compute_dtype=torch.float16,
+                    bnb_4bit_compute_dtype=compute_dtype,
                     bnb_4bit_quant_type="nf4",
                     bnb_4bit_use_double_quant=True,
                 )
             except ImportError:
-                logger.warning("bitsandbytes is unavailable; loading in float16 instead.")
+                logger.warning("bitsandbytes is unavailable; loading in %s instead.", self.dtype)
 
-        logger.info(
-            "Loading %s for note rewriting (4-bit=%s)",
-            self.model_name,
-            quantisation is not None,
-        )
+        logger.info("Loading %s", local_model_choice().describe())
         self._tokenizer = AutoTokenizer.from_pretrained(self.model_name)
         settings = {
             "quantization_config": quantisation,
-            "dtype": torch.float16 if self.four_bit else torch.float32,
-            "device_map": "cuda" if torch.cuda.is_available() else "cpu",
+            "dtype": compute_dtype,
+            "device_map": self.device_map,
         }
         try:
             # Scaled dot-product attention is in torch itself and is faster than
@@ -350,7 +374,7 @@ class LocalPolisher:
             int(completion.shape[-1]),
             time.perf_counter() - started,
         )
-        reply = self._tokenizer.decode(completion, skip_special_tokens=True)
+        reply = without_thinking(self._tokenizer.decode(completion, skip_special_tokens=True))
         # Prompt and completion both, so the figure means what it means everywhere
         # else: what this rewrite cost. It is not billed, but it is measured.
         tokens = int(inputs["input_ids"].shape[-1]) + int(completion.shape[-1])
@@ -401,7 +425,7 @@ class LocalPolisher:
                     text = tokenizer.decode(
                         input_ids[0][prompt_length:], skip_special_tokens=True
                     )
-                    done = _object_closed(text)
+                    done = _object_closed(without_thinking(text))
                 return torch.full(
                     (input_ids.shape[0],), done, dtype=torch.bool, device=input_ids.device
                 )
@@ -415,8 +439,10 @@ class LocalPolisher:
             {"role": "user", "content": prompt},
         ]
         try:
+            # enable_thinking is read by Qwen3 and later templates and ignored by
+            # every template that does not mention it, Qwen2.5's included.
             return self._tokenizer.apply_chat_template(
-                messages, tokenize=False, add_generation_prompt=True
+                messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
             )
         except (ValueError, AttributeError, TypeError):
             logger.info("%s ships no chat template; using a plain prompt.", self.model_name)
