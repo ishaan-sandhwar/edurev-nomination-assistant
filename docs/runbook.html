@@ -504,8 +504,8 @@
       there are good answers for all of them.
     </p>
     <div class="stamp">
-      <span><b>Updated</b> 22 September 2026</span>
-      <span><b>Tests</b> 1,595 passing</span>
+      <span><b>Updated</b> 23 September 2026</span>
+      <span><b>Tests</b> 1,673 passing</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
       <span><b>Issuers</b> 21 of 21 routed, 1 checked by signature</span>
     </div>
@@ -599,11 +599,27 @@
               <td>The discovery agent. With the switch on, an upload whose issuer nothing covers starts a background run, at most once a week per issuer. Without a Tavily key the agent never searches: it works only from a QR address or one the Internal Team gives it. The Internal Team&rsquo;s <b>Research this issuer</b> button runs it whatever the switch says.</td>
             </tr>
             <tr>
+              <td><code>CREDENTIAL_RESEARCH=1</code></td>
+              <td>Deep Document Intelligence&rsquo;s lookup, for a certificate the researched list does not know or knows without a fee: a keyless web search, the issuer&rsquo;s pages, and the <b>local</b> Qwen model reading them on this laptop&rsquo;s GPU &mdash; no AI company is asked anything. About 30 seconds in the background; the upload never waits, and the form moves when the lookup finishes. What it learns is kept, so the next upload of the same credential is instant. A price is kept only when the page it came from prints it.</td>
+            </tr>
+            <tr>
               <td><code>VERIFICATION_SIGNED_QR_CHECK</code></td>
               <td>Infosys Springboard. <b>On by default and needs no switch</b>: the record signed into the certificate&rsquo;s QR code is checked on this laptop against the key Infosys publishes, and nothing is sent anywhere. Set it to <code>0</code> only to turn the check off.</td>
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div class="callout">
+        <p class="callout__label">Moving to the GPU lab</p>
+        <p>
+          Nothing to change. <code>src/hardware.py</code> reads the card&rsquo;s memory when the
+          local model first loads: under 8&nbsp;GB it keeps Qwen2.5-3B in 4-bit (the setup measured
+          here), 8&nbsp;GB takes Qwen3.5-9B, 20&nbsp;GB Qwen3.8-27B in 4-bit, and 72&nbsp;GB or more
+          runs Qwen3.8-27B at full precision; several cards count together. Only the first two
+          tiers have been measured &mdash; run <code>scripts/benchmark_polish.py</code> on the lab card
+          before quoting a speed. <code>LOCAL_MODEL_TIER</code> and <code>POLISH_MODEL</code> override.
+        </p>
       </div>
 
       <div class="callout callout--warn">
@@ -1503,6 +1519,36 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">23 Sep 2026</div>
+          <p class="log__what">
+            <b>Deep Document Intelligence: every upload is researched and the form opens in the
+            best-fitting category.</b> A new layer (<code>src/research/</code>) works out what the credential on a
+            document is and what it is worth, instead of every certificate reading as &ldquo;a MOOC
+            certificate&rdquo;. A MOOC on the University&rsquo;s UMS list opens in NPTEL/MOOC with the course it
+            counts for (the NPTEL roll number carries the course code: NPTEL25CS91&hellip; is noc25_cs91, INT395);
+            an industry certification opens in Grade Upgradation, with its exam fee from the issuer&rsquo;s own
+            page (AWS Associate &#8377;12,829.50); an ordinary course certificate, or a free exam such as OCI
+            Foundations, opens in Recognition of Prior Learning. The &#8377;2,000 and &#8377;10,000 lines are the
+            practice the author reported and are shown labelled <b>&ldquo;reported practice, not in the
+            Manual &mdash; the school decides&rdquo;</b>; every other category stays one click away. 62
+            certification families researched on 23 Sep with sources; anything else is looked up on this
+            laptop and kept (CompTIA Security+ live: USD 425 in 30 s, from a page that prints it). The browser&rsquo;s
+            regular-expression guesses at the category and the Grade Upgradation route are gone &mdash; the
+            server sends the route and level. Found and fixed during the live check: CompTIA&rsquo;s layout read
+            the holder&rsquo;s name into the credential&rsquo;s title, which would have gone into the search; names
+            are now removed before anything is searched or kept.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">23 Sep 2026</div>
+          <p class="log__what">
+            <b>The local model follows the GPU.</b> <code>src/hardware.py</code> picks the model and its
+            precision from the card&rsquo;s memory, so the GPU lab gets Qwen3.8-27B without a code change while
+            this laptop keeps the measured 3B in 4-bit. Qwen3 and later templates think out loud before
+            answering; that is switched off and anything left is removed before the reply is parsed.
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">22 Sep 2026 (evening)</div>
           <p class="log__what">

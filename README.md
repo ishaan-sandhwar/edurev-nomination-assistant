@@ -31,6 +31,7 @@ engine can emit.
 | A | Document understanding | cascade: patterns → OCR → model | **built** |
 | A1 | Document typing | trained classifier + phrase-table fallback | **built, trained** |
 | A2 | Evidence integrity | — | descoped to future work |
+| A3 | Credential research ("Deep Document Intelligence") | UMS MOOC list → researched catalogue → local lookup (web pages read by the local model) | **built** |
 | B | Eligibility determination | rule engine, no ML | **built** |
 | — | Document checklists | published lists + provenance labelling | **built** |
 | C | Course mapping | bi-encoder retrieval, fine-tuned with hard negatives | **built, fine-tuned**; awaiting the catalogue for real numbers |
@@ -52,6 +53,8 @@ Nothing in the prototype requires an API key, a network call, or a paid service.
 | Eligibility, checklists, review worklist | pure Python |
 | Course mapping | sentence-transformers, local GPU |
 | Agent planning | a deterministic planner, or a local instruct model in 4-bit |
+| Credential research | the researched catalogue, then web pages read by the local model on the GPU |
+| Which local model | chosen from the GPU's memory (`src/hardware.py`): 3B in 4-bit here, up to Qwen3.8-27B on a lab card |
 
 That is a deployment property as much as a cost one. An institution adopting this
 inherits no per-nomination bill and no vendor dependency, and a student's certificate
@@ -105,6 +108,8 @@ reaches a paid model at all.
 | `<PROVIDER>_MODEL_FAST` / `_CAREFUL` | override a provider's model names | no |
 | `EXTRACTION_CACHE_DIR` | Stage A response cache | no |
 | `AGENT_MODEL` | Stage E local planner (default `Qwen/Qwen2.5-3B-Instruct`) | no |
+| `CREDENTIAL_RESEARCH` | Stage A3 lookup for a credential the catalogue does not know or knows without a fee; web pages read by the **local** model; off unless `1` | no |
+| `LOCAL_MODEL_TIER` / `LOCAL_MODEL_4BIT` | force the hardware tier (`cpu`, `small-gpu`, `mid-gpu`, `large-gpu`, `lab-gpu`) or the quantisation; `POLISH_MODEL` still names a model outright | no |
 | `PORTAL_DEMO_ACCOUNTS` | the published demo accounts; on unless set to `0` — set `0` on any real server | no |
 | `PORTAL_OPEN_SIGN_IN` | the developer door (`POST /api/session`, a role and a handle, no code); off unless set — the test suite turns it on | no |
 

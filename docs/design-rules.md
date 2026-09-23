@@ -107,6 +107,28 @@ and the **baseline every reported figure is measured against** (§13).
 - Reports what a page *appears to be*. Never evidence about authenticity (§2 rule 2) and
   never attached to a person (§2 rule 8).
 
+### Stage A3 — credential research ("Deep Document Intelligence")
+
+`src/research/`. After a document is read, work out what the credential on it is and what
+it is worth, rank the categories it supports, and preselect the best one. Built 23 September
+2026 at the author's request.
+
+- **Recognition, strongest first:** the University's MOOC list (`data/processed/mooc_list.json`,
+  gitignored, rebuilt from `docs/img/7.png` and `9.png` - an NPTEL roll number carries the
+  course code the list links); the researched catalogue (`data/reference/credentials.json`,
+  62 families, every fee with the page it was read from and the date); a lookup on this
+  machine for anything else, kept once learned (`credential_research` table).
+- **The lookup runs on the local GPU.** A keyless web search and ordinary page requests
+  fetch the issuer's pages; the local model (`src/hardware.py` picks it by VRAM) reads the
+  price-bearing extracts. **A price is kept only when the page it cites prints it.** The
+  search carries the credential's name and issuer, never the student. Off unless
+  `CREDENTIAL_RESEARCH` is set, like every other outbound route.
+- **Ranking, never refusal (rule 7).** The fee tiers - Rs 2,000 and Rs 10,000 - are reported
+  practice (`data_gaps.md` §5a), not published criteria, so they live in `src/research/schema.py`
+  and never in `src/eligibility/constants.py`. They move Grade Upgradation up a ranking; no
+  category leaves it. Every practice line is shown labelled "reported practice, not in the
+  Manual - the school decides".
+
 ### Stage B — eligibility determination
 
 Pure rule engine, encoding §9. Output: which categories the student qualifies for, and an
