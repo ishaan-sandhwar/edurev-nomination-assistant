@@ -278,8 +278,12 @@ Five defences, all implemented:
 ### Upload security
 
 File-type whitelist (PDF, JPG, PNG); **magic-byte validation**, never the extension; size caps
-per file and per submission; PDFs parsed in a sandboxed process with embedded JavaScript and
-external reference resolution disabled; malware scan before processing.
+per file, per nomination and per student. A PDF's text is read by a pure-Python parser
+(pdfplumber) in a worker thread, from the first 40 pages only; nothing in the file is executed,
+and embedded JavaScript, launch actions and external references are never run or fetched -
+flagged for the reviewer when they stand in the file's uncompressed structure (one hidden
+inside a compressed object stream is not seen). **Production requirements, not built:** parsing in a separate sandboxed
+process, and a malware scan before processing.
 
 ### Data protection
 
