@@ -446,3 +446,81 @@ class TestGradeUpgradationRouteNarrowsThePacket:
         known = {route.value for route in GradeUpCategory}
         for code, routes in _GRADE_UP_ROUTE_DOCUMENTS.items():
             assert routes <= known, f"{code} names a route the matrix does not have"
+
+
+class TestTheManualsLists:
+    """Duty Leave, the 10% Attendance Benefit and Revenue, against docs/criteria.md."""
+
+    def test_duty_leave_carries_what_the_manual_added(self):
+        """§11 names a result card, proof of preparation and proof of achievement."""
+        entries = {item.code: item for item in CHECKLISTS[Category.DUTY_LEAVE]}
+        for code in ("SCORECARD", "PREPARATION_PROOF", "ACHIEVEMENT_CERTIFICATE"):
+            assert entries[code].provenance is Provenance.PUBLISHED
+
+    def test_no_application_form_is_guessed_at(self):
+        """Whether the Manual's "application form" is a form of its own is not known."""
+        for items in CHECKLISTS.values():
+            for item in items:
+                assert "application form" not in item.label.lower()
+
+    def test_attendance_no_longer_says_the_guide_publishes_nothing(self):
+        for item in CHECKLISTS[Category.ATTENDANCE_BENEFIT_10_PERCENT]:
+            assert "publishes no checklist" not in item.note
+            assert item.provenance is Provenance.PUBLISHED
+
+    def test_an_exam_claim_gets_the_exam_list(self):
+        exam = codes(
+            build_checklist(
+                Category.ATTENDANCE_BENEFIT_10_PERCENT,
+                Achievement(
+                    category=Category.ATTENDANCE_BENEFIT_10_PERCENT, is_competitive_exam=True
+                ),
+            )
+        )
+        assert {"ADMIT_CARD", "SCORECARD", "TRAVEL_PROOF", "UNDERTAKING"} <= exam
+        assert not {"REGISTRATION_PROOF", "PARENT_CONSENT", "ACHIEVEMENT_CERTIFICATE"} & exam
+
+    def test_an_activity_claim_gets_the_activity_list(self):
+        activity = codes(
+            build_checklist(
+                Category.ATTENDANCE_BENEFIT_10_PERCENT,
+                Achievement(
+                    category=Category.ATTENDANCE_BENEFIT_10_PERCENT, is_competitive_exam=False
+                ),
+            )
+        )
+        assert {"REGISTRATION_PROOF", "ACHIEVEMENT_CERTIFICATE", "PARENT_CONSENT"} <= activity
+        assert {"TRAVEL_PROOF", "UNDERTAKING"} <= activity
+        assert not {"ADMIT_CARD", "SCORECARD"} & activity
+
+    def test_an_unanswered_claim_lists_both(self):
+        both = codes(
+            build_checklist(
+                Category.ATTENDANCE_BENEFIT_10_PERCENT,
+                Achievement(category=Category.ATTENDANCE_BENEFIT_10_PERCENT),
+            )
+        )
+        assert {"ADMIT_CARD", "REGISTRATION_PROOF"} <= both
+
+    def test_revenue_asks_for_the_undertaking_only_for_course_equivalence(self):
+        def listed(revenue):
+            return "UNDERTAKING" in codes(
+                build_checklist(
+                    Category.REVENUE_GENERATION,
+                    Achievement(
+                        category=Category.REVENUE_GENERATION, revenue_amount_inr=revenue
+                    ),
+                )
+            )
+
+        assert listed(150_000)
+        assert not listed(60_000)
+        assert listed(None)
+
+    def test_the_readable_codes_match_the_classifier(self):
+        """The binding the module's comment promises: one list, kept in step."""
+        from src.documents.checklist import MACHINE_READABLE_CODES
+        from src.extraction.pipeline import DOCUMENT_TYPE_TO_CHECKLIST_CODES
+
+        mapped = set().union(*DOCUMENT_TYPE_TO_CHECKLIST_CODES.values())
+        assert mapped == set(MACHINE_READABLE_CODES)

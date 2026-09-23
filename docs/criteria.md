@@ -421,6 +421,12 @@ Overall Duty Leave range across the framework: **30–150 hours** (benefits tabl
 7. **Attendance benefit stacking with Revenue Generation.** Revenue gives up to
    20% attendance; §11 caps the attendance benefit at 10%. Whether the revenue
    ladder is an exception or subject to the same cap is not stated.
+8. **"Application form"** (§10 exam list, §11 Duty Leave). Either the
+   examination's own application form - the GATE confirmation page the portal
+   already reads as `application_form` - or a University form of its own, or the
+   UMS application itself, as the "nomination form" turned out to be (§14 item 5).
+   Not in any checklist until that is known; an uploaded exam application form
+   answers NPTEL's examination-registration row, the one row whose words it fits.
 
 ---
 
@@ -442,6 +448,9 @@ Overall Duty Leave range across the framework: **30–150 hours** (benefits tabl
 | Attendance benefit year rule | "Pre-final/final year" | **Refined** — pre-final/final only for programmes > 3 years, else final year only |
 | Duty Leave hours | Not encoded | **New** — 30–150 hours overall |
 | Projects DL | "65% for duty leave" | **Refined** — 65% *and* prior approval if during class hours; benefit is 10% attendance **or** 30 hours DL |
+| 10% Attendance checklist | One generic row saying the guide publishes no list | **Transcribed** (23 Sep 2026) — the exam list and the activity list of §10, chosen by "for a competitive exam?", both shown until it is answered |
+| Duty Leave checklist | Seven rows | **Transcribed** (23 Sep 2026) — result card or answer key, proof of preparation, proof of achievement added from §11 |
+| Revenue undertaking | Not in the checklist | **New** (23 Sep 2026) — asked for when the revenue stated is above ₹1,25,000 (course equivalence), listed when no amount is stated |
 
 ---
 

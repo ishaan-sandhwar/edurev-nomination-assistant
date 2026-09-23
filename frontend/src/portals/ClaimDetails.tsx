@@ -56,6 +56,12 @@ const FIELDS: Record<string, Field[]> = {
     { kind: "number", key: "duty_leave_days_requested", label: "Days requested", step: 0.5 },
     { kind: "answer", key: "is_competitive_exam", label: "For a competitive exam?" },
   ],
+  /* The Manual publishes one document list for an examination and another for
+     any other activity (docs/criteria.md §10); this answer picks between them,
+     and until it is given both are shown. */
+  attendance_benefit_10_percent: [
+    { kind: "answer", key: "is_competitive_exam", label: "For a competitive exam?" },
+  ],
 };
 
 const ANSWERS = [

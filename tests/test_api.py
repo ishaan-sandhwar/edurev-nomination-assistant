@@ -661,13 +661,17 @@ class TestBadgeLinkRelevance:
             unrecognised, prov, text="GATE 2026 Application Form Graduate Aptitude Test"
         )
 
-    def test_admit_card_satisfies_attendance_benefit_achievement_evidence(self) -> None:
+    def test_admit_card_answers_the_attendance_benefits_exam_list(self) -> None:
+        from src.documents.checklist import CHECKLISTS
         from src.extraction.pipeline import DOCUMENT_TYPE_TO_CHECKLIST_CODES
         from src.extraction.schema import DocumentType
+        from src.schemas import Category
 
         codes = DOCUMENT_TYPE_TO_CHECKLIST_CODES[DocumentType.ADMIT_CARD]
-        assert "ACHIEVEMENT_EVIDENCE" in codes
-        assert "ADMIT_CARD" in codes
+        attendance = {
+            item.code for item in CHECKLISTS[Category.ATTENDANCE_BENEFIT_10_PERCENT]
+        }
+        assert "ADMIT_CARD" in codes & attendance
 
     def test_gate_application_form_is_classified_as_an_application_form(self) -> None:
         """It was typed as an admit card until 2026-09-22; it is the registration."""
@@ -695,7 +699,7 @@ class TestBadgeLinkRelevance:
         from src.extraction.schema import DocumentType
 
         codes = DOCUMENT_TYPE_TO_CHECKLIST_CODES[DocumentType.APPLICATION_FORM]
-        assert "ACHIEVEMENT_EVIDENCE" in codes
+        assert codes == {"EXAM_REGISTRATION_PROOF"}
         assert "ADMIT_CARD" not in codes
 
     def test_should_discover_ignores_admit_cards_and_administrative_docs(self) -> None:

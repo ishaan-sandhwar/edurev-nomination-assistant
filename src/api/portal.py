@@ -1647,9 +1647,7 @@ def _assembled_evidence(
             merged["route"] = extraction.route.value
             merged["document_type"] = extraction.document_type.value
             merged["checklist_codes"] = sorted(
-                DOCUMENT_TYPE_TO_CHECKLIST_CODES.get(
-                    extraction.document_type, {"ACHIEVEMENT_EVIDENCE"}
-                )
+                DOCUMENT_TYPE_TO_CHECKLIST_CODES.get(extraction.document_type, set())
             )
             merged["fields"] = [dict(row) for row in view.fields]
             merged["flags"] = to_json(list(extraction.flags))

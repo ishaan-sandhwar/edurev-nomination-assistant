@@ -24,7 +24,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
-from src.eligibility.constants import CATEGORY_LABELS, GUIDE
+from src.eligibility.constants import (
+    CATEGORY_LABELS,
+    GUIDE,
+    REVENUE_COURSE_EQUIVALENCE_MIN_INR,
+)
 from src.schemas import Achievement, Category, Flag, FlagKind
 
 # The checklist codes some trained document type can answer, and so the codes an
@@ -43,8 +47,8 @@ from src.schemas import Achievement, Category, Flag, FlagKind
 MACHINE_READABLE_CODES: frozenset[str] = frozenset(
     {
         "ACHIEVEMENT_CERTIFICATE",
-        "ACHIEVEMENT_EVIDENCE",
         "SCORECARD",
+        "EXAM_REGISTRATION_PROOF",
         "OFFER_LETTER",
         "BANK_STATEMENT",
         "STIPEND_PROOF",
@@ -299,6 +303,28 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             serves_requirement="COMPETITIVE_EXAM_DAY_CAP",
             note="Evidences the number of days claimed against the 3-day cap.",
         ),
+        # Named in the Manual's Duty Leave list (docs/criteria.md §11) and missing
+        # here until 23 September 2026. The list's "application form" is not
+        # encoded: whether it is a form of its own or the UMS application is an
+        # open question, and a guess at a form was removed once already.
+        DocumentRequirement(
+            code="SCORECARD",
+            label="Result card or answer key",
+            necessity=Necessity.REQUIRED,
+            provenance=Provenance.PUBLISHED,
+        ),
+        DocumentRequirement(
+            code="PREPARATION_PROOF",
+            label="Proof of preparation",
+            necessity=Necessity.REQUIRED,
+            provenance=Provenance.PUBLISHED,
+        ),
+        DocumentRequirement(
+            code="ACHIEVEMENT_CERTIFICATE",
+            label="Proof of achievement",
+            necessity=Necessity.REQUIRED,
+            provenance=Provenance.PUBLISHED,
+        ),
     ),
     Category.COMMUNITY_SERVICE: (
         _certificate("Service completion certificate from the organisation"),
@@ -369,6 +395,15 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             note="Stage C maps the revenue claim to a course from this text. The amount "
             "fixes the slab and says nothing about which course fits, so without the "
             "activity described there is nothing for the mapping to read.",
+        ),
+        DocumentRequirement(
+            code="UNDERTAKING",
+            label="Signed undertaking form",
+            necessity=Necessity.CONDITIONAL,
+            provenance=Provenance.PUBLISHED,
+            condition="complete course equivalence is claimed (revenue above Rs 1,25,000)",
+            note="The Manual requires the prescribed Undertaking Form for course "
+            "equivalence (docs/criteria.md §3).",
         ),
         DocumentRequirement(
             code="CLIENT_INVOICES",
@@ -615,16 +650,54 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             serves_requirement="NO_BACKLOGS",
         ),
     ),
+    # Two lists, one per kind of claim (docs/criteria.md §10); which applies is
+    # the student's answer to "for a competitive exam?", and until it is given
+    # both are listed with their conditions (``_BY_KIND_OF_CLAIM``). The exam
+    # list's "application form" is not encoded, for the reason given under Duty
+    # Leave.
     Category.ATTENDANCE_BENEFIT_10_PERCENT: (
         DocumentRequirement(
-            code="ACHIEVEMENT_EVIDENCE",
-            label="Evidence of the achievement the benefit is claimed against",
-            necessity=Necessity.REQUIRED,
-            provenance=Provenance.DERIVED,
-            note="The guide publishes no checklist for this category. The relaxation is "
-            "granted against an achievement, so evidence of that achievement is the one "
-            "document it necessarily needs.",
+            code="ADMIT_CARD",
+            label="Admit card for the examination",
+            necessity=Necessity.CONDITIONAL,
+            provenance=Provenance.PUBLISHED,
+            condition="the benefit is claimed for a recruitment or competitive examination",
         ),
+        DocumentRequirement(
+            code="SCORECARD",
+            label="Result card or answer key",
+            necessity=Necessity.CONDITIONAL,
+            provenance=Provenance.PUBLISHED,
+            condition="the benefit is claimed for a recruitment or competitive examination",
+        ),
+        DocumentRequirement(
+            code="REGISTRATION_PROOF",
+            label="Registration proof for the activity",
+            necessity=Necessity.CONDITIONAL,
+            provenance=Provenance.PUBLISHED,
+            condition="the benefit is claimed for an activity other than an examination",
+        ),
+        DocumentRequirement(
+            code="ACHIEVEMENT_CERTIFICATE",
+            label="Participation certificate",
+            necessity=Necessity.CONDITIONAL,
+            provenance=Provenance.PUBLISHED,
+            condition="the benefit is claimed for an activity other than an examination",
+        ),
+        DocumentRequirement(
+            code="PARENT_CONSENT",
+            label="Parent or guardian consent form",
+            necessity=Necessity.CONDITIONAL,
+            provenance=Provenance.PUBLISHED,
+            condition="the benefit is claimed for an activity other than an examination",
+        ),
+        DocumentRequirement(
+            code="TRAVEL_PROOF",
+            label="Travel proof (tickets or booking confirmation)",
+            necessity=Necessity.REQUIRED,
+            provenance=Provenance.PUBLISHED,
+        ),
+        UNDERTAKING,
     ),
 }
 
@@ -659,12 +732,38 @@ _GRADE_UP_ROUTE_DOCUMENTS: dict[str, frozenset[str]] = {
 }
 
 
+# Documents that belong to one of a category's two kinds of claim. The 10%
+# Attendance Benefit publishes one list for a recruitment or competitive
+# examination and another for any other activity (docs/criteria.md §10).
+# Keyed by category as well as code, because the same code means another thing
+# elsewhere: an achievement certificate in Grade Upgradation follows the route.
+EXAM = "exam"
+ACTIVITY = "activity"
+_BY_KIND_OF_CLAIM: dict[tuple[Category, str], str] = {
+    (Category.ATTENDANCE_BENEFIT_10_PERCENT, "ADMIT_CARD"): EXAM,
+    (Category.ATTENDANCE_BENEFIT_10_PERCENT, "SCORECARD"): EXAM,
+    (Category.ATTENDANCE_BENEFIT_10_PERCENT, "REGISTRATION_PROOF"): ACTIVITY,
+    (Category.ATTENDANCE_BENEFIT_10_PERCENT, "ACHIEVEMENT_CERTIFICATE"): ACTIVITY,
+    (Category.ATTENDANCE_BENEFIT_10_PERCENT, "PARENT_CONSENT"): ACTIVITY,
+}
+
+
 def _condition_holds(document: DocumentRequirement, achievement: Achievement) -> bool | None:
     """Decide whether a conditional document applies to this achievement.
 
     Returns None when the achievement does not carry enough information to tell,
     in which case the document is listed as needed rather than dismissed.
     """
+    kind = _BY_KIND_OF_CLAIM.get((achievement.category, document.code))
+    if kind is not None:
+        if achievement.is_competitive_exam is None:
+            return None
+        return achievement.is_competitive_exam is (kind == EXAM)
+    if achievement.category is Category.REVENUE_GENERATION and document.code == "UNDERTAKING":
+        # Course equivalence is the benefit above Rs 1,25,000, and the amount is on
+        # the claim; with no amount stated the undertaking stays listed.
+        revenue = achievement.revenue_amount_inr
+        return None if revenue is None else revenue >= REVENUE_COURSE_EQUIVALENCE_MIN_INR
     if document.code == "EXAM_SCHEDULE":
         return bool(achievement.is_competitive_exam)
     if document.code == "STIPEND_PROOF":

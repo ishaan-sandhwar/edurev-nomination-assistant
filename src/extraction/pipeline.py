@@ -863,18 +863,19 @@ def numeric(raw: str | None) -> float | None:
 # which requirements an upload can tick off by itself, and it cannot import this
 # map without closing a cycle, so the test is what keeps the two in step.
 DOCUMENT_TYPE_TO_CHECKLIST_CODES: dict[DocumentType, set[str]] = {
-    DocumentType.MOOC_CERTIFICATE: {"ACHIEVEMENT_CERTIFICATE", "ACHIEVEMENT_EVIDENCE"},
-    DocumentType.SCORE_CARD: {"SCORECARD", "ACHIEVEMENT_EVIDENCE"},
+    DocumentType.MOOC_CERTIFICATE: {"ACHIEVEMENT_CERTIFICATE"},
+    DocumentType.SCORE_CARD: {"SCORECARD"},
     DocumentType.INTERNSHIP_OFFER_LETTER: {"OFFER_LETTER"},
     DocumentType.INTERNSHIP_COMPLETION: {"ACHIEVEMENT_CERTIFICATE"},
     DocumentType.BANK_STATEMENT: {"BANK_STATEMENT", "STIPEND_PROOF"},
     DocumentType.INCOME_TAX_RETURN: {"ITR"},
     DocumentType.NGO_CERTIFICATE: {"ORG_80G_CERTIFICATE"},
     DocumentType.UNDERTAKING: {"UNDERTAKING"},
-    DocumentType.ADMIT_CARD: {"ADMIT_CARD", "ACHIEVEMENT_EVIDENCE"},
-    # Evidence of the exam the claim rests on, but not the admit card a Duty Leave
-    # packet asks for: that row stays open until the admit card itself arrives.
-    DocumentType.APPLICATION_FORM: {"ACHIEVEMENT_EVIDENCE"},
+    DocumentType.ADMIT_CARD: {"ADMIT_CARD"},
+    # Proof of registering for an exam, which is what NPTEL's registration row asks
+    # for - and not the admit card a Duty Leave packet asks for: that row stays open
+    # until the admit card itself arrives.
+    DocumentType.APPLICATION_FORM: {"EXAM_REGISTRATION_PROOF"},
     DocumentType.GEOTAGGED_PHOTO: {"GEOTAGGED_PHOTOS"},
     # Grade Upgradation is the category these two carry: a granted patent or a Q1
     # paper is the top of its ladder. Both were trainable, typed correctly, and
