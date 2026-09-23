@@ -1,0 +1,207 @@
+# Security
+
+What the portal defends, against whom, how, and what an attacker gets back. Written for a
+red-team session — a room of students with laptops, the same wifi, and a week to break it —
+and for anyone who has to run the server while they try.
+
+The hard rules in the project notes §2 are unchanged by any of this. The system still approves
+nothing, submits nothing, writes to no institutional system, and never holds a UMS
+credential. Security here means **system security**: who can sign in as which desk, what a
+request can make the server believe, and whether the server stays up.
+
+---
+
+## 1. Threat model
+
+**Who.** People with (a) a student account, demo or issued; (b) a laptop on the same
+network as the server; (c) browser developer tools, Burp or curl; (d) the ability to make
+any PDF, JPG or PNG — hidden text, QR codes, odd page counts; (e) scripts.
+
+**What they want**, roughly in the order they would try it:
+
+| Goal | Example |
+|---|---|
+| Sign in as a desk they were not given | Use the published demo codes; guess codes; steal a token |
+| Make the Committee believe something the system did not say | Edit the draft JSON: "issuer confirmed", "criterion met" |
+| See or change someone else's nomination | Change the id in the URL (IDOR) |
+| Stop others from working | Lock the Head of Department out; flood uploads; one huge PDF |
+| Reach inside the network | A QR code or link pointing at `127.0.0.1` or the router |
+| Run script in a reviewer's browser | A `javascript:` link, an HTML file served back, a formula in a title |
+| Read traffic | ARP-spoof the wifi and read codes and tokens in transit |
+| Make the model misbehave | Hidden instructions in a document, disguised to dodge the filter |
+
+**Assets.** The integrity of what reviewers read; the staff desks; students' documents and
+details; the server being up during a demo; the secrets in `.env` (provider keys, the
+CertView mailbox password); and the machine's own network.
+
+---
+
+## 2. Controls, attack by attack
+
+Every row has a test in `tests/test_hardening.py`, written as the attack.
+
+### Signing in (`src/workflow/accounts.py`)
+
+| Attack | What happens |
+|---|---|
+| Use a published demo code (`team.admin`, `hod.cse`…) | Refused. Demo accounts are **off unless `PORTAL_DEMO_ACCOUNTS` is set**; `students` opens only the student demo desks. |
+| Brute-force a code | Each attempt is written **before** its code is compared, under `BEGIN IMMEDIATE`, so fifty parallel requests are fifty counted attempts. Five wrong codes lock that device out of that login ID for 15 minutes. |
+| Lock the Head of Department out | Does not work. The lock is on (login ID, device), not the ID. Another device with the right code signs in. |
+| Guess from many devices | 30 wrong codes for one ID from anywhere in an hour lock it everywhere, until a new code is issued; the Internal Team sees a critical event. |
+| Try many IDs from one device | 20 wrong codes across IDs from one device throttle that device for 15 minutes. |
+| Find out which login IDs exist | An unknown ID is counted and locked exactly like a real one; the answers are identical, and so is the time taken (a dummy scrypt). |
+| Read what people typed | A failed attempt is stored as a keyed hash of the typed ID, never the text — it might be a UMS password in the wrong box (rule 5). Codes are scrypt hashes; nothing reads one back. |
+
+### Sessions (`src/workflow/store.py`)
+
+256-bit tokens, stored only as SHA-256. They end after **60 minutes idle** or **12 hours**
+from sign-in, whichever is first (`PORTAL_SESSION_IDLE_MINUTES`, `PORTAL_SESSION_MAX_HOURS`),
+and at sign-out, code reissue or account disable. One account holds at most 20 at once.
+Sessions from older builds, stored in the clear, are deleted on start. The browser keeps
+its token in `sessionStorage` (per tab), sends it as a header — never a cookie, so there is
+nothing for a cross-site request to borrow — and goes back to the sign-in screen when the
+server says the session is over.
+
+### What reviewers read (`src/api/integrity.py`)
+
+The browser carries the prepared draft back when it is saved. That made the payload the
+easiest place to lie. Now:
+
+* `/api/prepare` (behind a student session) and `/api/extract` results carry an HMAC seal
+  bound to the student, and for the prepared result to the category.
+* A save whose prepared parts do not match their seals is **refused with 422**, nothing is
+  stored, and a critical `draft_tampered` event is logged. That covers an issuer answer set
+  to "confirmed", an eligibility row set to "eligible", a field read off the page rewritten,
+  a key the server never wrote (`provenance`), and another student's sealed reading.
+* The browser may change only which checklist row a page answers and the polled research
+  finding. Neither is something a reviewer relies on.
+
+A seal proves this server produced these values for this student in the last 14 days. It
+does not make a stated value true — eligibility is still computed from what the student
+stated, and says so.
+
+### Nominations and evidence
+
+| Attack | What happens |
+|---|---|
+| Open another student's nomination | 404, the same as one that does not exist; a run of them is logged. |
+| Call a reviewer's or the admin's route | 403, logged with the role and handle. |
+| Add a page after the Committee passed it | 409. Pages attach to drafts only; a returned nomination is reopened first. |
+| Two decisions at the same moment | Compare-and-set on the stage: one lands, the other is told the nomination changed. |
+| Thousands of drafts or pages | 40 open drafts per student, 20 pages per nomination, 200 MB per student. |
+| A photo pointing at an outside server (tracking pixel) or an SVG | 422. Only a JPEG data URI, re-encoded on save. |
+| A formula in a title (`=HYPERLINK(…)`) | Written as text in the decision sheet, never as a formula. |
+
+### Every request (`src/api/hardening.py`)
+
+* **Host check.** A request naming a host the server is not gets 400 — the defence against
+  DNS rebinding. Loopback and private addresses are accepted; public names only when listed
+  in `PORTAL_ALLOWED_HOSTS`.
+* **Rate limits.** Token buckets per device and kind of request: sign-in 10 a minute,
+  uploads 30, model calls 20, other writes 60, reads 600. A 429 carries `Retry-After`.
+* **Body limits.** 13 MB for uploads, 6 MB for a draft, 1 MB for anything else; refused
+  from `Content-Length` before the route reads a byte, and counted when there is no length.
+* **Headers.** `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+  COOP/CORP, a Permissions-Policy, `no-store` on every API answer, HSTS over https, and on
+  the pages a Content Security Policy: scripts from this origin only, never inline, no
+  framing, no plugins but blob PDFs.
+* **Nothing to map.** `/docs`, `/redoc` and `/openapi.json` are off unless `PORTAL_API_DOCS=1`.
+  An unhandled error answers with a reference, never a traceback or a path.
+* **CORS** only for the Vite dev ports on private addresses; a built bundle is same-origin.
+
+### Links, uploads and the model
+
+| Attack | What happens |
+|---|---|
+| `javascript:` in a note link, a research source, an issuer page | Not clickable: every data-built link goes through `safeHref` (http/https only). |
+| An HTML file uploaded and served back | Only PDF/JPG/PNG by signature; served with a fixed type, `nosniff` and `sandbox` CSP. |
+| Decompression bomb | Declared pixels checked before decoding; Pillow capped. |
+| Thousands of pages | Text read from the first 40 pages only. |
+| One slow file stalling everyone | Parsing runs in worker threads behind 4 upload slots; the event loop keeps serving. |
+| QR code or link to `127.0.0.1`, the router, cloud metadata | Only the issuer's registered domains are fetched, and every redirect hop is checked **before** it is requested. Research fetches public https addresses only, each hop re-screened, 2 MB cap. Browser captures block every request off the issuer's domain. |
+| Made-up issuer names to start a browser per upload | Discovery: one at a time, 12 an hour, 3 a day per student. Research: 10 queued, 30 an hour. A spent budget skips the lookup, never the upload. |
+| Hidden instructions for the model | Flagged, and every value from that document is marked for confirmation. Matched after Unicode folding, zero-width removal and look-alike mapping, so `ｉｇｎｏｒｅ`, `ig&lt;ZWSP&gt;nore` and a Cyrillic о are caught. No model output moves a nomination — that is architectural. |
+
+### Transport
+
+Plain http on shared wifi gives every code and token to anyone running an ARP spoofer.
+`scripts/make_tls_cert.py` makes a certificate for this machine's addresses and prints its
+SHA-256 fingerprint; `scripts/serve.py --tls` serves https. Compare the fingerprint on each
+device before accepting the browser's warning — an attacker's certificate warns exactly the
+same way — or install `cert.pem` as trusted on those devices.
+
+### Detection (`src/workflow/security_log.py`)
+
+Every refusal above is written to `security_events` and shown on the Internal Team's page
+(**Security log**, refreshed every 15 seconds), also at `GET /api/admin/security-events`.
+The same event from the same address within a minute is one row with a count, so a flood
+cannot turn the log into the thing that fills the disk. Events hold an address and at most
+a pseudonymous handle — never a code, a token, or what was typed. It is read by the
+Internal Team only and never reaches a reviewer's screen, so it cannot become a note beside
+a student's nomination (rule 8).
+
+---
+
+## 3. Running a red-team session
+
+```bash
+npm --prefix frontend run build                          # once, after any frontend change
+
+# Real codes for every staff desk. Demo accounts are off by default.
+python scripts/issue_access_code.py create --role admin --login-id team.lead --name "Internal Team"
+python scripts/issue_access_code.py reissue --login-id hod.cse    # a demo account gets a private code
+python scripts/issue_access_code.py list
+
+python scripts/make_tls_cert.py                          # note the fingerprint it prints
+python scripts/serve.py --tls                            # https://<laptop-ip>:8443
+```
+
+* Give the red team student access only: issue each a student code, or start with
+  `PORTAL_DEMO_ACCOUNTS=students` so the student demo accounts work and no staff one does.
+* **Do not** run the Vite dev server on the network, set `PORTAL_OPEN_SIGN_IN`, or set
+  `PORTAL_API_DOCS`. `serve.py` refuses the first and warns about the others.
+* Keep the Internal Team's page open: the Security log shows the attempts as they happen.
+* A room behind one address (a NAT, a tunnel) shares one rate-limit bucket. Raise it with
+  `PORTAL_RATE_LIMIT_SCALE=5`; behind a tunnel on this machine pass
+  `--forwarded-header cf-connecting-ip --allowed-host <tunnel name>`.
+* Afterwards: `reissue` every code that was used, and read the log.
+
+### Environment switches
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORTAL_DEMO_ACCOUNTS` | off | `1`/`all`: every published demo account; `students`: student ones only |
+| `PORTAL_OPEN_SIGN_IN` | off | The developer door (role + handle, no code). Tests only |
+| `PORTAL_SECRET_KEY` | a file | Hex, ≥ 32 bytes. Otherwise `outputs/secrets/server.key` is written once |
+| `PORTAL_SESSION_IDLE_MINUTES` / `PORTAL_SESSION_MAX_HOURS` | 60 / 12 | Session lifetime |
+| `PORTAL_RATE_LIMIT` / `PORTAL_RATE_LIMIT_SCALE` | on / 1 | Rate limits; scale for a room behind one address |
+| `PORTAL_ALLOWED_HOSTS` | local only | Extra host names; `*.example.org` matches subdomains |
+| `PORTAL_FORWARDED_HEADER` | none | Client-address header, trusted only from this machine |
+| `PORTAL_CORS_ORIGINS` | none | Extra browser origins for the dev frontend |
+| `PORTAL_API_DOCS` | off | `/docs`, `/redoc`, `/openapi.json` |
+
+---
+
+## 4. What is not claimed
+
+* **A self-made certificate warns.** The fingerprint check, or installing the certificate,
+  is what makes https worth having here.
+* **Limits count addresses.** People behind one NAT share a bucket; a botnet is many
+  addresses. The per-login-ID ceiling is what stops a distributed guess.
+* **Rate buckets and the log's coalescing are in memory.** A restart empties them. Login
+  counters and locks are in the database and survive it.
+* **Whoever has a shell on the laptop has everything** — the database, the key file,
+  `.env`. The controls above are about the network and the browser.
+* **The audit log is append-only by code**, not cryptographically chained.
+* **The PDF shown in a reviewer's page** is a blob URL rendered by the browser's own
+  viewer, which needs a plugin frame; the sandbox header that the direct route sends does
+  not travel with a blob. PDF scripts run, if at all, inside the viewer's own sandbox, and a
+  PDF with scripts, launch actions or embedded files is flagged at upload.
+* **The research fetcher** screens DNS answers, then connects; a DNS answer that changes
+  between the two (rebinding) is not caught there.
+* **Dependencies**, audited 23 September 2026: `npm audit` found nothing. `pip-audit` found
+  `accelerate` 1.14.0 CVE-2026-69112 (path traversal when loading a sharded checkpoint
+  index; not reachable — models are named by the operator, never by a request; no fixed
+  release yet) and `setuptools` 78.1.0 CVE-2025-47273 / CVE-2026-59890 (package download and
+  sdist building only; not used at run time). The CUDA build of `torch` is not on PyPI and
+  was not audited.

@@ -277,10 +277,29 @@ Role separation — a student sees only their own data; the committee role is di
 Authorization enforced at the API layer, not only in the UI. Session timeout. Immutable audit
 log: who, when, what.
 
+### Hardening against an attacker (23 September 2026)
+
+The system was asked to withstand a red team of students with accounts, the same network and
+browser tools. The full threat model, every control with the attack it answers, how to run a
+session and what is not claimed are in [`security.md`](security.md). In short:
+
+- **Sign-in.** Demo accounts off unless switched on; attempts counted before they are compared;
+  locks on (login ID, device) so no stranger can lock a desk out; unknown IDs treated exactly like
+  real ones; typed IDs kept only as keyed hashes.
+- **Sessions.** Tokens stored as hashes, 60 minutes idle and 12 hours at most.
+- **What reviewers read.** Everything the server prepares for the browser to carry back is sealed
+  (HMAC, per student and category); a draft whose sealed parts were changed is refused and logged.
+  Pages attach to drafts only; a decision is compare-and-set.
+- **Every request.** Host check, body limits, per-device rate limits, security headers and a strict
+  CSP, no API map; uploads parsed off the event loop behind a fixed number of slots; issuer
+  redirects checked hop by hop; background discovery and research on a budget.
+- **Detection.** Every refusal is in the Internal Team's security log — an address and at most a
+  handle, never a code — and never on a reviewer's screen (rule 8).
+
 ### Implement now vs document only
 
 **Implemented:** file validation, prompt-injection defences, schema constraints, audit log,
-basic RBAC.
+basic RBAC, and the hardening above.
 **Written, not wired:** PII redaction of text sent to a hosted provider. `redact_pii` exists and
 has no caller.
 **Documented as production requirements:** encryption at rest, malware scanning, retention

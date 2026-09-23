@@ -110,8 +110,15 @@ reaches a paid model at all.
 | `AGENT_MODEL` | Stage E local planner (default `Qwen/Qwen2.5-3B-Instruct`) | no |
 | `CREDENTIAL_RESEARCH` | Stage A3 lookup for a credential the catalogue does not know or knows without a fee; web pages read by the **local** model; off unless `1` | no |
 | `LOCAL_MODEL_TIER` / `LOCAL_MODEL_4BIT` | force the hardware tier (`cpu`, `small-gpu`, `mid-gpu`, `large-gpu`, `lab-gpu`) or the quantisation; `POLISH_MODEL` still names a model outright | no |
-| `PORTAL_DEMO_ACCOUNTS` | the published demo accounts; on unless set to `0` — set `0` on any real server | no |
-| `PORTAL_OPEN_SIGN_IN` | the developer door (`POST /api/session`, a role and a handle, no code); off unless set — the test suite turns it on | no |
+| `PORTAL_DEMO_ACCOUNTS` | the published demo accounts; **off unless set** — `1` for every desk, `students` for the student ones only | no |
+| `PORTAL_OPEN_SIGN_IN` | the developer door (`POST /api/session`, a role and a handle, no code); off unless set — the test suite turns it on, `scripts/serve.py` refuses to start with it | no |
+| `PORTAL_SECRET_KEY` | the server's own key (hex, ≥ 32 bytes) for seals and login counters; unset writes `outputs/secrets/server.key` once | no |
+| `PORTAL_SESSION_IDLE_MINUTES` / `PORTAL_SESSION_MAX_HOURS` | session lifetime, 60 minutes idle and 12 hours at most by default | no |
+| `PORTAL_RATE_LIMIT` / `PORTAL_RATE_LIMIT_SCALE` | per-device rate limits, on unless `0`; the scale raises every bucket for a room behind one address | no |
+| `PORTAL_ALLOWED_HOSTS` | public host names the server answers to (a tunnel's); loopback and private addresses always | no |
+| `PORTAL_FORWARDED_HEADER` | a client-address header set by a tunnel or proxy on this machine, e.g. `cf-connecting-ip` | no |
+| `PORTAL_CORS_ORIGINS` | extra browser origins for a dev frontend served from elsewhere | no |
+| `PORTAL_API_DOCS` | serve `/docs`, `/redoc` and `/openapi.json`; off unless `1` | no |
 
 **Set any one key and it is used.** Set several and they are tried in order;
 a key that answers that it is wrong is set aside for the rest of the run and the
@@ -142,6 +149,17 @@ uvicorn src.api.main:app --reload --host 0.0.0.0   # terminal 1
 cd frontend && npm install && npm run dev -- --host 0.0.0.0   # terminal 2
 ```
 
+**Facing people who are trying to break it** — a red-team session, or any network
+you do not control — use the hardened launcher instead: one origin for the built
+frontend and the API, https, no reload, no version banner. What it defends and what
+an attacker gets back is in [`docs/security.md`](docs/security.md).
+
+```bash
+npm --prefix frontend run build
+python scripts/make_tls_cert.py        # compare the fingerprint it prints on each device
+python scripts/serve.py --tls          # https://<this-machine>:8443
+```
+
 `--host 0.0.0.0` on both is what lets a phone on the same wifi join. Vite prints a
 Network address; open that on the handset. The browser derives the API address
 from the page it was served, so no configuration is needed on the phone.
@@ -158,16 +176,21 @@ second, queue reads at 6ms median and 15ms at the 95th percentile.
 
 **Signing in** takes a login ID and an access code, nothing else
 (`src/workflow/accounts.py`). The code is issued by the system, shaped
-`EDU-XXXX-XXXX`, shown once and stored only as a scrypt hash; five wrong codes lock
-the account for fifteen minutes. The form and the server both refuse anything not
+`EDU-XXXX-XXXX`, shown once and stored only as a scrypt hash; five wrong codes from
+one device lock that device out of that login ID for fifteen minutes, and thirty from
+anywhere lock the ID until the Internal Team issues a new code. The form and the server both refuse anything not
 shaped like a code before it is sent or hashed, so a UMS password cannot enter the
 system (design rules §2, rule 5). The desk — and an Incharge's one category — comes
 from the account, not from the screen.
 
 The **Demo accounts** box under the form fills a published demo account in one
 click. Their codes are in `src/workflow/accounts.py`, so they prove nothing about who
-acted and are tagged "demo account" wherever they appear; start a real server with
-`PORTAL_DEMO_ACCOUNTS=0`.
+acted and are tagged "demo account" wherever they appear. **They are off unless the
+server is started with `PORTAL_DEMO_ACCOUNTS=1`** (every desk) or `=students` (the
+student desks only, for letting people try the portal while every staff desk needs a
+real code). Real codes come from the Internal Team's panel, or from the server's own
+terminal: `python scripts/issue_access_code.py create --role admin --login-id team.lead
+--name "Internal Team"`.
 
 | Demo account | Login ID | Code |
 |---|---|---|

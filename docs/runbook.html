@@ -505,7 +505,7 @@
     </p>
     <div class="stamp">
       <span><b>Updated</b> 23 September 2026</span>
-      <span><b>Tests</b> 1,673 passing</span>
+      <span><b>Tests</b> 1,757 passing</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
       <span><b>Issuers</b> 21 of 21 routed, 1 checked by signature</span>
     </div>
@@ -566,6 +566,34 @@
         The <code>--host</code> flag is what lets a phone on the same wifi reach it, which is
         worth having open as a second screen if anyone asks whether it works on mobile.
       </p>
+
+      <h3>When people are trying to break it</h3>
+
+      <p>
+        For a red-team session, or any network you do not control, do not run the two
+        development servers above. Build once and use the hardened launcher: one origin
+        for the portal and the API, https, no reload, no version banner, and it refuses
+        to start with the developer door open. Demo accounts are <b>off</b> unless the
+        server is started with <code>PORTAL_DEMO_ACCOUNTS=1</code> (every desk) or
+        <code>=students</code> (student desks only &mdash; the setting for letting people in
+        while every staff desk needs a real code). Everything it defends, and what an
+        attacker gets back, is in <code>docs/security.md</code>.
+      </p>
+
+      <div class="scroller">
+        <table>
+          <thead>
+            <tr><th>Step</th><th>Command</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Build the portal</td><td><code>npm --prefix frontend run build</code></td></tr>
+            <tr><td>Real staff codes</td><td><code>python scripts/issue_access_code.py create --role admin --login-id team.lead --name "Internal Team"</code>, and <code>reissue --login-id hod.cse</code> for each demo desk you keep</td></tr>
+            <tr><td>A certificate</td><td><code>python scripts/make_tls_cert.py</code> &mdash; compare the SHA-256 it prints on each phone before accepting the warning</td></tr>
+            <tr><td>Serve</td><td><code>python scripts/serve.py --tls</code> &rarr; <code>https://&lt;laptop-ip&gt;:8443</code></td></tr>
+            <tr><td>Watch</td><td>Sign in as the Internal Team: the <b>Security log</b> at the bottom shows every refused attempt as it happens</td></tr>
+          </tbody>
+        </table>
+      </div>
 
       <h3>The verification switches</h3>
 
@@ -1307,6 +1335,28 @@
 
       <div class="qa">
         <div>
+          <p class="qa__q">Can it be hacked? Our students will try.</p>
+          <p class="qa__a">
+            They are welcome to, and the easy doors are shut. The published demo codes open
+            nothing unless the server is started with them on. Guessing a code gets five
+            tries per device before that device is locked out of that login ID &mdash; and only
+            that device, so nobody can lock the Head of Department out by typing wrong codes.
+            Editing the draft in the browser&rsquo;s developer tools to say &ldquo;issuer
+            confirmed&rdquo; or &ldquo;eligible&rdquo; is refused, because everything the server
+            prepared carries its own signature and is checked when it comes back. Another
+            student&rsquo;s nomination answers exactly like one that does not exist. Floods get
+            429, huge files 413, a QR code pointing inside the network is never opened, and
+            every one of those attempts appears in the Internal Team&rsquo;s security log with
+            the address it came from.
+          </p>
+          <p class="qa__a">
+            Be exact about the limits (<code>docs/security.md</code> &sect;4): over plain http
+            on shared wifi, codes can be read in transit, which is why the red-team setup uses
+            https and a fingerprint check; and anyone with a shell on this laptop owns its
+            database. Those are the two doors that are the operator&rsquo;s to keep shut.
+          </p>
+        </div>
+        <div>
           <p class="qa__q">How does it verify Oracle, Google or Microsoft certificates?</p>
           <p class="qa__a">
             By the platform that issued them, not by the company. <b>Oracle</b>: the badge page
@@ -1519,6 +1569,27 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">23 Sep 2026 (evening)</div>
+          <p class="log__what">
+            <b>Hardened against a red team.</b> Asked for after the faculty said their cyber-security
+            students would try to break it. Demo accounts are now <b>off</b> unless started with
+            <code>PORTAL_DEMO_ACCOUNTS=1</code> or <code>=students</code>; real codes come from the panel or
+            <code>scripts/issue_access_code.py</code>. Sign-in attempts are counted before they are compared,
+            locked per device (nobody can lock a desk out), and an unknown login ID behaves exactly like a
+            real one. Sessions are stored hashed and end after an hour idle or twelve hours. The prepared
+            draft and every page&rsquo;s reading are signed by the server, so a browser edit to &ldquo;issuer
+            confirmed&rdquo; or &ldquo;eligible&rdquo; is refused and logged. Pages attach only to drafts; two
+            simultaneous decisions leave one; a formula typed into a title stays text in the decision sheet;
+            the stated photo is re-encoded. Every request passes a host check, body limits, per-device rate
+            limits and security headers with a strict CSP; <code>/docs</code> is off; uploads are parsed off
+            the event loop; issuer redirects are checked hop by hop; discovery and research run on a budget;
+            disguised instructions (full-width letters, zero-width spaces, Cyrillic look-alikes) are caught.
+            New: <code>scripts/serve.py</code>, <code>scripts/make_tls_cert.py</code>, the Internal Team&rsquo;s
+            <b>Security log</b>, and <code>docs/security.md</code>. Checked in headless Chromium on the built
+            bundle at 1280 and 390 px: no CSP violations; a genuine draft saved, a forged one refused. 84 new tests.
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">23 Sep 2026</div>
           <p class="log__what">
