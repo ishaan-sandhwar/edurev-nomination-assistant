@@ -22,8 +22,8 @@ What an event holds, and what it never holds:
 **It cannot be flooded.** An attack is thousands of refusals, and one database
 write each would turn the log into the thing that takes the server down. The same
 kind of event from the same address and handle is written at most once a minute;
-the ones in between are counted in memory and the count is carried on the next row
-that is written.
+the ones in between are counted in memory, and the count is written out whenever
+the log is read, so whoever is watching sees the whole of a burst as it happens.
 """
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ MAX_EVENTS = 20_000
 MAX_DETAIL = 300
 
 # Anything that could forge a second line in a log file, or hide text in one.
-_CONTROL = re.compile(r"[\x00-\x1f\x7f​-‏‪-‮⁠-⁤﻿]")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
 
 
 def clean(value: object, limit: int = MAX_DETAIL) -> str:
@@ -84,6 +84,8 @@ class _Pending:
 
     written_at: float
     count: int = 0
+    severity: str = WARNING
+    detail: str = ""
 
 
 class SecurityLog:
@@ -113,6 +115,8 @@ class SecurityLog:
             pending = self._pending.get(key)
             if pending is not None and now - pending.written_at < COALESCE_SECONDS:
                 pending.count += 1
+                pending.severity = severity
+                pending.detail = clean(detail)
                 return
             repeats = 1 + (pending.count if pending is not None else 0)
             self._pending[key] = _Pending(written_at=now)
@@ -124,7 +128,10 @@ class SecurityLog:
                     if value.written_at >= cutoff
                 }
 
-        text = clean(detail)
+        self._write(key, severity, clean(detail), repeats)
+
+    def _write(self, key: tuple[str, str, str], severity: str, text: str, repeats: int) -> None:
+        """One row, and the matching line in the log file."""
         logger.warning(
             "security %s [%s] client=%s subject=%s x%d: %s",
             key[0], severity, key[1] or "-", key[2] or "-", repeats, text,
@@ -148,8 +155,28 @@ class SecurityLog:
         except Exception:  # noqa: BLE001 - see the docstring
             logger.exception("A security event could not be written.")
 
+    def flush(self) -> None:
+        """Write out every count still held in memory.
+
+        Called before the log is read, so the Internal Team watching an attack sees
+        all of it now, not the first attempt of each minute and the rest a minute
+        later. One row per address and kind at most, so a flush stays small however
+        large the burst was.
+        """
+        with self._lock:
+            held = [
+                (key, pending.count, pending.severity, pending.detail)
+                for key, pending in self._pending.items()
+                if pending.count
+            ]
+            for key, *_ in held:
+                self._pending[key].count = 0
+        for key, count, severity, detail in held:
+            self._write(key, severity, detail, count)
+
     def recent(self, limit: int = 200) -> list[dict[str, Any]]:
         """The newest events first."""
+        self.flush()
         rows = self.store.connection().execute(
             "SELECT event_id, at, kind, severity, client, subject, detail, repeats"
             " FROM security_events ORDER BY event_id DESC LIMIT ?",
@@ -159,6 +186,7 @@ class SecurityLog:
 
     def summary(self, hours: int = 24) -> dict[str, Any]:
         """How many refusals of each kind in the last ``hours``, and from how many addresses."""
+        self.flush()
         since = (datetime.now(UTC) - timedelta(hours=hours)).isoformat(timespec="seconds")
         connection = self.store.connection()
         by_kind = connection.execute(

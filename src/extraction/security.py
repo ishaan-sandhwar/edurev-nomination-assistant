@@ -158,14 +158,17 @@ PDF_ACTIVE_CONTENT: tuple[tuple[bytes, str], ...] = (
 )
 
 # What this scan cannot see, stated here rather than discovered later. A name
-# inside a compressed object stream is invisible to it, and a name may be written
-# with hex escapes (``/J#61vaScript``) that this does not normalise. So a clean
-# result is not a statement that a file carries nothing - which is exactly why the
-# finding is a flag for a person and never a clearance.
+# inside a compressed object stream is invisible to it (hex escapes such as
+# ``/J#61vaScript`` are decoded first). So a clean result is not a statement that a
+# file carries nothing - which is exactly why the finding is a flag for a person
+# and never a clearance.
 ACTIVE_CONTENT_LIMIT = (
     "This reads the file's object dictionaries. A name inside a compressed stream "
     "is not visible to it, so finding nothing is not a clearance."
 )
+
+# A character written as #xx inside a PDF name (ISO 32000-1, 7.3.5).
+PDF_NAME_ESCAPE = re.compile(rb"#([0-9A-Fa-f]{2})")
 
 # Where a PDF keeps its bytes rather than its structure.
 PDF_STREAM_SPAN = re.compile(rb"stream\r?\n.*?endstream", re.DOTALL)
@@ -194,7 +197,12 @@ def scan_active_content(data: bytes, kind: str, where: str = "") -> list[Flag]:
     if kind != "pdf":
         return []
 
-    structure = _dictionaries_only(data)
+    # A PDF name may spell any character as #xx - /J#61vaScript is /JavaScript to
+    # every reader - so the names are decoded before they are matched, or the
+    # oldest trick for hiding a script from a scanner would hide it from this one.
+    structure = PDF_NAME_ESCAPE.sub(
+        lambda escape: bytes([int(escape.group(1), 16)]), _dictionaries_only(data)
+    )
     found = [
         description
         for pattern, description in PDF_ACTIVE_CONTENT
@@ -312,7 +320,7 @@ INSTRUCTION_PATTERNS: tuple[tuple[str, str], ...] = (
 )
 
 # Characters used to hide text from a human reader while leaving it machine-readable.
-INVISIBLE_CHARACTERS = re.compile(r"[​-‏‪-‮⁠-⁤﻿]")
+INVISIBLE_CHARACTERS = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
 
 
 # Letters from other scripts that print exactly like Latin ones. "ignоre previous"
@@ -333,7 +341,7 @@ def normalised_for_matching(text: str) -> str:
     """Text as a pattern should see it, however it was dressed up to avoid one.
 
     NFKC folds full-width and styled letters (ｉｇｎｏｒｅ, 𝐢𝐠𝐧𝐨𝐫𝐞) into plain ones,
-    hidden characters are removed so "ig​nore" is one word again, look-alike
+    hidden characters are removed so "ig<ZWSP>nore" is one word again, look-alike
     letters from other scripts become the Latin ones they imitate, and any run of
     whitespace is one space.
     """
