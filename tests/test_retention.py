@@ -47,7 +47,8 @@ def test_the_pages_go_and_the_form_details_stay_after_a_decision() -> None:
             ],
         },
     )
-    assert attach(client, student, nomination_id, unique_certificate("900000901")).status_code == 201
+    attached = attach(client, student, nomination_id, unique_certificate("900000901"))
+    assert attached.status_code == 201
     store = get_store()
     assert store.list_evidence(nomination_id), "the page should be held while it is reviewed"
 

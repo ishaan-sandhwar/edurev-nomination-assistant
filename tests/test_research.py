@@ -481,6 +481,78 @@ class TestResearchStatus:
             store.forget(key)
 
 
+class TestUnnamedCredentials:
+    """Found on 23 Sep: an LPU CoLab certificate's title read as "Duration"."""
+
+    def test_a_field_label_is_never_looked_up(self, monkeypatch) -> None:
+        monkeypatch.setenv("CREDENTIAL_RESEARCH", "1")
+        started: list[LookupRequest] = []
+
+        def begin(request: LookupRequest) -> bool:
+            started.append(request)
+            return True
+
+        finding = find(
+            extraction(role="Duration", organization="Lovely Professional University"),
+            "Course Duration: 40 hours",
+            begin=begin,
+        )
+        assert not started
+        assert "Duration" not in finding.headline
+        fee = next(fact for fact in finding.facts if fact.label == "Exam fee")
+        assert (
+            fee.value == "Not printed on the certificate; its issuer and title were not both read"
+        )
+
+    def test_a_title_without_an_issuer_is_never_looked_up(self, monkeypatch) -> None:
+        monkeypatch.setenv("CREDENTIAL_RESEARCH", "1")
+        started: list[LookupRequest] = []
+
+        def begin(request: LookupRequest) -> bool:
+            started.append(request)
+            return True
+
+        finding = find(extraction(role="Full Stack Web Development"), begin=begin)
+        assert not started
+        assert finding.status is ResearchStatus.COMPLETE
+
+    def test_start_refuses_an_unnamed_request_too(self, monkeypatch) -> None:
+        from src.research.lookup import start
+
+        monkeypatch.setenv("CREDENTIAL_RESEARCH", "1")
+        assert not start(LookupRequest(key="|duration", issuer="", credential="Duration"))
+        assert not start(LookupRequest(key="x|duration", issuer="X Academy", credential="Duration"))
+        assert store.get("|duration") is None
+
+    def test_a_search_result_about_another_exam_is_not_read(self) -> None:
+        from src.research.lookup import names_the_credential
+
+        request = LookupRequest(
+            key="k", issuer="Infosys Springboard", credential="Programming Using C++"
+        )
+        assert not names_the_credential("CCNA exam fee Rs 490 at Cisco.", request)
+        assert names_the_credential(
+            "Infosys Springboard: Programming Using C++ is free, Rs 0.", request
+        )
+        model = _Model(
+            {
+                "kind": "platform_course",
+                "price_amount": 490,
+                "price_currency": "INR",
+                "price_source": 1,
+            }
+        )
+        result = run_lookup(
+            request,
+            searcher=lambda query, limit=6: [
+                SearchResult(url="https://collegedunia.example/ccna", title="CCNA")
+            ],
+            fetcher=lambda url: PageText(url=url, text="CCNA exam fee Rs 490 at Cisco."),
+            model=model,
+        )
+        assert result.profile is None or result.profile.fee is None
+
+
 class _Model:
     """A local model that answers from a script."""
 

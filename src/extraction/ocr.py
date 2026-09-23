@@ -269,7 +269,10 @@ _SPACED_PHRASES: tuple[str, ...] = (
 )
 _SPACED_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (
-        re.compile(r"[ \t]?".join(re.escape(char) for char in phrase.replace(" ", "")), re.IGNORECASE),
+        re.compile(
+            r"[ \t]?".join(re.escape(char) for char in phrase.replace(" ", "")),
+            re.IGNORECASE,
+        ),
         phrase,
     )
     for phrase in _SPACED_PHRASES

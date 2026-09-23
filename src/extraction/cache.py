@@ -56,7 +56,8 @@ DEFAULT_CACHE_DIR = Path(os.environ.get("EXTRACTION_CACHE_DIR", ".cache/extracti
 # 7 - refined role patterns and expanded MOOC certificate classification.
 # 8 - an exam's application form is typed application_form, not admit_card.
 # 9 - OCR text re-spaced, names read by layout, an enlarged pass for a missing name.
-READING_REVISION = 9
+# 10 - a role is never a field's label: "Course Duration: 40 hours" read "Duration".
+READING_REVISION = 10
 SCHEMA_DIGEST = hashlib.sha256(
     ("\x1f".join(SCHEMA_FIELDS) + f"\x1e{READING_REVISION}").encode("utf-8")
 ).hexdigest()[:8]

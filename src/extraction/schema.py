@@ -49,6 +49,76 @@ def in_months(found: dict[str, tuple[str, float, str]]) -> dict[str, tuple[str, 
         amount = amount * 7 / DAYS_PER_MONTH
     return {**found, "duration_months": (f"{round(amount, 1):g}", confidence, evidence)}
 
+
+# Words a certificate prints as the name of a field rather than as a value. The
+# generic role pattern reads what follows "course" or "training", and on a page
+# that prints "Course Duration: 40 hours" what follows is "Duration". That is not
+# hypothetical: an LPU CoLab certificate read its title as "Duration" on 23
+# September 2026, and the research engine then searched the web for a credential
+# called "Duration" and kept a price from a page about a different exam.
+FIELD_LABEL_WORDS: frozenset[str] = frozenset(
+    {
+        "code",
+        "completion",
+        "date",
+        "dated",
+        "details",
+        "duration",
+        "fee",
+        "fees",
+        "grade",
+        "hours",
+        "hrs",
+        "id",
+        "issued",
+        "marks",
+        "mode",
+        "name",
+        "no",
+        "number",
+        "period",
+        "score",
+        "status",
+        "title",
+        "type",
+        "valid",
+        "validity",
+    }
+)
+# An ordinary first word that the second word turns into a label: "Start Date",
+# "Certificate No", "Certificate of Completion". Kept apart from the list above so
+# a real title such as "End-to-End Machine Learning" is not taken for one.
+LABEL_OPENERS: frozenset[str] = frozenset(
+    {
+        "certificate",
+        "end",
+        "enrollment",
+        "enrolment",
+        "issue",
+        "reference",
+        "registration",
+        "roll",
+        "serial",
+        "start",
+    }
+)
+LABEL_CLOSERS: frozenset[str] = frozenset({"date", "id", "no", "number", "code", "of"})
+
+
+def reads_as_a_label(value: str) -> bool:
+    """True when a value read as a title is a field's own label ("Duration", "Start Date").
+
+    A title lost to this is a missing field, which blocks nothing; a label kept as a
+    title is shown to a reviewer as fact and searched for as a credential.
+    """
+    words = [word.lower() for word in re.findall(r"[A-Za-z]+", value or "")]
+    if not words:
+        return True
+    if words[0] in FIELD_LABEL_WORDS:
+        return True
+    return len(words) >= 2 and words[0] in LABEL_OPENERS and words[1] in LABEL_CLOSERS
+
+
 # Fields the extractor is allowed to return, in report order. A model reply
 # containing anything outside this set is dropped rather than merged.
 SCHEMA_FIELDS: tuple[str, ...] = (

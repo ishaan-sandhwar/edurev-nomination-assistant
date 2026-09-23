@@ -33,6 +33,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from src.discovery.safety import host_of, registrable_domain
+from src.extraction.schema import reads_as_a_label
 from src.research import store
 from src.research.catalogue import load_catalogue
 from src.research.schema import CredentialKind, CredentialProfile, FactSource, Fee
@@ -169,6 +170,49 @@ def _is_issuers_own(url: str, issuer: str) -> bool:
     return any(word in domain for word in _issuer_domain_words(issuer))
 
 
+# Words every certification page prints, which say nothing about which one it is.
+_COMMON_WORDS = frozenset(
+    {
+        "and",
+        "certificate",
+        "certification",
+        "certified",
+        "course",
+        "exam",
+        "for",
+        "online",
+        "professional",
+        "program",
+        "programme",
+        "the",
+        "training",
+        "with",
+    }
+)
+
+
+def names_the_credential(text: str, request: LookupRequest) -> bool:
+    """True when a page names the issuer and most of the credential's own words.
+
+    A search result is only a guess at a relevant page. One about a different exam
+    prints a price just as readily, and on 23 September 2026 a Rs 490 fee from a
+    page about another certification was kept for a credential it never mentioned.
+    """
+    lowered = (text or "").lower()
+    issuer_words = _issuer_domain_words(request.issuer)
+    if issuer_words and not any(word in lowered for word in issuer_words):
+        return False
+    words = [
+        word
+        for word in re.findall(r"[a-z0-9+]{3,}", request.credential.lower())
+        if word not in _COMMON_WORDS
+    ]
+    if not words:
+        return False
+    named = sum(1 for word in words if word in lowered)
+    return named * 2 >= len(words)
+
+
 def _pages(
     request: LookupRequest,
     searcher: Callable[..., list[SearchResult]],
@@ -191,12 +235,17 @@ def _pages(
     # issuer's landing page that draws its prices with JavaScript reads as text
     # with no price in it, and letting it take a slot pushed out the page that did
     # print one (found live on 23 Sep with CompTIA's certifications page).
+    # The catalogue's own pages for a credential are read as they are; a search
+    # result must also be about this credential.
+    named_pages = set(request.research_urls)
     pages: list[PageText] = []
     for url in candidates[:MAX_FETCHES]:
         if len(pages) >= MAX_PAGES:
             break
         page = fetcher(url)
-        if page.ok and states_an_amount(page.text):
+        if not (page.ok and states_an_amount(page.text)):
+            continue
+        if url in named_pages or names_the_credential(page.text, request):
             pages.append(page)
     return pages
 
@@ -404,6 +453,14 @@ def start(request: LookupRequest) -> bool:
     """Queue a lookup when research is on and none is under way. True when one is running now."""
     if not research_enabled():
         return False
+    if (
+        not request.issuer.strip()
+        or not request.credential.strip()
+        or reads_as_a_label(request.credential)
+    ):
+        # The engine never asks for one of these, and it is refused here as well:
+        # a lookup learned under an empty issuer is shared by every issuer.
+        return False
     existing = store.get(request.key)
     if existing is not None and existing.status is store.LookupStatus.RESEARCHING:
         return True
@@ -437,6 +494,7 @@ __all__ = [
     "SYSTEM",
     "build_prompt",
     "check_answer",
+    "names_the_credential",
     "research_enabled",
     "run_lookup",
     "start",

@@ -33,6 +33,7 @@ from src.extraction.schema import (
     in_months,
     merge_fields,
     quarantine,
+    reads_as_a_label,
     rescale,
 )
 from src.extraction.security import (
@@ -131,6 +132,12 @@ _HORIZONTAL_SPACE = re.compile(r"[^\S\n]+")
 _LINE_BREAKS = re.compile(r" ?\n[\n ]*")
 
 
+def clean_role(value: str) -> str:
+    """A role or title as read, without the codes and serials a layout prints beside it."""
+    value = re.sub(r"\s*[\d\-*+]{5,}\s*(?:\([^)]*\))?\s*", " ", value)
+    return re.sub(r"\s+", " ", value).strip()
+
+
 def collapse_whitespace(text: str) -> str:
     """The text with each whitespace run as one character: a newline if it held one.
 
@@ -177,7 +184,11 @@ GENERIC_PATTERNS: dict[str, tuple[str, ...] | str] = {
         ),
         # The same layout without a title: the name line up to two lines above
         # "the above named", which points back at it.
-        r"^[ \t]*" + _WHOLE_LINE_NAME + r"[ \t]*\n(?:[^\n]*\n){0,2}[^\n]*\bthe\s+above[\s\-]*named\b",
+        (
+            r"^[ \t]*"
+            + _WHOLE_LINE_NAME
+            + r"[ \t]*\n(?:[^\n]*\n){0,2}[^\n]*\bthe\s+above[\s\-]*named\b"
+        ),
         # e-Signature : ISHAAN SANDHWAR. Last, because on a certificate the signature
         # line belongs to the official who signed it, not to the person it is about.
         # The name stays on the signature's own line and stops before the "Digital
@@ -215,7 +226,11 @@ GENERIC_PATTERNS: dict[str, tuple[str, ...] | str] = {
     # "of" was allowed for; the role is what follows it, not the preposition.
     "role": (
         r"(?:position|role|designation|as an?)(?:\s+of)?[:\s]{1,4}([A-Za-z][A-Za-z /\-]{4,60})",
-        r"(?:course|certification|program|training|credential)[:\s]{1,4}([A-Za-z0-9 /()\-]{4,80})",
+        # "Course Name: Python Programming" reads the value, not the word "Name".
+        (
+            r"(?:course|certification|program|training|credential)"
+            r"(?:\s+(?:name|title))?[:\s]{1,4}([A-Za-z0-9 /()\-]{4,80})"
+        ),
         r"\b(?:examination|subject|paper)[:\s]{1,4}([A-Za-z0-9 /()\-]{3,60})",
     ),
     # The `[A-Z]` here was doing nothing: these patterns are searched with
@@ -446,7 +461,18 @@ def read_generic(text: str, decision=None) -> dict[str, tuple[str, float, str]]:
     for name, patterns in GENERIC_PATTERNS.items():
         pattern_list = (patterns,) if isinstance(patterns, str) else patterns
         for pattern in pattern_list:
-            match = re.search(pattern, matchable, flags=re.IGNORECASE | re.MULTILINE)
+            matches = re.finditer(pattern, matchable, flags=re.IGNORECASE | re.MULTILINE)
+            match = next(matches, None)
+            if name == "role":
+                # "Course Duration: 40 hours" names a field, not the course. The
+                # same words further down - "the course Python Basics" - may still
+                # carry the title, so the search moves on rather than giving up.
+                while (
+                    match is not None
+                    and match.groups()
+                    and reads_as_a_label(clean_role(match.group(1)))
+                ):
+                    match = next(matches, None)
             if not match or not match.groups():
                 continue
             value = match.group(1).strip()
@@ -457,9 +483,7 @@ def read_generic(text: str, decision=None) -> dict[str, tuple[str, float, str]]:
                     # not the holder; the next pattern may still find the person.
                     continue
             if value:
-                if name == "role":
-                    value = re.sub(r"\s*[\d\-*+]{5,}\s*(?:\([^)]*\))?\s*", " ", value)
-                value = re.sub(r"\s+", " ", value).strip()
+                value = clean_role(value) if name == "role" else re.sub(r"\s+", " ", value).strip()
                 if name == "role":
                     paper_code_m = re.search(
                         r"GATE\s+Paper\s+Code[^\n]*\n[^\n]*\b([A-Z0-9]{2,4})\b", matchable, re.I

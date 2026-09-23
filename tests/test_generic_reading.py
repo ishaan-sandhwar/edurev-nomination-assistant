@@ -67,7 +67,10 @@ class TestWhatAPageIs:
         assert classify(text) is DocumentType.APPLICATION_FORM
 
     def test_a_plain_admit_card_is_still_one(self) -> None:
-        assert classify("ADMIT CARD\nRoll Number 2210\nReporting time 08:30") is DocumentType.ADMIT_CARD
+        assert (
+            classify("ADMIT CARD\nRoll Number 2210\nReporting time 08:30")
+            is DocumentType.ADMIT_CARD
+        )
 
     def test_gate_inside_another_word_is_not_an_exam(self) -> None:
         # "gate 20" is a substring of "delegate 2025" and of "aggregate 20".
@@ -144,6 +147,38 @@ class TestTheFirstMatchIsThePreciseOne:
         on_same_line = "e-Signature : ISHAAN SANDHWAR Digital Fingerprint: 9f86d081"
         assert read(on_next_line)["holder_name"] == "ISHAAN SANDHWAR"
         assert read(on_same_line)["holder_name"] == "ISHAAN SANDHWAR"
+
+
+class TestATitleIsNotALabel:
+    """Found on 23 Sep: an LPU CoLab certificate's course title read as "Duration"."""
+
+    def test_a_field_label_is_not_a_title(self) -> None:
+        text = "Certificate of Completion\nCourse Duration: 40 hours\nIssued to Asha Verma"
+        assert "role" not in read(text)
+
+    def test_the_title_further_down_is_still_found(self) -> None:
+        text = (
+            "Course Duration: 40 hours\n"
+            "This is to certify that Asha Verma has completed the course Python Basics\n"
+        )
+        assert read(text)["role"] == "Python Basics"
+
+    def test_a_labelled_title_reads_its_value(self) -> None:
+        assert read("Course Name: Python Programming\n")["role"] == "Python Programming"
+        assert read("Program Title: Data Analytics\n")["role"] == "Data Analytics"
+
+    def test_labels_and_titles_apart(self) -> None:
+        from src.extraction.schema import reads_as_a_label
+
+        for label in ("Duration", "Duration 40 Hours", "Start Date", "Certificate No", "", "2024"):
+            assert reads_as_a_label(label), label
+        for title in (
+            "End-to-End Machine Learning",
+            "Python Programming",
+            "Certificate in Data Science",
+            "Programming Using C++",
+        ):
+            assert not reads_as_a_label(title), title
 
 
 class TestLinearTime:

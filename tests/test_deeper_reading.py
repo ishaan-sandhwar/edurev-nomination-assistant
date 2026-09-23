@@ -53,7 +53,8 @@ class TestRespacing:
 
     def test_lines_keep_their_order(self) -> None:
         repaired = ocr.respace(RUN_TOGETHER).splitlines()
-        assert repaired.index("Aarav Mehta") == repaired.index("this certificate is presented to") + 1
+        presented = repaired.index("this certificate is presented to")
+        assert repaired.index("Aarav Mehta") == presented + 1
 
     def test_the_original_text_is_kept_first(self) -> None:
         text = "Thiscertificateispresentedto\nAaravMehta"
@@ -156,7 +157,8 @@ class TestTheDeeperPass:
         monkeypatch.setattr(ocr, "read_enlarged", lambda data, kind: (NAMELESS, 0.5))
         result = extract(_png(), "still.png", cache=cache, allow_model=False)
         assert result.value("holder_name") is None
-        assert "enlarged" not in (result.get("organization").evidence if result.get("organization") else "")
+        organization = result.get("organization")
+        assert "enlarged" not in (organization.evidence if organization else "")
 
     def test_a_page_too_large_to_enlarge_is_not_read_twice(self) -> None:
         assert ocr._enlarged(Image.new("RGB", (4000, 3000), "white")) is None

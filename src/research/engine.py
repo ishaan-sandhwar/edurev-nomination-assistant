@@ -40,7 +40,7 @@ from typing import Final
 
 from src.eligibility.constants import MIN_CGPA
 from src.eligibility.matrices import GradeUpCategory, grade_up_benefit
-from src.extraction.schema import DocumentType, Extraction
+from src.extraction.schema import DocumentType, Extraction, reads_as_a_label
 from src.research import store
 from src.research.catalogue import Catalogue, CatalogueEntry, load_catalogue, normalise
 from src.research.levels import grade_up_route
@@ -327,7 +327,7 @@ def _credential_name(
     industry = entry is not None and entry.kind is CredentialKind.INDUSTRY_CERTIFICATION
     for candidate in (signed_course, extraction.value("role") or ""):
         cleaned = without_names(" ".join(candidate.split()).strip(" -:"), names)
-        if not 4 <= len(cleaned) <= 120:
+        if not 4 <= len(cleaned) <= 120 or reads_as_a_label(cleaned):
             continue
         if industry and named and named.lower() not in cleaned.lower():
             continue
@@ -370,6 +370,9 @@ class Resolved:
     # True once a lookup has finished for this credential - so a fee still missing
     # is "not found on the pages read", not "not researched yet".
     searched: bool = False
+    # True when the page did not give both an issuer and a title, so nothing was
+    # looked up and nothing will be.
+    unnamed: bool = False
 
 
 def resolve_profile(
@@ -392,8 +395,12 @@ def resolve_profile(
 
     if profile is not None and profile.fee is not None:
         return Resolved(profile, ResearchStatus.COMPLETE)
-    if not issuer and not credential:
-        return Resolved(profile, ResearchStatus.COMPLETE)
+    # Nothing is looked up without both halves of a name. A title with no issuer
+    # searched the web for "Duration" - a field label an LPU CoLab certificate
+    # printed beside its course - and kept a price from a page about another exam,
+    # learned under a key every issuer's "Duration" would share.
+    if not issuer or not credential or reads_as_a_label(credential):
+        return Resolved(profile, ResearchStatus.COMPLETE, unnamed=True)
 
     # What is looked up, and what it is learned under: for an industry certification
     # the words the catalogue matched - "CompTIA Security+" - because every holder's
@@ -673,6 +680,8 @@ def _missing_fee(resolved: Resolved) -> str:
         return "Being looked up now"
     if resolved.searched:
         return "Not found on the pages the lookup read"
+    if resolved.unnamed:
+        return "Not printed on the certificate; its issuer and title were not both read"
     if resolved.status is ResearchStatus.OFF:
         return "Not printed on the certificate; research is switched off"
     return "Not printed on the certificate and not yet researched"
@@ -784,7 +793,9 @@ def _name_fact(
     if profile is not None and profile.credential:
         return Fact("Credential", profile.credential, profile.source)
     role = without_names(" ".join((extraction.value("role") or "").split()), names)
-    return Fact("Credential", role, FactSource.DOCUMENT) if role else None
+    if not role or reads_as_a_label(role):
+        return None
+    return Fact("Credential", role, FactSource.DOCUMENT)
 
 
 def _raises(
