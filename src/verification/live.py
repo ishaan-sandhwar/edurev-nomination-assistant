@@ -35,6 +35,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from src.verification.issuers import BY_KEY, Issuer, find, is_registered_domain
+from src.verification.redirects import follow_on_issuer_domains
 from src.verification.schema import CheckOutcome, DocumentVerification, VerificationTier
 
 logger = logging.getLogger(__name__)
@@ -130,17 +131,19 @@ def _fetch(url: str, issuer: Issuer) -> CheckOutcome:
     try:
         with httpx.Client(
             timeout=TIMEOUT_SECONDS,
-            follow_redirects=True,
-            max_redirects=MAX_REDIRECTS,
+            # Followed here, one hop at a time, so no hop leaves the issuer's
+            # domains: a redirect to an address inside this network is refused
+            # before it is requested, not discarded after (src/verification/redirects.py).
+            follow_redirects=False,
             headers={"User-Agent": "EduRev-Nomination-Assistant/verification-check"},
         ) as client:
-            response = client.get(url)
+            response, refused_hop = follow_on_issuer_domains(client.get, url, issuer)
     except Exception as error:  # noqa: BLE001 - any transport failure reads the same
         logger.info("Verification endpoint unreachable: %s", type(error).__name__)
         return CheckOutcome.UNREACHABLE
 
-    final_url = str(response.url)
-    if not is_registered_domain(final_url, issuer):
+    final_url = refused_hop or str(response.url)
+    if refused_hop or not is_registered_domain(final_url, issuer):
         # The request ended somewhere the allowlist does not cover. Report it as
         # unreachable rather than as a finding: where a redirect goes is the
         # issuer's business, and it says nothing about the credential.

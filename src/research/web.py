@@ -189,21 +189,31 @@ def fetch_text(url: str) -> PageText:
                 problem = address_problem(current)
                 if problem is not None:
                     return PageText(url=current, error=f"not opened: {problem}")
-                response = client.get(current)
-                if response.is_redirect:
-                    location = response.headers.get("location", "")
-                    if not location:
-                        return PageText(url=current, error="a redirect with no destination")
-                    current = urljoin(current, location)
-                    continue
-                if response.status_code != 200:
-                    return PageText(url=current, error=f"the page answered {response.status_code}")
-                kind = response.headers.get("content-type", "")
-                if "html" not in kind and "text" not in kind:
-                    return PageText(url=current, error=f"not a web page ({kind or 'no type'})")
-                if len(response.content) > MAX_PAGE_BYTES:
-                    return PageText(url=current, error="the page is too large to read")
-                return PageText(url=current, text=_visible_text(response.text))
+                # Streamed, and read no further than the cap: a page that answers
+                # with a gigabyte is refused after two megabytes, not after the
+                # gigabyte has been held in memory.
+                with client.stream("GET", current) as response:
+                    if response.is_redirect:
+                        location = response.headers.get("location", "")
+                        if not location:
+                            return PageText(url=current, error="a redirect with no destination")
+                        current = urljoin(current, location)
+                        continue
+                    if response.status_code != 200:
+                        return PageText(
+                            url=current, error=f"the page answered {response.status_code}"
+                        )
+                    kind = response.headers.get("content-type", "")
+                    if "html" not in kind and "text" not in kind:
+                        return PageText(url=current, error=f"not a web page ({kind or 'no type'})")
+                    body = bytearray()
+                    for chunk in response.iter_bytes():
+                        body.extend(chunk)
+                        if len(body) > MAX_PAGE_BYTES:
+                            return PageText(url=current, error="the page is too large to read")
+                    encoding = response.encoding or "utf-8"
+                    text = bytes(body).decode(encoding, errors="replace")
+                return PageText(url=current, text=_visible_text(text))
     except Exception as error:  # timeouts, TLS, DNS - reported, never raised
         return PageText(url=current, error=f"could not be read: {type(error).__name__}")
     return PageText(url=current, error="too many redirects")

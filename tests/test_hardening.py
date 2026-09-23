@@ -793,3 +793,208 @@ class TestUnexpectedErrors:
         assert response.status_code == 500
         assert "Reference" in response.json()["detail"]
         assert "secret internal detail" not in response.text
+
+
+# ---------------------------------------------------------------------------
+# An issuer's redirect pointed inside this network
+# ---------------------------------------------------------------------------
+
+
+class _Reply:
+    """The parts of an HTTP response the issuer lookups read."""
+
+    def __init__(self, status: int = 200, text: str = "", location: str = "", url: str = ""):
+        self.status_code = status
+        self.text = text
+        self.url = url
+        self.headers = {"location": location} if location else {}
+        self.is_success = 200 <= status < 300
+
+
+class _Chain:
+    """A session that answers each request with the next prepared reply."""
+
+    def __init__(self, *replies: _Reply) -> None:
+        self.replies = list(replies)
+        self.requested: list[str] = []
+
+    def get(self, url: str, **_: object) -> _Reply:
+        self.requested.append(url)
+        reply = self.replies.pop(0)
+        reply.url = reply.url or url
+        return reply
+
+
+class TestAnIssuerRedirectIntoThisNetwork:
+    """An open redirect on an issuer's site is refused before it is requested."""
+
+    def test_a_hop_to_this_machine_is_never_requested(self, monkeypatch) -> None:
+        from src.verification.issuers import BY_KEY
+        from src.verification.router import ExtractedCredential, handle_public_url
+        from src.verification.schema import CheckOutcome
+
+        monkeypatch.setenv("VERIFICATION_LIVE_CHECK", "1")
+        session = _Chain(
+            _Reply(302, location="http://127.0.0.1:8000/api/admin/accounts"),
+            _Reply(200, text="<html>Ishaan Sandhwar</html>"),
+        )
+        credential = ExtractedCredential(
+            issuer_name="Coursera", candidate_name="Ishaan Sandhwar", certificate_id="ABC123"
+        )
+        result = handle_public_url(credential, BY_KEY["coursera"], session)
+        assert session.requested == ["https://www.coursera.org/verify/ABC123"]
+        assert result.outcome is CheckOutcome.UNREACHABLE
+
+    def test_a_hop_that_stays_on_the_issuer_is_followed(self, monkeypatch) -> None:
+        from src.verification.issuers import BY_KEY
+        from src.verification.router import ExtractedCredential, handle_public_url
+        from src.verification.schema import CheckOutcome
+
+        monkeypatch.setenv("VERIFICATION_LIVE_CHECK", "1")
+        moved = "https://www.coursera.org/account/accomplishments/verify/ABC123"
+        session = _Chain(
+            _Reply(301, location=moved),
+            _Reply(200, text="<html><h1>ISHAAN SANDHWAR</h1></html>"),
+        )
+        credential = ExtractedCredential(
+            issuer_name="Coursera", candidate_name="Ishaan Sandhwar", certificate_id="ABC123"
+        )
+        result = handle_public_url(credential, BY_KEY["coursera"], session)
+        assert session.requested[-1] == moved
+        assert result.outcome is CheckOutcome.CONFIRMED
+
+    def test_the_status_line_check_refuses_the_same_hop(self, monkeypatch) -> None:
+        from src.verification import live
+        from src.verification.issuers import BY_KEY
+        from src.verification.schema import CheckOutcome
+
+        chain = _Chain(_Reply(302, location="http://192.168.1.1/admin"))
+
+        class Client:
+            def __init__(self, **_: object) -> None: ...
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_: object) -> None: ...
+
+            def get(self, url: str):
+                return chain.get(url)
+
+        monkeypatch.setattr("httpx.Client", Client)
+        outcome = live._fetch("https://www.coursera.org/verify/ABC123", BY_KEY["coursera"])
+        assert outcome is CheckOutcome.UNREACHABLE
+        assert chain.requested == ["https://www.coursera.org/verify/ABC123"]
+
+
+# ---------------------------------------------------------------------------
+# One slow upload must not stop the server
+# ---------------------------------------------------------------------------
+
+
+class TestAnUploadDoesNotStopTheServer:
+    def test_parsing_runs_beside_the_event_loop(self, client: TestClient, monkeypatch) -> None:
+        from src.api import portal
+
+        seen: dict[str, int] = {}
+        real_extract = portal.extract
+
+        def spy_extract(*args, **kwargs):
+            seen["parse"] = threading.get_ident()
+            return real_extract(*args, **kwargs)
+
+        async def spy_capture(checked, extraction, earlier=None):
+            seen["loop"] = threading.get_ident()
+            return checked
+
+        monkeypatch.setattr(portal, "extract", spy_extract)
+        monkeypatch.setattr(portal, "capture_issuer_page", spy_capture)
+        headers = sign_in(client, "student", "anon-loop-1")
+        response = client.post(
+            "/api/extract",
+            files={"file": ("n.pdf", make_pdf(NPTEL_CERTIFICATE_TEXT), "application/pdf")},
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        assert seen["parse"] != seen["loop"]
+
+    def test_a_server_already_reading_its_limit_says_busy(
+        self, client: TestClient, monkeypatch
+    ) -> None:
+        from src.api import portal
+
+        monkeypatch.setattr(portal, "UPLOAD_WAIT_SECONDS", 0.05)
+        taken = [portal._upload_slots.acquire(timeout=1) for _ in range(portal.UPLOAD_SLOTS)]
+        try:
+            headers = sign_in(client, "student", "anon-loop-2")
+            response = client.post(
+                "/api/extract",
+                files={"file": ("n.pdf", make_pdf(NPTEL_CERTIFICATE_TEXT), "application/pdf")},
+                headers=headers,
+            )
+        finally:
+            for held in taken:
+                if held:
+                    portal._upload_slots.release()
+        assert response.status_code == 503
+        assert response.headers["retry-after"] == "30"
+
+
+class TestTheResearchFetcher:
+    """What the research engine opens on the web: public, bounded, re-screened per hop."""
+
+    def _client(self, monkeypatch, handler) -> None:
+        import httpx
+
+        from src.research import web
+
+        monkeypatch.setattr(
+            web,
+            "_client",
+            lambda: httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=False),
+        )
+
+    def test_a_huge_page_is_refused_without_being_held(self, monkeypatch) -> None:
+        import httpx
+
+        from src.research import web
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            body = b"<html>" + b"x" * (web.MAX_PAGE_BYTES + 10) + b"</html>"
+            return httpx.Response(200, content=body, headers={"content-type": "text/html"})
+
+        self._client(monkeypatch, handler)
+        page = web.fetch_text("https://93.184.216.34/price")
+        assert page.error == "the page is too large to read"
+
+    def test_a_redirect_into_this_network_is_not_followed(self, monkeypatch) -> None:
+        import httpx
+
+        from src.research import web
+
+        asked: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            asked.append(str(request.url))
+            return httpx.Response(302, headers={"location": "https://127.0.0.1/admin"})
+
+        self._client(monkeypatch, handler)
+        page = web.fetch_text("https://93.184.216.34/price")
+        assert page.error.startswith("not opened")
+        assert asked == ["https://93.184.216.34/price"]
+
+    def test_an_ordinary_page_is_read(self, monkeypatch) -> None:
+        import httpx
+
+        from src.research import web
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                content=b"<html><body><p>Exam fee: USD 425</p></body></html>",
+                headers={"content-type": "text/html; charset=utf-8"},
+            )
+
+        self._client(monkeypatch, handler)
+        page = web.fetch_text("https://93.184.216.34/price")
+        assert page.ok and "USD 425" in page.text

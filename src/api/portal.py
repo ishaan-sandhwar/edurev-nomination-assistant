@@ -49,6 +49,7 @@ from fastapi import (
     status,
 )
 from fastapi.encoders import jsonable_encoder
+from starlette.concurrency import run_in_threadpool
 
 from src.api import integrity
 from src.api.hardening import client_address
@@ -512,6 +513,36 @@ def download_decisions(
 
 
 
+# How many uploads are parsed, decoded and read at once. Each one is CPU work - PDF
+# parsing, OCR, QR decoding, image extraction - and a server asked to do fifty at
+# once does all fifty slowly. Past this, an upload waits for a slot, and one that
+# waits too long is told the server is busy rather than holding a thread forever.
+UPLOAD_SLOTS = 4
+UPLOAD_WAIT_SECONDS = 60
+_upload_slots = threading.BoundedSemaphore(UPLOAD_SLOTS)
+
+BUSY = "The server is reading several files at once. Try this one again in a minute."
+
+
+async def _heavy(work):
+    """Run blocking work in a worker thread, inside one of the upload slots.
+
+    Off the event loop, so a slow PDF delays only the person who sent it: before,
+    the parsing ran on the loop itself and every other request - every reviewer's
+    queue poll - waited for it.
+    """
+
+    def slotted():
+        if not _upload_slots.acquire(timeout=UPLOAD_WAIT_SECONDS):
+            raise HTTPException(status_code=503, detail=BUSY, headers={"Retry-After": "30"})
+        try:
+            return work()
+        finally:
+            _upload_slots.release()
+
+    return await run_in_threadpool(slotted)
+
+
 def _printed_text(data: bytes) -> str:
     """The document's text layer, used only to find the link printed on the page.
 
@@ -620,20 +651,30 @@ async def extract_document(
     certificate's page there (src/verification/verify.py).
     """
     data = await file.read()
-    extraction = extract(data, filename=file.filename or "", cache=_cache)
-    text = _printed_text(data)
-    kind = validate_upload(data, file.filename or "").detected_kind
-    # The addresses the page offers: printed in its text, and hidden behind its
-    # clickable links, which credential platforms often use instead of printing one.
-    addresses = "\n".join([text, *read_link_annotations(data, kind)])
+    filename = file.filename or ""
     given = (link.strip(),) if link.strip() else ()
-    # An address the issuer printed on the certificate as a QR code. For the
-    # thirteen issuers that publish a search form rather than a per-record URL,
-    # this is the only per-record address that exists - and it came from them, not
-    # from us guessing one. Checked against their registered domains before it is
-    # used for anything. The same rendering also yields each code's raw bytes, for
-    # issuers that print a signed record rather than an address.
-    found = read_qr_codes(data, kind)
+
+    def read_the_page() -> tuple[Extraction, str, Any, DocumentVerification]:
+        """Everything about the file that needs no browser: parse, read, decode, ask."""
+        extraction = extract(data, filename=filename, cache=_cache)
+        text = _printed_text(data)
+        kind = validate_upload(data, filename).detected_kind
+        # The addresses the page offers: printed in its text, and hidden behind its
+        # clickable links, which credential platforms often use instead of printing one.
+        addresses = "\n".join([text, *read_link_annotations(data, kind)])
+        # An address the issuer printed on the certificate as a QR code. For the
+        # thirteen issuers that publish a search form rather than a per-record URL,
+        # this is the only per-record address that exists - and it came from them,
+        # not from us guessing one. Checked against their registered domains before
+        # it is used for anything. The same rendering also yields each code's raw
+        # bytes, for issuers that print a signed record rather than an address.
+        found = read_qr_codes(data, kind)
+        checked = check_issuer(
+            verify_extraction(extraction, addresses, qr_urls=found.urls, given_urls=given)
+        )
+        return extraction, text, found, checked
+
+    extraction, text, found, checked = await _heavy(read_the_page)
     codes, payloads = found.urls, found.payloads
     # Five stages, each doing what the one before it cannot. `verify_extraction`
     # decides offline what is checkable and builds the address - or takes the one in
@@ -647,9 +688,6 @@ async def extract_document(
     # publishes. Each is gated separately and each returns its input untouched when
     # its gate is off.
     store = get_store()
-    checked = check_issuer(
-        verify_extraction(extraction, addresses, qr_urls=codes, given_urls=given)
-    )
     earlier = (
         store.staged_capture(session.subject_id, extraction.document_id)
         if capture_enabled()
@@ -662,11 +700,15 @@ async def extract_document(
         # is attached to a nomination.
         store.stage_capture(session.subject_id, extraction.document_id, checked.capture)
     signed = read_signed_record(payloads) if payloads else None
-    provenance = check_signed_credential(
-        route_check(checked, extraction),
-        extraction,
-        payloads,
-        record=signed,
+    # A plain fetch of the issuer's page, and a mailbox read for Oracle: blocking
+    # network calls, so they run beside the event loop rather than on it.
+    provenance = await run_in_threadpool(
+        lambda: check_signed_credential(
+            route_check(checked, extraction),
+            extraction,
+            payloads,
+            record=signed,
+        )
     )
     # Infosys Springboard's page verifies only through a camera, so once the signature
     # above has checked, its own scanner is shown this certificate's QR code and a
@@ -709,11 +751,23 @@ async def extract_document(
         signed_course=signed.course if signature_checked else "",
     )
     _hold_reading(session.subject_id, held)
-    finding = _find_out(session.subject_id, held)
-    suggested = finding.ranking if finding is not None else suggest_categories(extraction, text)
-    dossier = extract_dossier(text)
-    all_fields = _fields_with_dossier(extraction, dossier)
-    visual_assets = extract_visual_assets(data)
+
+    def read_what_it_is() -> tuple[Finding | None, Any, dict[str, Any], list, dict]:
+        """The research finding, the ranking, the form details and the pictures."""
+        finding = _find_out(session.subject_id, held)
+        suggested = (
+            finding.ranking if finding is not None else suggest_categories(extraction, text)
+        )
+        dossier = extract_dossier(text)
+        return (
+            finding,
+            suggested,
+            dossier,
+            _fields_with_dossier(extraction, dossier),
+            extract_visual_assets(data),
+        )
+
+    finding, suggested, dossier, all_fields, visual_assets = await _heavy(read_what_it_is)
 
     reading = {
         "document_id": extraction.document_id,
@@ -894,7 +948,9 @@ async def upload_photo(
         )
 
     try:
-        jpeg = _reencoded_photo(data)
+        jpeg = await _heavy(lambda: _reencoded_photo(data))
+    except HTTPException:
+        raise
     except Exception as error:  # a decoder failure is a bad file, not a crash
         logger.warning("Photograph could not be read: %s", error)
         raise HTTPException(
@@ -2046,7 +2102,8 @@ async def attach_evidence(
             ),
         )
 
-    extraction = extract(data, filename=file.filename or "", cache=_cache)
+    label = file.filename or ""
+    extraction = await _heavy(lambda: extract(data, filename=label, cache=_cache))
     credential_id = extraction.value("verification_id") or ""
     try:
         store.attach_evidence(

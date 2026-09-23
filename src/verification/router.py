@@ -63,6 +63,7 @@ from src.verification.issuers import (
     find,
     is_registered_domain,
 )
+from src.verification.redirects import follow_on_issuer_domains
 from src.verification.schema import (
     CheckOutcome,
     DocumentVerification,
@@ -388,11 +389,15 @@ def handle_public_url(
         session = requests.Session()
 
     try:
-        response = session.get(
+        response, refused_hop = follow_on_issuer_domains(
+            lambda address: session.get(
+                address,
+                timeout=HTTP_TIMEOUT_SECONDS,
+                allow_redirects=False,
+                headers={"Accept": "text/html"},
+            ),
             url,
-            timeout=HTTP_TIMEOUT_SECONDS,
-            allow_redirects=True,
-            headers={"Accept": "text/html"},
+            issuer,
         )
     except Exception as error:  # noqa: BLE001 - every transport failure reads alike
         logger.warning("Issuer lookup failed for %s: %s", issuer.key, type(error).__name__)
@@ -405,8 +410,8 @@ def handle_public_url(
         )
 
     # Where the redirect chain ended is where the body actually came from.
-    landed = getattr(response, "url", url) or url
-    if not is_registered_domain(landed, issuer):
+    landed = refused_hop or getattr(response, "url", url) or url
+    if refused_hop or not is_registered_domain(landed, issuer):
         return _with(
             result,
             CheckOutcome.UNREACHABLE,
