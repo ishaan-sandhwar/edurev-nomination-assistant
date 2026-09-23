@@ -1254,6 +1254,38 @@ class Store:
             )
             return cursor.rowcount
 
+    def release_evidence(self, nomination_id: str, document_ids: set[str]) -> int:
+        """Delete pages the student took off their own draft. Returns how many went.
+
+        Only while the nomination is a draft, checked in the same statement as the
+        delete: a page cannot leave a claim a reviewer is already reading.
+        """
+        if not document_ids:
+            return 0
+        record = self.get(nomination_id)
+        if record is None or record.stage is not Stage.DRAFT:
+            return 0
+        marks = ", ".join("?" for _ in document_ids)
+        chosen = sorted(document_ids)
+        with self._connection as connection:
+            connection.execute(
+                f"""
+                DELETE FROM issuer_captures
+                WHERE document_id IN ({marks})
+                  AND (nomination_id = ? OR (nomination_id = '' AND student_id = ?))
+                """,
+                (*chosen, nomination_id, record.student_id),
+            )
+            cursor = connection.execute(
+                f"""
+                DELETE FROM evidence
+                WHERE nomination_id = ? AND document_id IN ({marks})
+                  AND EXISTS (SELECT 1 FROM nominations WHERE id = ? AND stage = ?)
+                """,
+                (nomination_id, *chosen, nomination_id, Stage.DRAFT.value),
+            )
+            return cursor.rowcount
+
     @staticmethod
     def _delete_captures(
         connection: sqlite3.Connection, student_id: str, nomination_id: str

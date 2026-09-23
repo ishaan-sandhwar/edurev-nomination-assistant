@@ -1192,7 +1192,12 @@ def _refuse_tampered(session: Session, http: Request, what: str) -> None:
     raise HTTPException(status_code=422, detail=TAMPERED)
 
 
-def _checked_payload(session: Session, request: NominationRequest, http: Request) -> dict[str, Any]:
+def _checked_payload(
+    session: Session,
+    request: NominationRequest,
+    http: Request,
+    trusted: set[str] | frozenset[str] = frozenset(),
+) -> dict[str, Any]:
     """The draft's payload, once every part the server prepared is shown to be its own.
 
     The payload travels through the student's browser, so it is the one place a
@@ -1201,7 +1206,9 @@ def _checked_payload(session: Session, request: NominationRequest, http: Request
     prepared (src/api/integrity.py): the prepared result from /api/prepare, bound
     to this student and this category, and each page's reading from /api/extract,
     bound to this student. A part whose seal does not match is refused. An empty
-    payload has nothing to seal and is accepted as it is.
+    payload has nothing to seal and is accepted as it is. ``trusted`` names pages
+    whose reading was put back from the draft this server stored, not taken from
+    the request.
     """
     payload = request.payload
     evidence = payload.get("evidence")
@@ -1224,7 +1231,9 @@ def _checked_payload(session: Session, request: NominationRequest, http: Request
         _refuse_tampered(session, http, "the prepared eligibility and packet")
 
     for number, item in enumerate(evidence, start=1):
-        if not isinstance(item, dict) or not integrity.reading_is_sealed(
+        if not isinstance(item, dict):
+            _refuse_tampered(session, http, f"the reading of page {number}")
+        if item.get("document_id") not in trusted and not integrity.reading_is_sealed(
             item, session.subject_id
         ):
             _refuse_tampered(session, http, f"the reading of page {number}")
@@ -1864,7 +1873,9 @@ def update_nomination(
             detail="A draft's category is fixed when it is created. Start a new draft "
             "for a different category.",
         )
-    _checked_payload(session, request, http)
+    held = {item.document_id for item in store.list_evidence(nomination_id)}
+    request, trusted = _with_held_readings(request, record, held)
+    _checked_payload(session, request, http, trusted=trusted)
     payload = _note_into(request, original, english)
 
     try:
@@ -1873,7 +1884,51 @@ def update_nomination(
         )
     except TransitionError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+    # A page the student took off the draft goes with it. Left held, it would still
+    # be in front of the reviewer, who reads the pages held rather than the list.
+    listed = {
+        item.get("document_id")
+        for item in payload.get("evidence") or []
+        if isinstance(item, dict)
+    }
+    store.release_evidence(nomination_id, held - listed)
     return _serialise(updated, session.role)
+
+
+def _with_held_readings(
+    request: NominationRequest, record: Nomination, held: set[str]
+) -> tuple[NominationRequest, set[str]]:
+    """The request with this server's own reading for every page the draft holds.
+
+    A reopened draft is edited from what GET returned, and GET reads each held page
+    afresh (``_assembled_evidence``), so those readings no longer carry the seal
+    they were saved with. The reading stored with the draft is the server's own
+    and needs no seal; it is used for every page already held, and only a page
+    new to this draft must bring one. Which checklist row a page answers stays the
+    student's to change. Returns the request and the pages whose reading is the
+    server's own.
+    """
+    incoming = request.payload.get("evidence")
+    if not held or not isinstance(incoming, list):
+        return request, set()
+    stored = {
+        item.get("document_id"): item
+        for item in (record.payload or {}).get("evidence") or []
+        if isinstance(item, dict) and item.get("document_id") in held
+    }
+    merged: list[Any] = []
+    for item in incoming:
+        document_id = item.get("document_id") if isinstance(item, dict) else None
+        if document_id in stored:
+            kept = dict(stored[document_id])
+            if "attached_for" in item:
+                kept["attached_for"] = item["attached_for"]
+            merged.append(kept)
+        else:
+            merged.append(item)
+    replaced = request.model_copy(update={"payload": {**request.payload, "evidence": merged}})
+    return replaced, set(stored)
 
 
 # What a student is told when a document in the packet already backed an accepted

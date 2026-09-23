@@ -33,6 +33,7 @@ import {
   prepare,
   readNomination,
   researchAgain,
+  updateNomination,
 } from "../api/client";
 import type { NeedsDeclaration } from "../api/client";
 import type {
@@ -198,6 +199,10 @@ export function StudentPortal({
   const [identity, setIdentity] = useState<Identity>(example ?? EMPTY_IDENTITY);
   const [isCatModalOpen, setIsCatModalOpen] = useState(false);
   const [isStartingUpload, setIsStartingUpload] = useState(false);
+  /* The draft the Prepare form is editing, when it was opened from "My
+     nominations" rather than started fresh. Saving then replaces that draft
+     instead of creating a second one. */
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const inFlight = useRef<AbortController | null>(null);
   /* The category the first upload opened the form in, so a finished lookup can
@@ -579,7 +584,7 @@ export function StudentPortal({
   async function saveDraft(): Promise<void> {
     if (!result) return;
     try {
-      const created = await createNomination({
+      const body = {
         category: achievement.category,
         title: achievement.title || "Untitled nomination",
         /* `evidence` rides along in the payload so the reviewer sees the values
@@ -591,7 +596,11 @@ export function StudentPortal({
         student_note_english: noteEnglish,
         student_note_claims: noteClaims,
         note_confirmed: noteConfirmed,
-      });
+      };
+      const editing = editingId;
+      const created = editing
+        ? await updateNomination(editing, body)
+        : await createNomination(body);
 
       /* Then the pages. Attached one at a time and reported rather than thrown:
          a draft that saved but whose third file was rejected is still a saved
@@ -606,13 +615,24 @@ export function StudentPortal({
         }
       }
 
+      const saved = editing ? `Draft ${created.id} updated` : `Saved as draft ${created.id}`;
+      const pages =
+        files.length === 0
+          ? ""
+          : ` with ${files.length} ${editing ? "new " : ""}page(s) attached`;
       setNotice(
         failed.length === 0
-          ? `Saved as draft ${created.id} with ${files.length} page(s) attached. ` +
-              "Nothing has been submitted yet."
-          : `Saved as draft ${created.id}, but these could not be attached: ` +
+          ? `${saved}${pages}. Nothing has been submitted yet.`
+          : `${saved}, but these could not be attached: ` +
               `${failed.join(", ")}. Attach them again before submitting.`,
       );
+      if (editing) {
+        handleResetCategory();
+        setNoteEnglish("");
+        setNoteClaims([]);
+        setNoteConfirmed(false);
+        setOpen(await readNomination(editing));
+      }
       await refreshMine();
       setTab("mine");
     } catch (cause) {
@@ -645,6 +665,37 @@ export function StudentPortal({
     }
   }
 
+  /* A draft back in the student's hands - reopened after the Committee returned
+     it, or saved and not yet submitted - opened in the Prepare form. What the
+     draft stored comes back: its category, title, note and the readings of the
+     pages it holds. What it did not store (the description, a claim detail) is
+     drafted again from the pages, exactly as on a first upload. */
+  function editDraft(detail: NominationDetail): void {
+    const payload = (detail.payload ?? {}) as Partial<PrepareResponse>;
+    const held = payload.evidence ?? [];
+    const note = payload.note;
+    const first = held.find((item) => item.research?.pick);
+    setEvidence(held);
+    setFiles([]);
+    setAchievement({
+      ...INITIAL_ACHIEVEMENT,
+      ...startingClaim(first?.research, first?.suggested_categories),
+      category: detail.category,
+      title: detail.title,
+      student_note: note?.original ?? note?.text ?? "",
+    });
+    setTitleEdited(true);
+    setDescriptionEdited(false);
+    setNoteEnglish(note?.text ?? "");
+    setNoteClaims(note?.claims ?? []);
+    setNoteConfirmed(Boolean(note?.text));
+    setResult(null);
+    setEditingId(detail.id);
+    setNotice(null);
+    setError(null);
+    setTab("prepare");
+  }
+
   async function openOne(id: string): Promise<void> {
     try {
       setOpen(await readNomination(id));
@@ -655,6 +706,9 @@ export function StudentPortal({
 
   function handleSelectCategory(cat: string) {
     if (cat !== achievement.category) {
+      /* A draft's category is fixed when it is created, so another category is a
+         new draft, not an edit of this one. */
+      setEditingId(null);
       setEvidence([]);
       setFiles([]);
       setAchievement({
@@ -666,6 +720,7 @@ export function StudentPortal({
   }
 
   function handleResetCategory() {
+    setEditingId(null);
     setEvidence([]);
     setFiles([]);
     setAchievement(INITIAL_ACHIEVEMENT);
@@ -728,6 +783,16 @@ export function StudentPortal({
               onCloseModal={() => setIsCatModalOpen(false)}
             />
 
+            {editingId && (
+              <p className="notice notice--unknown notice--gap">
+                Editing draft {editingId}. Pages it already holds stay with it unless you
+                remove them here; saving replaces the draft and submits nothing.{" "}
+                <button className="cat-repick-link" type="button" onClick={handleResetCategory}>
+                  Stop editing
+                </button>
+              </p>
+            )}
+
             <div className="grid">
               <div className="stack">
 
@@ -735,37 +800,6 @@ export function StudentPortal({
               <header className="panel__head">
                 <h2 className="panel__title">What are you claiming?</h2>
               </header>
-
-              <div className="field">
-                <div className="cat-selection-header">
-                  <span className="field__label" style={{ marginBottom: 0 }}>Category Selected</span>
-                  <button
-                    type="button"
-                    className="cat-repick-link"
-                    onClick={() => setIsCatModalOpen(true)}
-                  >
-                    Change Category ↗
-                  </button>
-                </div>
-
-                <div
-                  className="selected-category-card"
-                  onClick={() => setIsCatModalOpen(true)}
-                  title={`Click to browse all ${categories.length} categories`}
-                >
-                  <div className="selected-category-card__left">
-                    <span className="selected-category-card__badge">
-                      {categories.find((item) => item.value === achievement.category)?.label ?? achievement.category}
-                    </span>
-                    <span className="selected-category-card__sub">
-                      ✦ Click to browse all {categories.length} EDU-Revolution categories
-                    </span>
-                  </div>
-                  <span className="selected-category-card__action">
-                    Browse ⊞
-                  </span>
-                </div>
-              </div>
 
             {isRpl && (
               <RplBranch
@@ -908,7 +942,7 @@ export function StudentPortal({
               onClick={saveDraft}
               disabled={!result || !noteConfirmed}
             >
-              Save as draft
+              {editingId ? "Save changes to the draft" : "Save as draft"}
             </button>
             <p className="fineprint">
               {noteConfirmed
@@ -977,6 +1011,11 @@ export function StudentPortal({
                       Confirm and submit
                     </button>
                   )}
+                  {open.stage === "draft" && (
+                    <button className="button" type="button" onClick={() => editDraft(open)}>
+                      Edit this draft
+                    </button>
+                  )}
                   {open.available_actions.includes("reopen") && (
                     <button
                       className="button"
@@ -988,7 +1027,9 @@ export function StudentPortal({
                   )}
                   {open.available_actions.length === 0 && (
                     <p className="fineprint">
-                      Nothing for you to do here while it is with a reviewer.
+                      {open.stage === "accepted" || open.stage === "rejected"
+                        ? "This nomination has been decided. Nothing more for you to do on it."
+                        : "Nothing for you to do here while it is with a reviewer."}
                     </p>
                   )}
                 </div>

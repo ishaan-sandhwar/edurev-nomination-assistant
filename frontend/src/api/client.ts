@@ -335,6 +335,27 @@ export function listNominations(signal?: AbortSignal): Promise<NominationList> {
   return request<NominationList>("/api/nominations", { signal });
 }
 
+/* Replace a draft's content. The server keeps its own reading of every page the
+   draft already holds, and a page left out of `payload.evidence` is taken off it. */
+export function updateNomination(
+  id: string,
+  body: {
+    category: string;
+    title: string;
+    payload: unknown;
+    identity: Partial<Identity>;
+    student_note: string;
+    student_note_english: string;
+    student_note_claims: string[];
+    note_confirmed: boolean;
+  },
+): Promise<NominationSummary> {
+  return request<NominationSummary>(`/api/nominations/${id}`, {
+    method: "PUT",
+    body: JSON.stringify({ ...body, identity: writableIdentity(body.identity) }),
+  });
+}
+
 export function readNomination(id: string, signal?: AbortSignal): Promise<NominationDetail> {
   return request<NominationDetail>(`/api/nominations/${id}`, { signal });
 }
