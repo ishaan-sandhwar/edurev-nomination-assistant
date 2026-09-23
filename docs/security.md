@@ -119,6 +119,16 @@ history. Reading a sentence runs the note rewriter, so it shares the model rate 
 Routing never widens what anyone sees: a form routed to one Head of Department is a 404 to every
 other, and a waiting form is seen by nobody until it lands.
 
+What a student could try against routing itself, and what happens (`tests/test_routing.py`,
+`TestRoutingUnderAttack`):
+
+| Attack | What happens |
+|---|---|
+| Choose the reviewer by stuffing another field's words into the title or note | The domain is read from the documents first; the student's own words count only when the pages name no field, and the reason says so. |
+| Resubmit a returned claim until it lands with a softer reviewer | It goes back to the Head of Department who returned it, full or not. |
+| Submit dozens of claims to fill a domain's desks | At most 10 with reviewers per student, counted under the write lock (25 parallel submissions land exactly 10); a freed slot goes to the student with the fewest forms on a desk. |
+| Flood the waiting queue so every decision is slow | A waiting form is placed from what its routing already recorded; no page is parsed again. |
+
 ### Links, uploads and the model
 
 | Attack | What happens |

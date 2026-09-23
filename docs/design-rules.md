@@ -182,6 +182,12 @@ A submitted nomination goes to one Head of Department on the Standing Committee
 6. **Nobody covers the domain**: the student's own Head of Department; with no allocation, the
    whole Committee (the pool) - which is also everything when no profiles exist, so the
    single-desk Committee still works with none set up.
+7. **Returned and resubmitted: back to the Head of Department who returned it**, full or not - no
+   shopping for a different reviewer.
+8. **The documents choose the domain.** The student's title, note and typed claim are read only
+   when the pages name no field, so nobody picks their reviewer by choosing their words.
+9. **At most 10 nominations with reviewers per student** (`store.MAX_UNDER_REVIEW`), and a freed
+   slot goes to the waiting student with the fewest forms already on a desk.
 
 A Head of Department keeps a **routing profile** (their own tab, or the Internal Team for them):
 domains, courses taught (code and name), and **benefit sentences** in their own words. A sentence
