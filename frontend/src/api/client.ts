@@ -48,7 +48,10 @@ import type {
   ProfileIn,
   ResearchAgain,
   Role,
+  RoutingOverview,
   SecurityEvents,
+  HodProfile,
+  StatementReading,
   SessionResponse,
   WorkflowAction,
 } from "./types";
@@ -731,4 +734,80 @@ export async function accountHistory(
   signal?: AbortSignal,
 ): Promise<{ login_id: string; entries: AccountAudit[] }> {
   return request(`/api/admin/accounts/${encodeURIComponent(loginId)}/history`, { signal });
+}
+
+/* ------------------------------------------- Head of Department routing profiles
+ *
+ * One interface, two doors: a Head of Department editing their own profile, and
+ * the Internal Team editing one for them. The profile screen is written against
+ * the interface, so it is one component whoever holds it. */
+
+export interface HodProfileApi {
+  load(signal?: AbortSignal): Promise<{ profile: HodProfile }>;
+  setDomains(domains: string[]): Promise<{ profile: HodProfile }>;
+  addCourse(code: string, name: string): Promise<{ profile: HodProfile }>;
+  removeCourse(code: string): Promise<{ profile: HodProfile }>;
+  previewStatement(text: string): Promise<{ reading: StatementReading }>;
+  addStatement(text: string): Promise<{ profile: HodProfile }>;
+  removeStatement(statementId: string): Promise<{ profile: HodProfile }>;
+}
+
+function profileApi(base: string, load: string): HodProfileApi {
+  return {
+    load: (signal) => request(load, { signal }),
+    setDomains: (domains) =>
+      request(`${base}/domains`, { method: "PUT", body: JSON.stringify({ domains }) }),
+    addCourse: (code, name) =>
+      request(`${base}/courses`, { method: "POST", body: JSON.stringify({ code, name }) }),
+    removeCourse: (code) =>
+      request(`${base}/courses/${encodeURIComponent(code)}`, { method: "DELETE" }),
+    previewStatement: (text) =>
+      request(`${base}/statements/preview`, { method: "POST", body: JSON.stringify({ text }) }),
+    addStatement: (text) =>
+      request(`${base}/statements`, { method: "POST", body: JSON.stringify({ text }) }),
+    removeStatement: (statementId) =>
+      request(`${base}/statements/${encodeURIComponent(statementId)}`, { method: "DELETE" }),
+  };
+}
+
+/* The signed-in Head of Department's own profile. */
+export const ownProfileApi: HodProfileApi = profileApi("/api/hod/profile", "/api/hod/profile");
+
+/* A Head of Department's profile, edited by the Internal Team. The load reads
+   the overview and picks this one out: there is no per-person read for the team,
+   because the overview already carries every profile. */
+export function adminProfileApi(loginId: string): HodProfileApi {
+  const base = `/api/admin/hods/${encodeURIComponent(loginId)}`;
+  const api = profileApi(base, "/api/admin/routing");
+  return {
+    ...api,
+    load: async (signal) => {
+      const overview = await fetchRoutingOverview(signal);
+      const found = overview.hods.find((hod) => hod.login_id === loginId);
+      if (!found) throw new ApiError("That Head of Department is not in the directory.", 404);
+      return {
+        profile: {
+          ...found,
+          capacity: overview.capacity,
+          domain_catalogue: overview.domain_catalogue,
+        },
+      };
+    },
+  };
+}
+
+export function fetchRoutingOverview(signal?: AbortSignal): Promise<RoutingOverview> {
+  return request<RoutingOverview>("/api/admin/routing", { signal });
+}
+
+/* A student's own Head of Department, or none. Sent with confirm=true because the
+   person pressed the confirming button: the server refuses it without. */
+export function setAllocation(
+  studentLoginId: string,
+  hodLoginId: string | null,
+): Promise<{ allocation: unknown }> {
+  return request(`/api/admin/accounts/${encodeURIComponent(studentLoginId)}/allocation`, {
+    method: "PUT",
+    body: JSON.stringify({ hod_login_id: hodLoginId, confirm: true }),
+  });
 }

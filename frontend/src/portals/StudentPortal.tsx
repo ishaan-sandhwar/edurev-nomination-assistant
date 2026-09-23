@@ -949,6 +949,11 @@ export function StudentPortal({
                   <h2 className="panel__title">{open.title}</h2>
                   <StageBadge stage={open.stage} label={open.stage_label} />
                 </header>
+                {/* Where it is on the Committee's side - a Head of Department in a
+                    domain, their own, or waiting for room - never who. */}
+                {open.routing?.note && open.stage === "committee_review" && (
+                  <p className="fineprint">{open.routing.note}</p>
+                )}
 
                 {/* The note on the latest move, which is only a thing to change when
                     that move sent the nomination back. A reviewer's note on passing

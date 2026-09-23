@@ -240,7 +240,7 @@ def read_statement(text: str, own_courses: tuple[tuple[str, str], ...] = ()) -> 
         parts.append(f"{what} ({', '.join(credentials)})" if credentials else what)
     summary = " · ".join(parts)
     if benefit_label:
-        summary = f"{summary} -> {benefit_label}" if summary else benefit_label
+        summary = f"{summary} → {benefit_label}" if summary else benefit_label
     if scores:
         summary = f"{summary} · {', '.join(item.label for item in scores[:3])}".lstrip(" ·")
 

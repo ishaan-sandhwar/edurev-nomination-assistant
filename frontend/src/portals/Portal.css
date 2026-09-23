@@ -1115,3 +1115,28 @@
   font-size: 0.8rem;
   color: var(--ink-soft);
 }
+
+/* Why a routed nomination is on this Head of Department's desk: a chip on the
+   queue row, and one line on the open nomination (src/routing). */
+.queue__route {
+  justify-self: start;
+  font-size: 0.75rem;
+  padding: 0 calc(var(--step) * 2);
+  border-radius: var(--radius-full);
+  background: var(--brand-wash);
+  color: var(--brand-deep);
+  border: 1px solid var(--brand);
+}
+
+.route-why {
+  margin: calc(var(--step) * 2) 0;
+  padding: calc(var(--step) * 2) calc(var(--step) * 3);
+  border-left: 3px solid var(--brand);
+  background: var(--brand-wash);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.route-why .fineprint {
+  margin: calc(var(--step) * 1) 0 0;
+}

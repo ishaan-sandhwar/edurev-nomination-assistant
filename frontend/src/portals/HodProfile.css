@@ -1,0 +1,184 @@
+/* The routing profile. Mobile first: every row stacks; the course form and the
+   actions sit side by side from tablet width. 44px tap targets, 16px inputs. */
+
+.hod {
+  display: grid;
+  gap: calc(var(--step) * 3);
+  min-width: 0;
+}
+
+.hod__heading {
+  margin: calc(var(--step) * 3) 0 0;
+  font-size: 1rem;
+  font-family: var(--display);
+}
+
+.hod-domains {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+}
+
+.hod-domain {
+  min-height: 44px;
+  padding: calc(var(--step) * 2) calc(var(--step) * 3);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--rule-strong);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font: inherit;
+  cursor: pointer;
+}
+
+.hod-domain--on {
+  background: var(--brand-wash);
+  border-color: var(--brand);
+  color: var(--brand-deep);
+  font-weight: 600;
+}
+
+.hod-domain:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.hod-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: calc(var(--step) * 2);
+}
+
+.hod-list__row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: calc(var(--step) * 2);
+  padding: calc(var(--step) * 2) calc(var(--step) * 3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hod-list__row--stack {
+  display: grid;
+  justify-content: stretch;
+}
+
+.hod-list__row--stack .button {
+  justify-self: start;
+}
+
+.hod-course-form {
+  display: grid;
+  gap: calc(var(--step) * 2);
+}
+
+.hod-course-form label {
+  display: grid;
+  gap: calc(var(--step) * 1);
+}
+
+.hod-course-form input,
+.hod-statement {
+  font: inherit;
+  font-size: 16px;
+  min-height: 44px;
+  padding: calc(var(--step) * 2) calc(var(--step) * 3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.hod-statement {
+  resize: vertical;
+}
+
+.hod-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+}
+
+.hod-actions .button,
+.hod-course-form .button {
+  min-height: 44px;
+}
+
+.hod-reading {
+  display: grid;
+  gap: calc(var(--step) * 2);
+  padding: calc(var(--step) * 3);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.hod-reading__summary {
+  margin: 0;
+  font-weight: 600;
+}
+
+.hod-reading__english {
+  margin: 0;
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.hod-reading__facts {
+  margin: 0;
+  display: grid;
+  gap: calc(var(--step) * 1);
+}
+
+.hod-reading__facts div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+  align-items: baseline;
+}
+
+.hod-reading__facts dt {
+  font-size: 0.8rem;
+  color: var(--ink-faint);
+  min-width: 6rem;
+}
+
+.hod-reading__facts dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 1);
+}
+
+.hod-chip {
+  display: inline-block;
+  padding: 0 calc(var(--step) * 2);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  border: 1px solid var(--rule-strong);
+  font-size: 0.85rem;
+}
+
+.hod-chip--benefit {
+  border-color: var(--met-border);
+  background: var(--met-wash);
+  color: var(--met);
+}
+
+.hod-original {
+  color: var(--ink-soft);
+}
+
+@media (min-width: 768px) {
+  .hod-course-form {
+    grid-template-columns: 10rem minmax(0, 1fr) auto;
+    align-items: end;
+  }
+}

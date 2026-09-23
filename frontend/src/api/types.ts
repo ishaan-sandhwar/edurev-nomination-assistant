@@ -494,6 +494,9 @@ export interface NominationSummary {
   /* Reviewers only: which Committee member passed this on. Absent for a student,
      null when the Committee has not passed it. */
   passed_by?: CommitteePass | null;
+  /* Which Head of Department has it and why (reviewers), or where it is (the
+     student - never who). Null for a nomination nobody routed. */
+  routing?: RoutingSummary | null;
 }
 
 export interface HistoryEntry {
@@ -1131,4 +1134,78 @@ export interface SecurityEvents {
     busiest_clients: { client: string; total: number }[];
   };
   note: string;
+}
+
+/* ------------------------------------------------ Head of Department routing */
+
+export interface DomainOption {
+  key: string;
+  label: string;
+}
+
+/* Where routing put a nomination (src/routing/assign.py, summary_for). A student
+   gets `state` and `note` only; a reviewer gets the reason in full. */
+export interface RoutingSummary {
+  state: "pool" | "routing" | "assigned" | "waiting";
+  note?: string;
+  assigned_to?: string;
+  kind?: "domain" | "admin" | "fallback" | "";
+  domain?: string;
+  domain_label?: string;
+  matched?: string[];
+  own_hod?: boolean;
+  reason?: string;
+  statement?: { statement_id: string; summary: string; english: string } | null;
+  shared_courses?: string[];
+  decided_at?: string;
+}
+
+/* What the system read from a Head of Department's benefit sentence. */
+export interface StatementReading {
+  english: string;
+  courses: string[];
+  achievements: string[];
+  credentials: string[];
+  benefit: string;
+  benefit_label: string;
+  domains: string[];
+  keywords: string[];
+  summary: string;
+}
+
+export interface HodStatement {
+  statement_id: string;
+  original: string;
+  reading: StatementReading;
+  added_at: string;
+  added_by: string;
+}
+
+export interface HodCourse {
+  code: string;
+  name: string;
+}
+
+export interface HodProfile {
+  subject_id: string;
+  login_id: string;
+  name: string;
+  department: string;
+  active: boolean;
+  domains: DomainOption[];
+  courses: HodCourse[];
+  statements: HodStatement[];
+  /* Open forms routed to them now, and the most they take before the next. */
+  open: number;
+  capacity: number;
+  domain_catalogue: DomainOption[];
+}
+
+export interface RoutingOverview {
+  capacity: number;
+  domain_catalogue: DomainOption[];
+  hods: (Omit<HodProfile, "capacity" | "domain_catalogue">)[];
+  waiting: { domain: string; domain_label: string; since: string }[];
+  pool: number;
+  allocations: { student_login_id: string; hod_login_id: string; hod_name: string }[];
 }

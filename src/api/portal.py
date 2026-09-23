@@ -104,9 +104,11 @@ from src.extraction.security import MAX_IMAGE_PIXELS, validate_upload
 from src.extraction.visual import extract_visual_assets
 from src.research.engine import research as research_document
 from src.research.schema import Finding
+from src.routing.assign import capacity as routing_capacity
 from src.routing.assign import rebalance as rebalance_routing
 from src.routing.assign import route as route_nomination
 from src.routing.assign import summary_for as routing_summary
+from src.routing.profiles import is_head_of_department
 from src.schemas import Category
 from src.suggest.route import suggest as suggest_categories
 from src.verification.barcodes import compare_barcodes
@@ -1279,14 +1281,27 @@ def list_nominations(session: WorkflowSession) -> dict[str, Any]:
     return {
         "role": session.role.value,
         "nominations": rows,
-        "queue_note": _queue_note(session.role, session.category),
+        "queue_note": _queue_note(session.role, session.category, _is_hod(session)),
     }
 
 
-def _queue_note(role: Role, category: Category | None = None) -> str:
+def _is_hod(session: Session) -> bool:
+    """Whether a Committee session belongs to a Head of Department's account."""
+    if session.role is not Role.COMMITTEE:
+        return False
+    return is_head_of_department(get_accounts().by_subject(session.subject_id, session.role))
+
+
+def _queue_note(role: Role, category: Category | None = None, is_hod: bool = False) -> str:
     """What this queue contains, said plainly on the screen that shows it."""
     if role is Role.STUDENT:
         return "Your nominations, at every stage."
+    if role is Role.COMMITTEE and is_hod:
+        return (
+            f"Nominations routed to you - your own students', and claims in the domains "
+            f"you cover - at most {routing_capacity()} open at once, and those you have "
+            "handled. Returning one ends it here; it does not reach the Category Incharge."
+        )
     if role is Role.COMMITTEE:
         return (
             "Nominations awaiting the Standing Committee, and those it has already "

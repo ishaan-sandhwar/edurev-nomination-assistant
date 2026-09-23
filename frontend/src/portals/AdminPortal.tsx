@@ -40,6 +40,7 @@ import {
 } from "../api/client";
 import { DiscoveryPanel } from "./Discovery";
 import { PeoplePanel } from "./People";
+import { RoutingPanel } from "./Routing";
 import { SecurityPanel } from "./Security";
 import { whenDay } from "./Shared";
 import type {
@@ -421,6 +422,8 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
       <DiscoveryPanel />
 
       <PeoplePanel subjectId={subjectId} />
+
+      <RoutingPanel />
 
       <SecurityPanel />
 

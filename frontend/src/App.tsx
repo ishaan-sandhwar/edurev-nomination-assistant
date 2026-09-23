@@ -168,7 +168,10 @@ export default function App() {
         )}
         {identity.role === "admin" && <AdminPortal subjectId={identity.subjectId} />}
         {(identity.role === "committee" || identity.role === "incharge") && (
-          <ReviewPortal role={identity.role} />
+          <ReviewPortal
+            role={identity.role}
+            isHod={identity.account?.designation === "Head of Department"}
+          />
         )}
       </main>
 

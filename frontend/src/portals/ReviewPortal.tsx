@@ -34,6 +34,7 @@ import {
   actOnNomination,
   downloadDecisions,
   listNominations,
+  ownProfileApi,
   readNomination,
 } from "../api/client";
 import type { NominationDetail, NominationSummary, PrepareResponse, Role } from "../api/types";
@@ -46,6 +47,16 @@ import { IdentityPanel } from "./Identity";
 import { RecordMatchPanel } from "../components/RecordMatch";
 import { History, PassedBy, StageBadge, whenMoment } from "./Shared";
 import { JourneyStepper } from "../components/JourneyStepper";
+import { HodProfileEditor } from "./HodProfile";
+import type { RoutingSummary } from "../api/types";
+
+/* A queue row's one-line answer to "why is this mine": the student is theirs, or
+   the claim is in a domain they cover. Nothing for a nomination in the pool. */
+function routeLabel(routing: RoutingSummary | null | undefined): string | null {
+  if (!routing || routing.state !== "assigned") return null;
+  if (routing.own_hod) return routing.kind === "admin" ? "Your student · document" : "Your student";
+  return routing.domain_label || null;
+}
 
 /* The roles that actually reach this screen. `admin` maintains the benefit
    catalogue and takes no part in the nomination workflow — it holds no transition
@@ -81,7 +92,10 @@ function statedFigure(
   return undefined;
 }
 
-export function ReviewPortal({ role }: { role: ReviewRole }) {
+export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?: boolean }) {
+  /* A Head of Department keeps a routing profile beside their queue; nobody else
+     on the Committee is routed to, so nobody else sees the tab. */
+  const [tab, setTab] = useState<"queue" | "profile">("queue");
   const [queue, setQueue] = useState<NominationSummary[]>([]);
   const [note, setNote] = useState("");
   const [open, setOpen] = useState<NominationDetail | null>(null);
@@ -191,8 +205,33 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
   const payload = open?.payload as Partial<PrepareResponse> | undefined;
   const hasPacket = Array.isArray(payload?.packet?.supplied);
 
+  const showTabs = role === "committee" && isHod;
+
   return (
     <div className="portal">
+      {showTabs && (
+        <nav className="tabs" aria-label="Sections">
+          <button
+            className={`tab ${tab === "queue" ? "tab--on" : ""}`}
+            onClick={() => setTab("queue")}
+            type="button"
+          >
+            Queue {waiting.length > 0 && <span className="tab__count">{waiting.length}</span>}
+          </button>
+          <button
+            className={`tab ${tab === "profile" ? "tab--on" : ""}`}
+            onClick={() => setTab("profile")}
+            type="button"
+          >
+            My routing profile
+          </button>
+        </nav>
+      )}
+
+      {showTabs && tab === "profile" ? (
+        <HodProfileEditor api={ownProfileApi} />
+      ) : (
+      <>
       {error && <p className="notice notice--gap">{error}</p>}
       {outcome && <p className="notice notice--met">{outcome}</p>}
 
@@ -247,6 +286,9 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
                     <span className="queue__sub">{item.title}</span>
                   )}
                   <StageBadge stage={item.stage} label={item.stage_label} />
+                  {role === "committee" && routeLabel(item.routing) && (
+                    <span className="queue__route">{routeLabel(item.routing)}</span>
+                  )}
                   {/* Who on the Committee passed it on, before anything is opened:
                       the Incharge reads a Head of Department's pass the way they
                       read a signed file today. */}
@@ -322,6 +364,20 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
                 </p>
 
                 {open.passed_by && <PassedBy pass={open.passed_by} />}
+
+                {/* Why this reached this Head of Department: the domain and the words
+                    that placed it there, or that the student is theirs. A routing
+                    reason is about who reads first, never about the claim. */}
+                {role === "committee" && open.routing?.reason && (
+                  <div className="route-why">
+                    <strong>Why this reached you:</strong> {open.routing.reason}
+                    {open.routing.statement && (
+                      <p className="fineprint">
+                        It fits your own note: {open.routing.statement.summary}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* `reason` is the note on the latest move, whatever the move was -
                     an approval note included, which the strip above already shows.
@@ -505,6 +561,8 @@ export function ReviewPortal({ role }: { role: ReviewRole }) {
           </>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }

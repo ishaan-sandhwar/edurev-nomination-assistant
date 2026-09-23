@@ -1,0 +1,176 @@
+/* Heads of Department and routing, on the Internal Team's page. Built on the admin
+   panel's section rhythm; every row stacks on a phone. */
+
+.routing {
+  margin-top: calc(var(--step) * 10);
+  padding-top: calc(var(--step) * 6);
+  border-top: 2px solid var(--rule);
+  display: grid;
+  gap: calc(var(--step) * 4);
+  min-width: 0;
+}
+
+.routing__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: calc(var(--step) * 3);
+}
+
+.routing__title {
+  font-family: var(--display);
+  font-size: 1.4rem;
+  margin: 0;
+}
+
+.routing__sub {
+  margin: calc(var(--step) * 1) 0 0;
+  max-width: 48rem;
+  color: var(--ink-soft);
+}
+
+.routing__subhead {
+  margin: calc(var(--step) * 2) 0 0;
+  font-family: var(--display);
+  font-size: 1.05rem;
+}
+
+.routing__totals {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 3);
+  color: var(--ink-soft);
+}
+
+.routing__waiting {
+  list-style: none;
+  margin: 0;
+  padding: calc(var(--step) * 2) calc(var(--step) * 3);
+  border-radius: var(--radius);
+  background: var(--unknown-wash);
+  border: 1px solid var(--unknown-border);
+  display: grid;
+  gap: calc(var(--step) * 1);
+}
+
+.routing__hods {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: calc(var(--step) * 2);
+}
+
+.routing__hod {
+  display: grid;
+  gap: calc(var(--step) * 2);
+  padding: calc(var(--step) * 3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.routing__hod--off {
+  opacity: 0.6;
+}
+
+.routing__hod-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+  align-items: baseline;
+}
+
+.routing__login {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--ink-faint);
+}
+
+.routing__off {
+  font-size: 0.75rem;
+  color: var(--gap);
+}
+
+.routing__domains {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 1);
+}
+
+.routing__domain {
+  font-size: 0.8rem;
+  padding: 0 calc(var(--step) * 2);
+  border-radius: var(--radius-full);
+  background: var(--brand-wash);
+  border: 1px solid var(--brand);
+  color: var(--brand-deep);
+}
+
+.routing__none {
+  color: var(--ink-faint);
+  font-size: 0.9rem;
+}
+
+.routing__load {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--step) * 3);
+  color: var(--ink-soft);
+}
+
+.routing__full {
+  color: var(--gap);
+  font-weight: 600;
+}
+
+.routing__allocate {
+  display: grid;
+  gap: calc(var(--step) * 2);
+}
+
+.routing__allocate label {
+  display: grid;
+  gap: calc(var(--step) * 1);
+  min-width: 0;
+}
+
+.routing__allocate select {
+  font: inherit;
+  font-size: 16px;
+  min-height: 44px;
+  padding: 0 calc(var(--step) * 2);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  width: 100%;
+  min-width: 0;
+}
+
+.routing__allocate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2);
+}
+
+.routing__allocate-actions .btn,
+.routing__load .btn {
+  min-height: 44px;
+}
+
+@media (min-width: 768px) {
+  .routing__hod {
+    grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr) auto;
+    align-items: center;
+  }
+
+  .routing__allocate {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: end;
+  }
+}
