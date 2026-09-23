@@ -1527,10 +1527,11 @@
           <p class="qa__a">
             If asked what leaves the laptop, be exact. A document with a text layer, or one
             local OCR can read, never leaves it. A scan neither can read goes to the
-            configured vision provider as an image, and a note goes to a hosted provider as
-            written only when the local model cannot rewrite it. Nothing is redacted on either
-            path yet &mdash; the redaction code exists and nothing calls it, so do not say
-            that it runs.
+            configured vision provider as an image, and a note goes to a hosted provider only
+            when the local model cannot rewrite it. That note goes masked: phone, email, PAN,
+            Aadhaar, IFSC, account and registration numbers and the student&rsquo;s own name are
+            swapped for placeholders and put back on the laptop. The image on the vision route
+            cannot be masked, so do not say that everything is.
           </p>
         </div>
 
@@ -1575,7 +1576,7 @@
         <li><span><b>"Accuracy is 95%."</b> Never quote a metric without the baseline it beat. Several figures here are deliberately gated as not reportable.</span></li>
         <li><span><b>"It verifies every certificate automatically."</b> It asks every issuer that publishes a way to be asked. Oracle waits on a share, and some documents have no register anywhere.</span></li>
         <li><span><b>"It reads your CGPA from UMS."</b> The standing on screen is an example record for the handle. The system never signs in to UMS.</span></li>
-        <li><span><b>"Personal data is redacted before it reaches the AI."</b> Nothing is redacted yet. Say what leaves the laptop instead.</span></li>
+        <li><span><b>"All personal data is removed before it reaches the AI."</b> A note&rsquo;s identifiers and the student&rsquo;s name are masked; a scan sent to the vision provider goes as the image.</span></li>
         <li><span><b>"It learns to verify any issuer by itself."</b> It finds and tests a method. A person approves it once, and only then does it confirm anything.</span></li>
         <li><span><b>"The screenshot proves the certificate is genuine."</b> It shows what the issuer&rsquo;s own page said when the system opened it. The Committee reads it and decides.</span></li>
       </ul>

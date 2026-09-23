@@ -140,6 +140,7 @@ What a student could try against routing itself, and what happens (`tests/test_r
 | One slow file stalling everyone | Parsing runs in worker threads behind 4 upload slots; the event loop keeps serving. |
 | QR code or link to `127.0.0.1`, the router, cloud metadata | Only the issuer's registered domains are fetched, and every redirect hop is checked **before** it is requested. Research fetches public https addresses only, each hop re-screened, 2 MB cap. Browser captures block every request off the issuer's domain. |
 | Made-up issuer names to start a browser per upload | Discovery: one at a time, 12 an hour, 3 a day per student. Research: 10 queued, 30 an hour. A spent budget skips the lookup, never the upload. |
+| Read a student's phone, registration number or name out of a hosted provider's logs | A note goes to a hosted provider only when the local model cannot rewrite it, and then masked: identifiers and the name on the account become placeholders, put back on this machine (`mask_pii`). A scan on the vision route goes as the image. |
 | Hidden instructions for the model | Flagged, and every value from that document is marked for confirmation. Matched after Unicode folding, zero-width removal and look-alike mapping, so `ｉｇｎｏｒｅ`, `ig&lt;ZWSP&gt;nore` and a Cyrillic о are caught. No model output moves a nomination — that is architectural. |
 
 ### Transport

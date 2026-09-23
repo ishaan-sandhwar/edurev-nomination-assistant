@@ -1077,15 +1077,26 @@ def draft_claim_text(_: StudentSession, request: ClaimDraftRequest) -> dict[str,
 
 
 @router.post("/api/note/polish")
-def rewrite_note(_: StudentSession, request: NoteRewriteRequest) -> dict[str, Any]:
+def rewrite_note(session: StudentSession, request: NoteRewriteRequest) -> dict[str, Any]:
     """Rewrite one note into English so the student can check it.
 
     Behind a student session because it costs a model call, not because the text
     is sensitive. Nothing here is written or kept: the reply goes to the student,
     who accepts it or edits it, and only then does it travel with a draft
-    (design rules §2, rule 3).
+    (design rules §2, rule 3). The name on the student's account is masked, with
+    the identifiers, before a hosted provider sees the note.
     """
-    return polished_to_json(polish_note(request.text))
+    return polished_to_json(polish_note(request.text, names=_own_names(session)))
+
+
+def _own_names(session: Session) -> tuple[str, ...]:
+    """The name on the signed-in student's account, or nothing when there is none."""
+    try:
+        account = get_accounts().by_subject(session.subject_id, Role.STUDENT)
+    except Exception as error:  # a locked table must not stop a note being rewritten
+        logger.info("Account lookup for masking failed: %s", type(error).__name__)
+        return ()
+    return (account.display_name,) if account is not None and account.display_name else ()
 
 
 def _confirmed_note(request: NominationRequest) -> tuple[str, str]:

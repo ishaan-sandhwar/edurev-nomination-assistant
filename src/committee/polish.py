@@ -30,6 +30,13 @@ schema gives the model nowhere to put an opinion even if it were steered.
 
 Nothing here judges the note (design rules §2, rules 1 and 2). There is no field
 for whether it is convincing, and no provider is asked for one.
+
+**What leaves this machine.** The local model reads the note as written, because
+it never leaves. A hosted provider is sent the note with its identifiers - email,
+phone, PAN, Aadhaar, IFSC, account and registration numbers, and the student's own
+name - swapped for placeholders (``mask_pii``), and the real values are put back
+into its answer here. A rewrite that loses or mangles a placeholder fails the same
+check as one that loses a number, and the student's own text stands.
 """
 
 from __future__ import annotations
@@ -39,6 +46,7 @@ import re
 from dataclasses import dataclass
 
 from ..extraction import providers
+from ..extraction.security import Masked, has_placeholder, mask_pii
 from . import local_polish
 from .note import MAX_NOTE_CHARS
 
@@ -296,6 +304,26 @@ def _may_fall_through(candidate: object) -> bool:
     return isinstance(candidate, local_polish.LocalPolisher)
 
 
+def _leaves_this_machine(candidate: object) -> bool:
+    """True for a hosted provider: what it is sent is read by another company."""
+    return not isinstance(candidate, local_polish.LocalPolisher)
+
+
+def _restored(payload: dict, masked: Masked) -> dict:
+    """A hosted answer with the masked identifiers put back where it kept them."""
+    if not masked.originals:
+        return payload
+
+    def back(value: object) -> str:
+        return masked.restore(str(value))
+
+    restored = dict(payload)
+    restored["english"] = back(payload.get("english") or "")
+    restored["uncertain"] = [back(item) for item in (payload.get("uncertain") or [])]
+    restored["claims"] = [back(item) for item in (payload.get("claims") or [])]
+    return restored
+
+
 def _ask_one(candidate, prompt: str) -> _Attempt:
     """Put the note to one candidate, giving it ``_ATTEMPTS`` goes at answering."""
     reason: str | None = None
@@ -326,6 +354,21 @@ def _judge(original: str, payload: dict, provider: str) -> Polished:
             original=original, english=original, provider=provider, error="the rewrite was empty"
         )
 
+    def stray(text: str) -> bool:
+        # A placeholder the provider changed cannot be put back, and showing it
+        # would put a token where the student wrote their own number or name. One
+        # the student typed themselves is their text, not a stray.
+        return has_placeholder(text) and not has_placeholder(original)
+
+    if stray(english):
+        logger.warning("Rewrite discarded: a masked identifier did not come back")
+        return Polished(
+            original=original,
+            english=original,
+            provider=provider,
+            error="the rewrite dropped something the note said, so your own words were kept",
+        )
+
     lost = survives(original, english)
     if lost:
         # Not a warning to be clicked past. The rewrite is thrown away.
@@ -340,14 +383,23 @@ def _judge(original: str, payload: dict, provider: str) -> Polished:
             error="the rewrite dropped something the note said, so your own words were kept",
         )
 
-    uncertain = tuple(str(item) for item in (payload.get("uncertain") or []) if str(item).strip())
+    uncertain = tuple(
+        str(item)
+        for item in (payload.get("uncertain") or [])
+        if str(item).strip() and not stray(str(item))
+    )
 
     # Points are dropped rather than corrected when they do not hold up. They are
     # a convenience over a text that is already correct and already confirmed, so
     # the cost of losing them is a reviewer scrolling; the cost of showing a
     # summary that says something the note does not is a decision made on it.
     claims = tuple(str(item).strip() for item in (payload.get("claims") or []) if str(item).strip())
-    if len(english) < MIN_CHARS_FOR_CLAIMS or len(claims) < 2 or ungrounded(claims, english):
+    if (
+        len(english) < MIN_CHARS_FOR_CLAIMS
+        or len(claims) < 2
+        or ungrounded(claims, english)
+        or any(stray(claim) for claim in claims)
+    ):
         claims = ()
 
     return Polished(
@@ -382,17 +434,20 @@ def build_prompt(note: str) -> str:
 Return the English version."""
 
 
-def polish_note(note: str) -> Polished:
+def polish_note(note: str, names: tuple[str, ...] = ()) -> Polished:
     """Rewrite one note into English, or explain why it was left as typed.
 
     Always returns something usable in ``english``: the rewrite when it passed
-    the check, the student's own text when it did not.
+    the check, the student's own text when it did not. ``names`` are the
+    student's own, masked with the identifiers before a hosted provider sees them.
     """
     original = (note or "").strip()[:MAX_NOTE_CHARS]
     if not original:
         return Polished(original="", english="")
 
     prompt = build_prompt(original)
+    masked = mask_pii(original, names)
+    masked_prompt = build_prompt(masked.text)
     reason: str | None = None
     # The first rewrite that was answered and then thrown away by the guard. Held
     # in case nothing better follows: "your own words were kept, and here is what
@@ -400,10 +455,12 @@ def polish_note(note: str) -> Polished:
     discarded: Polished | None = None
 
     for candidate in _candidates():
-        attempt = _ask_one(candidate, prompt)
+        hosted = _leaves_this_machine(candidate)
+        attempt = _ask_one(candidate, masked_prompt if hosted else prompt)
 
         if attempt.payload is not None:
-            judged = _judge(original, attempt.payload, candidate.name)
+            payload = _restored(attempt.payload, masked) if hosted else attempt.payload
+            judged = _judge(original, payload, candidate.name)
             if judged.rewritten:
                 return judged
             if not _may_fall_through(candidate):

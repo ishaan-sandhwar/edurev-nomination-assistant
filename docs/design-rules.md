@@ -298,18 +298,20 @@ One caveat belongs beside it: permission from the University is not the same thi
 compliance with India's Digital Personal Data Protection Act, 2023. A production deployment
 needs a stated retention period and a lawful purpose for these fields.
 
-**PII redaction is written but not wired.** `redact_pii` in `src/extraction/security.py` removes
-structured identifiers by pattern (email, phone, PAN, Aadhaar, IFSC, account and registration
-numbers), and a person's name only when the caller supplies it, because a name is not reliably
-detectable by rule. No code path calls it yet, so what reaches a hosted provider today leaves
-as it is:
+**What reaches a hosted provider, path by path** (masking wired 23 September 2026):
 
+- **The note rewriter's hosted fallback** is sent the note with its identifiers masked.
+  `mask_pii` in `src/extraction/security.py` swaps email, phone, PAN, Aadhaar, IFSC, account
+  and registration numbers, and each word of the name on the student's account, for numbered
+  placeholders; the real values are put back into the answer on this machine. A rewrite that
+  loses or changes a placeholder is thrown away and the student's own text stands, the same
+  guard as a lost number. It is reached only when the local model is off or could not manage
+  the note; the local model reads the note as written, because it never leaves. What is not
+  masked: a name that is not on the account (a mentor's, a parent's), because a name is not
+  reliably detectable by rule. A Head of Department's benefit sentences go through the same
+  rewriter, masked by pattern.
 - **Stage A's vision route** sends the file itself, and only for a document with no usable text
-  layer that local OCR could not read either. An image cannot be pattern-redacted at all, so
-  wiring `redact_pii` would not change this path.
-- **The note rewriter's hosted fallback** sends the student's note as written. It is reached
-  only when the local model is off or could not manage the note, and it is the one text path
-  redaction would cover.
+  layer that local OCR could not read either. An image cannot be pattern-masked at all.
 - **Claim drafts and the Stage E planner** have no hosted route; they run on the local model.
 
 Documents read locally never leave the machine, and with no provider key configured nothing
@@ -343,9 +345,8 @@ session and what is not claimed are in [`security.md`](security.md). In short:
 ### Implement now vs document only
 
 **Implemented:** file validation, prompt-injection defences, schema constraints, audit log,
-basic RBAC, and the hardening above.
-**Written, not wired:** PII redaction of text sent to a hosted provider. `redact_pii` exists and
-has no caller.
+basic RBAC, the hardening above, and masking of a note's identifiers before a hosted provider.
+**Not covered:** a page image sent on the vision route, which cannot be pattern-masked.
 **Documented as production requirements:** encryption at rest, malware scanning, retention
 automation, full RBAC matrix.
 

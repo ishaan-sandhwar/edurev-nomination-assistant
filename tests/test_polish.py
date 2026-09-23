@@ -742,3 +742,119 @@ class TestTheRuleAtTheApi:
         assert body["english"] == "kuch to likha hai"
         assert body["rewritten"] is False
         assert body["error"]
+
+
+class EchoProvider(FakeProvider):
+    """A hosted provider that hands back the note it was sent, as its English.
+
+    What a well-behaved rewrite of an English note looks like, so the tests can
+    see exactly what the provider was shown and what came back to the student.
+    """
+
+    def __init__(self, change=lambda text: text):
+        super().__init__()
+        self.change = change
+
+    def respond(self, system: str, prompt: str, schema: dict, model: str):
+        self.calls.append((system, prompt))
+        note = prompt.split("<<<", 1)[1].rsplit(">>>", 1)[0].strip()
+        english = self.change(note)
+        return providers.ProviderReply(
+            payload={"english": english, "uncertain": [], "claims": []}, tokens=42
+        )
+
+
+class TestWhatLeavesTheMachine:
+    """A hosted provider never sees the student's identifiers; the student still does."""
+
+    NOTE = (
+        "I am Meera Krishnan, registration 12418804. Call me on 9876543210 or write to "
+        "meera.k@example.com. Meera finished the course and paid Rs 5000."
+    )
+
+    def test_the_provider_is_sent_placeholders(self, use) -> None:
+        (provider,) = use(EchoProvider())
+
+        polish_note(self.NOTE, names=("Meera Krishnan",))
+
+        sent = provider.calls[0][1]
+        for value in ("Meera", "Krishnan", "12418804", "9876543210", "meera.k@example.com"):
+            assert value not in sent, value
+        assert "[NAME_1]" in sent and "[PHONE_1]" in sent
+        # What decides nothing about the student stays readable.
+        assert "5000" in sent
+
+    def test_the_student_gets_their_own_values_back(self, use) -> None:
+        use(EchoProvider())
+
+        result = polish_note(self.NOTE, names=("Meera Krishnan",))
+
+        assert result.rewritten is True
+        assert result.english == self.NOTE
+
+    def test_a_placeholder_the_provider_changed_keeps_the_students_words(self, use) -> None:
+        use(EchoProvider(change=lambda text: text.replace("[NAME_1]", "[Name 1]")))
+
+        result = polish_note(self.NOTE, names=("Meera Krishnan",))
+
+        assert result.rewritten is False
+        assert result.english == self.NOTE
+        assert "[" not in result.english
+
+    def test_a_placeholder_the_provider_dropped_keeps_the_students_words(self, use) -> None:
+        use(EchoProvider(change=lambda text: text.replace("[PHONE_1]", "my phone")))
+
+        result = polish_note(self.NOTE, names=("Meera Krishnan",))
+
+        assert result.rewritten is False
+        assert "9876543210" in result.lost
+
+    def test_the_local_model_reads_the_note_as_written(self, use) -> None:
+        local = FakeLocal({"english": self.NOTE, "uncertain": [], "claims": []})
+        use(local=local)
+
+        polish_note(self.NOTE, names=("Meera Krishnan",))
+
+        assert "Meera Krishnan" in local.calls[0][1]
+
+    def test_the_route_masks_the_name_on_the_account(self, client, use) -> None:
+        from tests.test_accounts import log_in
+
+        (provider,) = use(EchoProvider())
+        headers = log_in(client, "12418804")
+
+        body = client.post(
+            "/api/note/polish", json={"text": "Meera here. Krishnan is my surname."},
+            headers=headers,
+        ).json()
+
+        sent = provider.calls[0][1]
+        assert "Meera" not in sent and "Krishnan" not in sent
+        assert body["english"] == "Meera here. Krishnan is my surname."
+
+
+class TestMaskPii:
+    """The masking itself: reversible, consistent, and blind to short words."""
+
+    def test_the_same_value_gets_the_same_placeholder(self) -> None:
+        from src.extraction.security import mask_pii
+
+        masked = mask_pii("9876543210, again 9876543210")
+        assert masked.text == "[PHONE_1], again [PHONE_1]"
+        assert masked.restore(masked.text) == "9876543210, again 9876543210"
+
+    def test_each_word_of_a_name_is_masked_and_short_words_are_not(self) -> None:
+        from src.extraction.security import mask_pii
+
+        masked = mask_pii("Ishaan and an Ishaan Sandhwar", names=("Ishaan Sandhwar", "an"))
+        assert "Ishaan" not in masked.text and "Sandhwar" not in masked.text
+        assert " and an " in masked.text
+        assert masked.restore(masked.text) == "Ishaan and an Ishaan Sandhwar"
+
+    def test_a_note_that_already_has_a_token_keeps_it(self) -> None:
+        from src.extraction.security import mask_pii
+
+        note = "I typed [PHONE_1] by mistake; my number is 9876543210"
+        masked = mask_pii(note)
+        assert "[PHONE_1]" in masked.text and "[PHONE_2]" in masked.text
+        assert masked.restore(masked.text) == note

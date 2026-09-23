@@ -473,6 +473,104 @@ def redact_pii(text: str, extra_terms: list[str] | None = None) -> Redaction:
     return Redaction(text=redacted, counts=counts)
 
 
+@dataclass(frozen=True)
+class Masked:
+    """Text with identifiers swapped for placeholders, and the way back.
+
+    Where ``redact_pii`` removes an identifier for good, this keeps what each
+    placeholder stood for, so an answer written about the masked text can have the
+    real values put back. That is what lets a hosted model rewrite a note without
+    ever seeing the phone number, the registration number or the name in it.
+    """
+
+    text: str
+    originals: dict[str, str]
+
+    @property
+    def total(self) -> int:
+        """How many distinct identifiers were masked."""
+        return len(self.originals)
+
+    def restore(self, value: str) -> str:
+        """The value with every placeholder replaced by what it stood for."""
+        for placeholder, original in self.originals.items():
+            value = re.sub(
+                re.escape(placeholder),
+                lambda _, kept=original: kept,
+                value,
+                flags=re.IGNORECASE,
+            )
+        return value
+
+
+# The shape of every placeholder ``mask_pii`` writes, with the spacing and case a
+# model might give it on the way back.
+_PLACEHOLDER = re.compile(
+    r"\[\s*(?:email|pan|aadhaar|ifsc|phone|account|registration|name)[\s_-]*\d+\s*\]",
+    re.IGNORECASE,
+)
+
+
+def has_placeholder(value: str) -> bool:
+    """True when a placeholder survives in text that was already restored.
+
+    A model that rewrote "[NAME_1]" as "[Name 1]" left a token nobody can put back,
+    and the text around it would show the student a placeholder where they wrote
+    their own name.
+    """
+    return _PLACEHOLDER.search(value or "") is not None
+
+
+def mask_pii(text: str, names: tuple[str, ...] = ()) -> Masked:
+    """Swap identifiers and the given names for numbered placeholders.
+
+    The same value is always given the same placeholder, so a note that repeats a
+    phone number reads as repeating one. Each word of a name is masked on its own,
+    because a note says "Ishaan" at least as often as "Ishaan Sandhwar"; words
+    shorter than three letters are left, because masking "an" masks the language.
+    """
+    originals: dict[str, str] = {}
+    seen: dict[str, str] = {}
+    counters: dict[str, int] = {}
+
+    def placeholder_for(kind: str, value: str) -> str:
+        if value in seen:
+            return seen[value]
+        while True:
+            counters[kind] = counters.get(kind, 0) + 1
+            candidate = f"[{kind.upper()}_{counters[kind]}]"
+            # A note that already contains the token keeps its own text.
+            if candidate.lower() not in text.lower():
+                break
+        seen[value] = candidate
+        originals[candidate] = value
+        return candidate
+
+    masked = text
+    for kind, pattern, _ in PII_PATTERNS:
+        masked = re.sub(
+            pattern, lambda match, kind=kind: placeholder_for(kind, match.group(0)), masked
+        )
+
+    words = sorted(
+        {
+            word
+            for name in names
+            for word in re.findall(r"[^\W\d_]{3,}", name or "")
+        },
+        key=len,
+        reverse=True,
+    )
+    for word in words:
+        masked = re.sub(
+            rf"(?<!\w){re.escape(word)}(?!\w)",
+            lambda match: placeholder_for("name", match.group(0)),
+            masked,
+            flags=re.IGNORECASE,
+        )
+    return Masked(text=masked, originals=originals)
+
+
 def redaction_caveat() -> str:
     """What redaction cannot promise. Stated wherever redaction is reported."""
     return (
