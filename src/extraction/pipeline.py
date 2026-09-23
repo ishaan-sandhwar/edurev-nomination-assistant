@@ -351,6 +351,12 @@ TYPE_MARKERS: tuple[tuple[DocumentType, tuple[str, ...]], ...] = (
 )
 
 
+# The most pages whose text layer is read from one upload. Well past any
+# certificate, offer letter or statement; the OCR, QR and link readers stop far
+# sooner (3 to 6 pages).
+MAX_TEXT_PAGES = 40
+
+
 def read_pdf_text(data: bytes) -> tuple[str, int]:
     """Pull the text layer out of a PDF. Returns the text and the page count."""
     try:
@@ -361,12 +367,18 @@ def read_pdf_text(data: bytes) -> tuple[str, int]:
 
     try:
         with pdfplumber.open(io.BytesIO(data)) as document:
-            pages = [page.extract_text() or "" for page in document.pages]
+            # Read no further than the cap. A certificate is a page or two; a
+            # 10 MB file of two thousand blank pages is minutes of parsing, and
+            # every upload slot spent on it is one nobody else has.
+            total = len(document.pages)
+            pages = [page.extract_text() or "" for page in document.pages[:MAX_TEXT_PAGES]]
     except Exception as error:  # pdfplumber raises a variety of parser errors
         logger.warning("Could not parse the PDF: %s", error)
         return "", 0
 
-    return "\n".join(pages).strip(), len(pages)
+    if total > MAX_TEXT_PAGES:
+        logger.info("Read the first %d of %d pages.", MAX_TEXT_PAGES, total)
+    return "\n".join(pages).strip(), total
 
 
 def classify(text: str) -> DocumentType:

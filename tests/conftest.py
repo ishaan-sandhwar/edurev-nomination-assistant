@@ -115,3 +115,15 @@ def isolated_store(tmp_path_factory: pytest.TempPathFactory):
     yield store
     store.close()
     set_store(None)
+
+
+@pytest.fixture(autouse=True)
+def fresh_budgets():
+    """Background-work budgets are per process; each test starts with them unspent."""
+    from src.workflow.budget import DISCOVERY, RESEARCH
+
+    DISCOVERY.reset()
+    RESEARCH.reset()
+    yield
+    DISCOVERY.reset()
+    RESEARCH.reset()

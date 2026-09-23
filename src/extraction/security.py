@@ -315,14 +315,48 @@ INSTRUCTION_PATTERNS: tuple[tuple[str, str], ...] = (
 INVISIBLE_CHARACTERS = re.compile(r"[​-‏‪-‮⁠-⁤﻿]")
 
 
+# Letters from other scripts that print exactly like Latin ones. "ignоre previous"
+# with a Cyrillic о reads the same to a model and to a person, and matches no
+# pattern written in ASCII. Only the look-alikes that are used this way are
+# mapped; everything else in a non-Latin script is left as it is.
+CONFUSABLES = str.maketrans(
+    {
+        "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x",
+        "і": "i", "ј": "j", "ѕ": "s", "һ": "h", "ԁ": "d", "ԛ": "q", "ԝ": "w",
+        "ο": "o", "α": "a", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ρ": "p",
+        "τ": "t", "υ": "u", "χ": "x", "ɡ": "g", "ⅰ": "i", "ｌ": "l",
+    }
+)
+
+
+def normalised_for_matching(text: str) -> str:
+    """Text as a pattern should see it, however it was dressed up to avoid one.
+
+    NFKC folds full-width and styled letters (ｉｇｎｏｒｅ, 𝐢𝐠𝐧𝐨𝐫𝐞) into plain ones,
+    hidden characters are removed so "ig​nore" is one word again, look-alike
+    letters from other scripts become the Latin ones they imitate, and any run of
+    whitespace is one space.
+    """
+    import unicodedata
+
+    folded = unicodedata.normalize("NFKC", text)
+    folded = INVISIBLE_CHARACTERS.sub("", folded).lower().translate(CONFUSABLES)
+    return " ".join(folded.split())
+
+
 def detect_instruction_patterns(text: str, where: str = "") -> list[Flag]:
     """Flag instruction-shaped text found inside a document.
 
     A match is not a finding that the document is false. It is a finding that a
     person should look at the page, which is all this system is entitled to say.
+
+    Matched on the normalised text (``normalised_for_matching``), so wording that
+    only a pattern could fail to read - full-width letters, a zero-width space in
+    the middle of a word, a Cyrillic letter standing in for a Latin one - is read
+    the way the model reading the page would read it.
     """
     flags: list[Flag] = []
-    lowered = text.lower()
+    lowered = normalised_for_matching(text)
 
     matched: list[str] = []
     for pattern, description in INSTRUCTION_PATTERNS:

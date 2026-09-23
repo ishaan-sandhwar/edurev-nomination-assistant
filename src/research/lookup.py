@@ -44,6 +44,7 @@ from src.research.web import (
     search,
     states_an_amount,
 )
+from src.workflow.budget import RESEARCH
 
 logger = logging.getLogger(__name__)
 
@@ -380,6 +381,8 @@ def _run_and_keep(request: LookupRequest) -> None:
         logger.warning("Credential research failed: %s", error)
         store.finish(request.key, None, note=f"the lookup failed: {type(error).__name__}")
         return
+    finally:
+        RESEARCH.release()
     store.finish(
         request.key,
         result.profile,
@@ -401,9 +404,27 @@ def start(request: LookupRequest) -> bool:
     """Queue a lookup when research is on and none is under way. True when one is running now."""
     if not research_enabled():
         return False
+    existing = store.get(request.key)
+    if existing is not None and existing.status is store.LookupStatus.RESEARCHING:
+        return True
+    # Within the research budget (src/workflow/budget.py): the credential name that
+    # starts a lookup is printed on the document, so a made-up one per upload would
+    # otherwise queue the GPU for the rest of the day.
+    refused = RESEARCH.take()
+    if refused is not None:
+        logger.info("Credential research not started: %s.", refused)
+        from src.workflow import security_log
+
+        security_log.record(
+            "background_budget",
+            severity=security_log.INFO,
+            detail=f"credential research not started: {refused}",
+        )
+        return False
     if store.claim(request.key, request.issuer, request.credential):
         _EXECUTOR.submit(_run_and_keep, request)
         return True
+    RESEARCH.release()
     existing = store.get(request.key)
     return existing is not None and existing.status is store.LookupStatus.RESEARCHING
 

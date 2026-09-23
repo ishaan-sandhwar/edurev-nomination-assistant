@@ -217,9 +217,26 @@ async def discover_in_background(
     student_id: str = "",
     document_id: str = "",
 ) -> None:
-    """Run the agent for one upload; never raises into the server."""
-    from src.discovery.graph import discover
+    """Run the agent for one upload; never raises into the server.
 
+    Only within the discovery budget (src/workflow/budget.py): one run at a time,
+    a dozen an hour, three a day per student. The issuer name that starts a run is
+    printed on the document, so a script could otherwise start a browser per upload.
+    """
+    from src.discovery.graph import discover
+    from src.workflow import security_log
+    from src.workflow.budget import DISCOVERY
+
+    refused = DISCOVERY.take(student_id)
+    if refused is not None:
+        logger.info("Discovery not started: %s.", refused)
+        security_log.record(
+            "background_budget",
+            severity=security_log.INFO,
+            subject=f"student:{student_id}" if student_id else "",
+            detail=f"discovery for an unknown issuer not started: {refused}",
+        )
+        return
     try:
         final = await discover(issuer_name, certificate_id, candidate_name, qr_url)
         logger.info("Discovery for an unknown issuer ended: %s", final.get("status"))
@@ -261,3 +278,5 @@ async def discover_in_background(
             logger.info("Staged discovery capture for %s (%s)", issuer_name, document_id)
     except Exception as error:  # noqa: BLE001 - a background run must not take the server down
         logger.warning("Discovery run failed: %s", type(error).__name__)
+    finally:
+        DISCOVERY.release()
