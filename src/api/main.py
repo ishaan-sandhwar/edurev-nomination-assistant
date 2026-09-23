@@ -40,7 +40,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from src.api import admin, portal
+from src.api import admin, portal, routing
 from src.api.hardening import (
     BodyLimitMiddleware,
     RateLimitMiddleware,
@@ -143,7 +143,20 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         len(corpus),
         "the real catalogue" if is_catalogue else "the synthetic fixture",
     )
-    get_retriever()
+    retriever = get_retriever()
+    # The same encoder reads what a claim is about for routing (src/routing/classify.py):
+    # a patent that names no keyword of its domain is still near it in meaning.
+    if isinstance(retriever, EmbeddingRetriever):
+        from src.routing import classify
+
+        classify.use_encoder(
+            lambda texts: retriever.model.encode(
+                list(texts),
+                normalize_embeddings=True,
+                convert_to_numpy=True,
+                show_progress_bar=False,
+            )
+        )
 
     if local_polish.warm_at_startup():
         logger.info("POLISH_WARM is set; loading the note rewriter before serving.")
@@ -194,6 +207,9 @@ app.include_router(portal.router)
 # The internal team's benefit catalogue. Every route inside requires Role.ADMIN,
 # checked on the route rather than by the screen declining to draw a button.
 app.include_router(admin.router)
+
+# Heads of Department's routing profiles, and students' allocations (src/routing).
+app.include_router(routing.router)
 
 
 def mount_built_frontend() -> bool:

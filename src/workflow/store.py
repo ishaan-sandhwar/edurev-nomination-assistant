@@ -30,7 +30,7 @@ import secrets
 import sqlite3
 import threading
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -90,7 +90,15 @@ CREATE TABLE IF NOT EXISTS nominations (
     identity    TEXT NOT NULL DEFAULT '{}',
     reason      TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL
+    updated_at  TEXT NOT NULL,
+    -- Which Head of Department has it (src/routing). route_state is one of:
+    --   pool     no one in particular: every Committee member sees it
+    --   routing  just submitted, being routed: nobody sees it for that moment
+    --   assigned one Head of Department (assigned_to) has it
+    --   waiting  every Head of Department in its domain is full: it moves on its own
+    assigned_to TEXT NOT NULL DEFAULT '',
+    route_state TEXT NOT NULL DEFAULT 'pool',
+    routing     TEXT NOT NULL DEFAULT '{}'
 );
 
 -- Evidence held only while a nomination is live.
@@ -340,6 +348,9 @@ MAX_OPEN_DRAFTS = 40
 class LimitReached(ValueError):
     """A write that would take a student past one of the limits above."""
 
+
+ROUTE_STATES = frozenset({"pool", "routing", "assigned", "waiting"})
+
 # The answer when two people move the same nomination at the same moment, and the
 # second one's view of it is already out of date.
 CHANGED_UNDERNEATH = (
@@ -362,6 +373,10 @@ class Nomination:
     reason: str
     created_at: str
     updated_at: str
+    # Which Head of Department has it, and why (src/routing).
+    assigned_to: str = ""
+    route_state: str = "pool"
+    routing: dict[str, Any] = field(default_factory=dict)
 
 
 
@@ -465,6 +480,16 @@ class Store:
             connection.execute(
                 "ALTER TABLE nominations ADD COLUMN identity TEXT NOT NULL DEFAULT '{}'"
             )
+        for column, default in (
+            ("assigned_to", "''"),
+            ("route_state", "'pool'"),
+            ("routing", "'{}'"),
+        ):
+            if column not in present:
+                logger.info("Adding the %s column to an existing nominations table.", column)
+                connection.execute(
+                    f"ALTER TABLE nominations ADD COLUMN {column} TEXT NOT NULL DEFAULT {default}"
+                )
 
         in_evidence = {
             row["name"] for row in connection.execute("PRAGMA table_info(evidence)")
@@ -820,15 +845,30 @@ class Store:
             return [_to_nomination(row) for row in rows]
 
         if role is Role.COMMITTEE:
+            # A nomination routed to one Head of Department is theirs alone: the
+            # member it went to sees it, and so does anyone on the Committee who
+            # has already acted on it. One in the pool - nobody's in particular,
+            # which is everything when no profiles are set up - is everyone's, as
+            # the Committee always was. One being routed, or waiting for a Head of
+            # Department in its domain to have room, is nobody's until it lands.
+            settled = (
+                Stage.INCHARGE_REVIEW.value,
+                Stage.ACCEPTED.value,
+                Stage.RETURNED.value,
+                Stage.REJECTED.value,
+            )
             rows = self._connection.execute(
-                "SELECT * FROM nominations WHERE stage IN (?, ?, ?, ?, ?)"
-                " ORDER BY updated_at DESC",
+                "SELECT n.* FROM nominations n WHERE"
+                " (n.stage IN (?, ?, ?, ?, ?) AND n.route_state = 'pool')"
+                " OR (n.stage IN (?, ?, ?, ?, ?) AND n.route_state = 'assigned'"
+                "     AND n.assigned_to = ?)"
+                " OR (n.stage IN (?, ?, ?, ?) AND EXISTS (SELECT 1 FROM events e"
+                "     WHERE e.nomination_id = n.id AND e.actor_role = ? AND e.actor_id = ?))"
+                " ORDER BY n.updated_at DESC",
                 (
-                    Stage.COMMITTEE_REVIEW.value,
-                    Stage.INCHARGE_REVIEW.value,
-                    Stage.ACCEPTED.value,
-                    Stage.RETURNED.value,
-                    Stage.REJECTED.value,
+                    Stage.COMMITTEE_REVIEW.value, *settled,
+                    Stage.COMMITTEE_REVIEW.value, *settled, subject_id,
+                    *settled, Role.COMMITTEE.value, subject_id,
                 ),
             ).fetchall()
             return [_to_nomination(row) for row in rows]
@@ -931,6 +971,14 @@ class Store:
                 " WHERE id = ? AND stage = ?",
                 (destination.value, reason.strip(), stamp, nomination_id, record.stage.value),
             )
+            if action is Action.SUBMIT and moved.rowcount == 1:
+                # Out of sight until routing has decided whose it is, so nobody on
+                # the Committee sees - or takes - a nomination on its way to someone.
+                self._connection.execute(
+                    "UPDATE nominations SET route_state = 'routing', assigned_to = ''"
+                    " WHERE id = ?",
+                    (nomination_id,),
+                )
             if moved.rowcount != 1:
                 raise TransitionError(CHANGED_UNDERNEATH)
             self._connection.execute(
@@ -990,6 +1038,51 @@ class Store:
             self._record_for_learning(record, destination, held)
 
         return self.get(nomination_id)  # type: ignore[return-value]
+
+    # ----------------------------------------------------------------------
+    # Routing (src/routing): whose desk a submitted nomination is on
+    # ----------------------------------------------------------------------
+
+    def set_route(
+        self, nomination_id: str, state: str, assigned_to: str, routing: dict[str, Any]
+    ) -> None:
+        """Record where routing put a nomination."""
+        if state not in ROUTE_STATES:
+            raise ValueError(f"not a route state: {state}")
+        with self._connection as connection:
+            connection.execute(
+                "UPDATE nominations SET route_state = ?, assigned_to = ?, routing = ?"
+                " WHERE id = ?",
+                (state, assigned_to, json.dumps(routing), nomination_id),
+            )
+
+    def open_assignments(self) -> dict[str, int]:
+        """How many nominations each Head of Department has open right now."""
+        rows = self._connection.execute(
+            "SELECT assigned_to, count(*) AS open FROM nominations"
+            " WHERE stage = ? AND route_state = 'assigned' GROUP BY assigned_to",
+            (Stage.COMMITTEE_REVIEW.value,),
+        ).fetchall()
+        return {row["assigned_to"]: int(row["open"]) for row in rows}
+
+    def in_route_state(self, *states: str) -> list[Nomination]:
+        """Nominations with the Committee in these route states, oldest first."""
+        marks = ",".join("?" * len(states))
+        rows = self._connection.execute(
+            f"SELECT * FROM nominations WHERE stage = ? AND route_state IN ({marks})"  # noqa: S608
+            " ORDER BY updated_at ASC",
+            (Stage.COMMITTEE_REVIEW.value, *states),
+        ).fetchall()
+        return [_to_nomination(row) for row in rows]
+
+    def previous_assignee(self, nomination_id: str) -> str:
+        """The Committee member who last acted on this nomination, if anyone did."""
+        row = self._connection.execute(
+            "SELECT actor_id FROM events WHERE nomination_id = ? AND actor_role = ?"
+            " ORDER BY rowid DESC LIMIT 1",
+            (nomination_id, Role.COMMITTEE.value),
+        ).fetchone()
+        return row["actor_id"] if row else ""
 
     # ----------------------------------------------------------------------
     # Evidence
@@ -1630,6 +1723,9 @@ def _to_nomination(row: sqlite3.Row) -> Nomination:
         reason=row["reason"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
+        assigned_to=row["assigned_to"],
+        route_state=row["route_state"],
+        routing=json.loads(row["routing"] or "{}"),
     )
 
 

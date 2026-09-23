@@ -321,6 +321,26 @@ class TestHardRules:
         ("patch", "/api/admin/accounts/{login_id}"),
         ("post", "/api/admin/accounts/{login_id}/code"),
         ("post", "/api/admin/accounts/{login_id}/active"),
+        # Routing profiles (src/routing/): a Head of Department's own domains,
+        # courses and benefit sentences, or the Internal Team's for them. They
+        # decide who reads a nomination first, never what happens to it (rule 1),
+        # live in this system's own store, and are audited. The preview reads a
+        # sentence and keeps nothing.
+        ("put", "/api/hod/profile/domains"),
+        ("post", "/api/hod/profile/courses"),
+        ("delete", "/api/hod/profile/courses/{code}"),
+        ("post", "/api/hod/profile/statements/preview"),
+        ("post", "/api/hod/profile/statements"),
+        ("delete", "/api/hod/profile/statements/{statement_id}"),
+        ("put", "/api/admin/hods/{login_id}/domains"),
+        ("post", "/api/admin/hods/{login_id}/courses"),
+        ("delete", "/api/admin/hods/{login_id}/courses/{code}"),
+        ("post", "/api/admin/hods/{login_id}/statements/preview"),
+        ("post", "/api/admin/hods/{login_id}/statements"),
+        ("delete", "/api/admin/hods/{login_id}/statements/{statement_id}"),
+        # A student's own Head of Department, set by the Internal Team with an
+        # explicit confirmation. It routes their administrative documents.
+        ("put", "/api/admin/accounts/{login_id}/allocation"),
     }
 
     def test_every_write_route_is_on_this_system_s_own_resources(

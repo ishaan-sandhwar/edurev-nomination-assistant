@@ -104,6 +104,9 @@ from src.extraction.security import MAX_IMAGE_PIXELS, validate_upload
 from src.extraction.visual import extract_visual_assets
 from src.research.engine import research as research_document
 from src.research.schema import Finding
+from src.routing.assign import rebalance as rebalance_routing
+from src.routing.assign import route as route_nomination
+from src.routing.assign import summary_for as routing_summary
 from src.schemas import Category
 from src.suggest.route import suggest as suggest_categories
 from src.verification.barcodes import compare_barcodes
@@ -990,6 +993,9 @@ def _serialise(record: Nomination, role: Role) -> dict[str, Any]:
         # Stated by the student, on the queue row as well as the detail, so a
         # reviewer can tell one nomination from another without opening each.
         "identity": record.identity.to_json(),
+        # Which Head of Department has it and why, for a reviewer; where it is, for
+        # the student - never who (src/routing/assign.py, summary_for).
+        "routing": routing_summary(record, role),
     }
 
 
@@ -1949,6 +1955,15 @@ def act_on_nomination(
         raise HTTPException(status_code=409, detail=str(error)) from error
     except PermissionError as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
+
+    # A submission is routed to one Head of Department (src/routing). A Committee
+    # decision closes a form, which is room for one that was waiting. Either way the
+    # queue is moved now, not on some later request.
+    if request.action is Action.SUBMIT:
+        route_nomination(store, nomination_id)
+    if request.action is Action.SUBMIT or session.role is Role.COMMITTEE:
+        rebalance_routing(store)
+    updated = store.get(nomination_id) or updated
 
     return {
         **_serialise(updated, session.role),

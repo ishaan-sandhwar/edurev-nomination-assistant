@@ -127,3 +127,15 @@ def fresh_budgets():
     yield
     DISCOVERY.reset()
     RESEARCH.reset()
+
+
+@pytest.fixture(autouse=True)
+def statements_read_as_written(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Head of Department's sentence is rewritten by the note rewriter in the app.
+
+    The suite must not load a model or reach a provider for it, so the sentence is
+    kept as written; the reading that routing uses is made by rule either way.
+    """
+    from src.routing import statements
+
+    monkeypatch.setattr(statements, "rewrite", lambda text: text)

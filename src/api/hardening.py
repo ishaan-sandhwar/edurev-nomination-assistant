@@ -319,7 +319,10 @@ BUCKETS: tuple[tuple[frozenset[str], re.Pattern[str], Bucket], ...] = (
     ),
     (
         frozenset({"POST"}),
-        re.compile(r"^/api/(note/polish|claim/draft|admin/discovery/run)$"),
+        re.compile(
+            r"^/api/(note/polish|claim/draft|admin/discovery/run"
+            r"|hod/profile/statements(/preview)?|admin/hods/[^/]+/statements(/preview)?)$"
+        ),
         Bucket("model", 20, 60),
     ),
     (frozenset({"POST"}), re.compile(r"^/api/prepare$"), Bucket("prepare", 120, 60)),

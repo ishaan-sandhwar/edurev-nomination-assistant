@@ -65,6 +65,15 @@ router = APIRouter()
 AdminSession = Annotated[Session, Depends(require(Role.ADMIN))]
 
 
+def _move_the_queue() -> None:
+    """An account that became, or stopped being, an active Head of Department changes
+    who can take routed forms - so the routing queue moves now (src/routing/assign.py)."""
+    from src.routing.assign import rebalance
+    from src.workflow.store import get_store
+
+    rebalance(get_store())
+
+
 class BenefitIn(BaseModel):
     """A new benefit, as the panel submits it."""
 
@@ -515,6 +524,7 @@ def create_account(body: AccountIn, session: AdminSession) -> dict[str, Any]:
     except AccountValidationError as error:
         raise _account_refused(error) from error
     logger.info("Account created for %s by %s.", account.subject_id, session.subject_id)
+    _move_the_queue()
     return {"account": account.to_json(), "access_code": code, "note": CODE_SHOWN_ONCE}
 
 
@@ -533,6 +543,7 @@ def update_account(login_id: str, body: AccountPatch, session: AdminSession) -> 
         raise _account_missing(error) from error
     except AccountValidationError as error:
         raise _account_refused(error) from error
+    _move_the_queue()
     return {"account": account.to_json()}
 
 
@@ -568,6 +579,7 @@ def set_account_active(
         raise _account_missing(error) from error
     except AccountValidationError as error:
         raise _account_refused(error) from error
+    _move_the_queue()
     return {"account": account.to_json()}
 
 
