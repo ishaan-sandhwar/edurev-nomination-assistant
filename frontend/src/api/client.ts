@@ -46,6 +46,7 @@ import type {
   PrepareRequest,
   PrepareResponse,
   ProfileIn,
+  ResearchAgain,
   Role,
   SessionResponse,
   WorkflowAction,
@@ -209,6 +210,13 @@ export function fetchCourses(signal?: AbortSignal): Promise<CoursesResponse> {
 
 export function fetchGradeUpRoutes(signal?: AbortSignal): Promise<GradeUpRoutesResponse> {
   return request<GradeUpRoutesResponse>("/api/grade-upgradation/routes", { signal });
+}
+
+/* The finding for a file this student uploaded, worked out again - asked while a
+   lookup on the server's machine is still running. 404 once the server no longer
+   holds the reading (a restart); the portal then keeps the finding it has. */
+export function researchAgain(documentId: string, signal?: AbortSignal): Promise<ResearchAgain> {
+  return request<ResearchAgain>(`/api/research/${encodeURIComponent(documentId)}`, { signal });
 }
 
 export function fetchChecklist(

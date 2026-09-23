@@ -1,0 +1,303 @@
+/* Deep Document Intelligence, inside one document's readout.
+ *
+ * Colour comes from the shared tokens; this file adds no palette of its own. The
+ * one distinction it draws with colour is the one the panel exists to keep: firm
+ * facts in the met family, the model's unsourced reading in amber, reported
+ * practice in gold. Everything else is typography.
+ */
+
+.ddi {
+  margin-top: calc(var(--step) * 3);
+  padding: calc(var(--step) * 3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2.5);
+  min-width: 0;
+}
+
+.ddi__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--step) * 2);
+  margin: 0;
+}
+
+.ddi__title {
+  font-family: var(--body);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--brand-deep);
+}
+
+.ddi__status {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  padding: 2px calc(var(--step) * 2);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--met-border);
+  color: var(--met);
+  background: var(--met-wash);
+}
+
+.ddi__status--researching {
+  border-color: var(--unknown-border);
+  color: var(--unknown);
+  background: var(--unknown-wash);
+  animation: ddi-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes ddi-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ddi__status--researching {
+    animation: none;
+  }
+}
+
+.ddi__headline {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.ddi__line {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.ddi__facts {
+  margin: 0;
+  display: grid;
+  gap: calc(var(--step) * 1.5);
+}
+
+.ddi__fact {
+  display: grid;
+  grid-template-columns: minmax(96px, 30%) 1fr;
+  gap: calc(var(--step) * 2);
+  align-items: baseline;
+}
+
+.ddi__fact dt {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-faint);
+}
+
+.ddi__fact dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: calc(var(--step) * 1.5);
+  min-width: 0;
+}
+
+.ddi__value {
+  font-size: 0.84rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.ddi__value a {
+  color: inherit;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 2px;
+}
+
+.ddi__source {
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  padding: 1px calc(var(--step) * 1.5);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--rule-strong);
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
+.ddi__source--firm {
+  border-color: var(--met-border);
+  color: var(--met);
+}
+
+.ddi__source--model {
+  border-color: var(--unknown-border);
+  color: var(--unknown);
+}
+
+.ddi__source--practice {
+  border-color: var(--brand-gold);
+  color: var(--brand-deep);
+  background: var(--brand-gold-wash);
+}
+
+.ddi__pick {
+  padding: calc(var(--step) * 2.5);
+  border: 1px solid var(--met-border);
+  border-radius: var(--radius-sm);
+  background: var(--met-wash);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 1.5);
+}
+
+.ddi__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--step) * 2);
+}
+
+.ddi__label {
+  display: flex;
+  flex-direction: column;
+  font-family: var(--body);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.ddi__eyebrow {
+  margin: 0;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.ddi__benefit {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.ddi__practice {
+  margin: 0;
+  padding: calc(var(--step) * 1.5) calc(var(--step) * 2);
+  border-left: 3px solid var(--brand-gold);
+  background: var(--brand-gold-wash);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.ddi__practice-tag {
+  display: block;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--brand-deep);
+}
+
+.ddi__use {
+  font-family: var(--body);
+  font-size: 0.76rem;
+  font-weight: 600;
+  min-height: 36px;
+  padding: calc(var(--step) * 1) calc(var(--step) * 3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ddi__use:hover:not(:disabled) {
+  border-color: var(--met);
+  color: var(--met);
+}
+
+.ddi__use:focus-visible {
+  outline: 2px solid var(--met);
+  outline-offset: 2px;
+}
+
+.ddi__use--on,
+.ddi__use:disabled {
+  cursor: default;
+  color: var(--met);
+  border-color: var(--met);
+  background: transparent;
+}
+
+.ddi__others {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 1.5);
+}
+
+.ddi__other {
+  padding: calc(var(--step) * 2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: var(--step);
+}
+
+.ddi__other-label {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.ddi__why {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.ddi__raises ul {
+  margin: calc(var(--step) * 1) 0 0;
+  padding-left: calc(var(--step) * 4.5);
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.ddi__note {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.55;
+  color: var(--ink-faint);
+}
+
+@media (max-width: 520px) {
+  .ddi__fact {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .ddi__row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ddi__use {
+    width: 100%;
+  }
+}

@@ -32,6 +32,7 @@ import {
   needsReuseNote,
   prepare,
   readNomination,
+  researchAgain,
 } from "../api/client";
 import type { NeedsDeclaration } from "../api/client";
 import type {
@@ -45,6 +46,8 @@ import type {
   NominationSummary,
   PrepareResponse,
   ProfileIn,
+  ResearchFinding,
+  SuggestionSet,
 } from "../api/types";
 import { EMPTY_IDENTITY } from "../api/types";
 import { Tally } from "../components/Ledger";
@@ -83,232 +86,55 @@ const INITIAL_ACHIEVEMENT: AchievementIn = {
   seeks_full_course_equivalence: true,
 };
 
+/* How often the portal asks again while the server researches a credential on its
+   own machine, and for how long before it stops asking. A lookup reads a few pages
+   and runs the local model once, which takes tens of seconds on the 4 GB card. */
+const RESEARCH_POLL_MS = 3000;
+const RESEARCH_POLL_LIMIT = 80;
+
+/* The Grade Upgradation route and level the server read off the most recent
+   document that states one (src/research/levels.py). This used to be a chain of
+   regular expressions here; the server reads the same page once, is tested, and
+   sends the answer with the rest of the finding. */
 interface DetectedGradeUp {
   route: string;
-  routeLabel: string;
   level: string;
   sourceLabel: string;
 }
 
-function detectGradeUpAchievement(evidence: ExtractionResult[]): DetectedGradeUp | null {
-  if (!evidence || evidence.length === 0) return null;
-
-  // Check most recently uploaded evidence first
+function researchedGradeUp(evidence: ExtractionResult[]): DetectedGradeUp | null {
   for (const item of [...evidence].reverse()) {
-    const textBlob = (
-      item.document_type +
-      " " +
-      (item.source_label ?? "") +
-      " " +
-      item.fields.map((f) => `${f.name}:${f.value}`).join(" ")
-    ).toLowerCase();
-
-    // 1. Proctored & Industry Certifications (Oracle, Coursera, NPTEL, AWS, Azure, GCP, Cisco)
-    if (
-      item.document_type === "mooc_certificate" ||
-      /certificate|certification|credential|oracle|coursera|aws|azure|cisco|nptel|swayam|udemy|edx/.test(textBlob)
-    ) {
-      if (/nptel|swayam|proctored/.test(textBlob)) {
-        return {
-          route: "proctored_certification",
-          routeLabel: "Proctored certification",
-          // The grade in the mapped course is the student's to state; no certificate prints it.
-          level: "",
-          sourceLabel: item.source_label || "Proctored Certificate",
-        };
-      }
-      // International or national is the school's reading of the certificate, not
-      // something printed on it, so the level stays a choice (decided 14 Sep 2026).
+    const pick = item.research?.pick;
+    if (pick?.grade_up_route) {
       return {
-        route: "certification",
-        routeLabel: "Certification",
-        level: "",
-        sourceLabel: item.source_label || "Certificate",
-      };
-    }
-
-    // 2. Recruitment examination (GATE, CAT, UPSC, National Exams, Admit Cards, Score Cards)
-    if (
-      item.document_type === "admit_card" ||
-      item.document_type === "application_form" ||
-      item.document_type === "score_card" ||
-      /\bgate\b|\bcat\b|\bupsc\b|\bgre\b|\bgmat\b|\bnda\b|\bcds\b|recruitment\s+exam|examination\s+form|application\s+form|hall\s+ticket/.test(textBlob)
-    ) {
-      return {
-        route: "recruitment_exam",
-        routeLabel: "Recruitment examination",
-        // An admit card or application form does not show that the exam was qualified.
-        level: "",
-        sourceLabel: item.source_label || "Admit Card / Exam Form",
-      };
-    }
-
-    // 3. Research publication (Scopus / IEEE / Springer / Journals)
-    if (
-      item.document_type === "publication" ||
-      /scopus|ieee|springer|elsevier|nature|arxiv|doi|issn|isbn|journal|conference proceeding/.test(textBlob)
-    ) {
-      // Only a quartile the document states; a paper rarely prints its own.
-      let level = "";
-      if (/\bq1\b|quartile 1/.test(textBlob)) level = "Q1";
-      else if (/\bq2\b|quartile 2/.test(textBlob)) level = "Q2";
-      return {
-        route: "research_publication",
-        routeLabel: "Research publication (Scopus)",
-        level,
-        sourceLabel: item.source_label || "Publication Record",
-      };
-    }
-
-    // 4. Patent
-    if (
-      item.document_type === "patent" ||
-      /patent|ipindia|wipo|inventor|patent application/.test(textBlob)
-    ) {
-      let level = "";
-      if (/granted|certificate of grant/.test(textBlob)) level = "Granted";
-      else if (/published|publication date/.test(textBlob)) level = "Published";
-      else if (/\bfiled\b|date of filing|application no/.test(textBlob)) level = "Filed";
-      return {
-        route: "patent",
-        routeLabel: "Patent",
-        level,
-        sourceLabel: item.source_label || "Patent Document",
-      };
-    }
-
-    // 5. Technical competition / Hackathon
-    if (/hackathon|coding competition|codechef|leetcode|icpc|smart india hackathon|sih|ideathon|datathon|robotics/.test(textBlob)) {
-      // The tier follows the organiser (IIT, NIT, college) and the position may not
-      // be printed at all; neither is guessed, so the student picks the level.
-      return {
-        route: "hackathon",
-        routeLabel: "Technical competition / Hackathon",
-        level: "",
-        sourceLabel: item.source_label || "Hackathon Certificate",
-      };
-    }
-
-    // 6. Full-term paid internship or placement
-    if (
-      item.document_type === "internship_completion" ||
-      item.document_type === "internship_offer_letter" ||
-      /internship|trainee|stipend/.test(textBlob)
-    ) {
-      return {
-        route: "full_term_internship",
-        routeLabel: "Full-term paid internship or placement",
-        level:
-          item.document_type === "internship_completion" || /completed|completion/.test(textBlob)
-            ? "Completed"
-            : "",
-        sourceLabel: item.source_label || "Internship Letter",
-      };
-    }
-
-    // 7. Copyright / Design
-    if (/copyright|design registration|industrial design/.test(textBlob)) {
-      return {
-        route: "copyright_design",
-        routeLabel: "Copyright / Design",
-        level: /published|registered|registration/.test(textBlob) ? "Published" : "",
-        sourceLabel: item.source_label || "Copyright Certificate",
-      };
-    }
-
-    // 8. Industry Grade Assessment
-    if (/amcat|cocube|cocubes|mercer|mettl|tcs nqt|assessment score/.test(textBlob)) {
-      return {
-        route: "industry_assessment",
-        routeLabel: "Industry grade assessment",
-        level: "AMCAT, COCUBE or MERCER METTL",
-        sourceLabel: item.source_label || "Assessment Scorecard",
+        route: pick.grade_up_route,
+        level: pick.grade_up_level,
+        sourceLabel: item.source_label || "your upload",
       };
     }
   }
-
   return null;
 }
 
-/* The category a dropped document opens in. The server has already ranked the
-   categories for this document, and it knows things this file does not - that a
-   plain course completion ranks Recognition of Prior Learning above Grade
-   Upgradation, for one (docs/data_gaps.md §5a). Its first suggestion wins; the
-   pattern match below is only for a reading that came back with none. */
-function startingCategory(read: ExtractionResult): string {
-  return read.suggested_categories?.suggestions?.[0]?.category || detectCategoryFromEvidence(read);
-}
-
-export function detectCategoryFromEvidence(item: ExtractionResult): string {
-  const textBlob = (
-    item.document_type +
-    " " +
-    (item.source_label ?? "") +
-    " " +
-    item.fields.map((f) => `${f.name}:${f.value}`).join(" ")
-  ).toLowerCase();
-
-  // 1. Research publication or Patent -> Grade Upgradation
-  if (
-    item.document_type === "publication" ||
-    item.document_type === "patent" ||
-    /scopus|ieee|springer|elsevier|doi|issn|isbn|journal|patent|ipindia|wipo/.test(textBlob)
-  ) {
-    return "grade_upgradation";
-  }
-
-  // 2. Professional Certification or Proctored Certification -> Grade Upgradation or NPTEL
-  if (
-    item.document_type === "mooc_certificate" ||
-    /oracle|coursera|aws|azure|cisco|credential|certificate|certification|proctored/.test(textBlob)
-  ) {
-    if (/nptel|swayam|credit transfer|course equivalence/.test(textBlob)) {
-      return "nptel_mooc";
-    }
-    return "grade_upgradation";
-  }
-
-  // 3. GATE, CAT, UPSC, Admit Card, Exam Application Form -> 10% Attendance Benefit
-  if (
-    item.document_type === "admit_card" ||
-    item.document_type === "application_form" ||
-    /\bgate\b|\bcat\b|\bupsc\b|\bgre\b|\bgmat\b|\bnda\b|\bcds\b|recruitment|examination form|application form|hall ticket/.test(textBlob)
-  ) {
-    return "attendance_benefit_10_percent";
-  }
-
-  // 4. Hackathon / Coding Competition
-  if (/hackathon|coding competition|codechef|leetcode|icpc|smart india hackathon|sih/.test(textBlob)) {
-    return "grade_upgradation";
-  }
-
-  // 5. Internship completion or offer letter
-  if (
-    item.document_type === "internship_completion" ||
-    item.document_type === "internship_offer_letter" ||
-    /internship|stipend|trainee/.test(textBlob)
-  ) {
-    return "internship_beyond_curriculum";
-  }
-
-  // 6. Community service / NGO
-  if (
-    item.document_type === "ngo_certificate" ||
-    /ngo|community service|volunteering|social service|80g/.test(textBlob)
-  ) {
-    return "community_service";
-  }
-
-  // 7. Revenue Generation / Invoices / Freelancing
-  if (
-    item.document_type === "bank_statement" ||
-    item.document_type === "income_tax_return" ||
-    /freelance|invoice|commercial income|upwork|fiverr|gstin/.test(textBlob)
-  ) {
-    return "revenue_generation";
-  }
-
-  return "grade_upgradation";
+/* What a dropped document opens the form with: Deep Document Intelligence's pick -
+   the category, and the route, level, course and kind of equivalence that go with
+   it - or, when the research layer could not run, the plain ranking's first
+   category. Every part stays editable, and choosing another category is one click. */
+function startingClaim(
+  research: ResearchFinding | null | undefined,
+  ranking: SuggestionSet | undefined,
+): Partial<AchievementIn> {
+  const pick = research?.pick;
+  if (!pick) return { category: ranking?.suggestions?.[0]?.category ?? "" };
+  return {
+    category: pick.category,
+    grade_up_route: pick.grade_up_route,
+    grade_up_level: pick.grade_up_level,
+    claimed_course_code: pick.claimed_course_code,
+    ...(pick.seeks_full_course_equivalence === null
+      ? {}
+      : { seeks_full_course_equivalence: pick.seeks_full_course_equivalence }),
+  };
 }
 
 type Tab = "prepare" | "mine";
@@ -374,6 +200,9 @@ export function StudentPortal({
   const [isStartingUpload, setIsStartingUpload] = useState(false);
 
   const inFlight = useRef<AbortController | null>(null);
+  /* The category the first upload opened the form in, so a finished lookup can
+     move it - and only while the student has not chosen another. */
+  const autoPick = useRef<{ documentId: string; category: string } | null>(null);
   const isRpl = achievement.category === RPL;
   const isGradeUp = achievement.category === GRADE_UP;
 
@@ -521,8 +350,9 @@ export function StudentPortal({
        ("Grade Upgradation in …") stayed on an RPL claim until it re-ran here. */
   }, [readingsKey, achievement.category, draftInputs]);
 
-  /* Intelligent Auto-Detection of Achievement Type & Merit Level from Document Evidence */
-  const detectedAchievement = useMemo(() => detectGradeUpAchievement(evidence), [evidence]);
+  /* The achievement type and level the server read off the documents, used until
+     the student picks their own. */
+  const detectedAchievement = useMemo(() => researchedGradeUp(evidence), [evidence]);
 
   /* What is evaluated: the student's own pick once they make one, otherwise the
      type the documents settle automatically. Derived rather than written back into the form,
@@ -624,11 +454,11 @@ export function StudentPortal({
     setIsStartingUpload(true);
     try {
       const read = await extractDocument(file);
-      const cat = startingCategory(read);
-      setAchievement((prior) => ({
-        ...prior,
-        category: cat,
-      }));
+      const start = startingClaim(read.research, read.suggested_categories);
+      autoPick.current = start.category
+        ? { documentId: read.document_id, category: start.category }
+        : null;
+      setAchievement((prior) => ({ ...prior, ...start }));
       holdEvidence(read, file);
       setError(null);
     } catch (cause) {
@@ -637,6 +467,70 @@ export function StudentPortal({
       setIsStartingUpload(false);
     }
   }
+
+  /* A credential the server did not know yet is researched on its own machine
+     after the upload returns (src/research/lookup.py). Until that finishes the
+     finding says "researching"; asking again every few seconds brings the answer
+     in, and the form moves to the category that now fits - unless the student has
+     chosen a category of their own since, which always wins. */
+  const achievementNow = useLatest(achievement);
+  const researchingKey = evidence
+    .filter((item) => item.research?.status === "researching")
+    .map((item) => item.document_id)
+    .join("|");
+  useEffect(() => {
+    if (!researchingKey) return;
+    let stopped = false;
+    let ticks = 0;
+    const timer = window.setInterval(async () => {
+      ticks += 1;
+      for (const documentId of researchingKey.split("|")) {
+        let settled: { research: ResearchFinding; ranking?: SuggestionSet } | null = null;
+        try {
+          const again = await researchAgain(documentId);
+          if (again.research.status !== "researching") {
+            settled = { research: again.research, ranking: again.suggested_categories };
+          } else if (ticks < RESEARCH_POLL_LIMIT) {
+            continue;
+          }
+        } catch {
+          /* 404 after a restart, 503 when research cannot run: keep what the
+             upload already showed and stop asking about this file. */
+        }
+        if (stopped) return;
+        setEvidence((prior) =>
+          prior.map((item) => {
+            if (item.document_id !== documentId || !item.research) return item;
+            if (settled) {
+              return {
+                ...item,
+                research: settled.research,
+                suggested_categories: settled.ranking ?? item.suggested_categories,
+              };
+            }
+            return { ...item, research: { ...item.research, status: "unavailable" } };
+          }),
+        );
+        const auto = autoPick.current;
+        if (
+          settled &&
+          auto &&
+          auto.documentId === documentId &&
+          achievementNow.current.category === auto.category
+        ) {
+          const next = startingClaim(settled.research, settled.ranking);
+          if (next.category) {
+            autoPick.current = { documentId, category: next.category };
+            setAchievement((prior) => ({ ...prior, ...next }));
+          }
+        }
+      }
+    }, RESEARCH_POLL_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [researchingKey, achievementNow]);
 
   const run = useCallback(
     async (body: {
@@ -964,8 +858,13 @@ export function StudentPortal({
                 results={evidence}
                 labels={rowLabels}
                 currentCategory={achievement.category}
-                onCategoryChosen={(category) =>
-                  setAchievement((prior) => ({ ...prior, category }))
+                onCategoryChosen={(category, research) =>
+                  setAchievement((prior) => ({
+                    ...prior,
+                    ...(research?.pick?.category === category
+                      ? startingClaim(research, undefined)
+                      : { category }),
+                  }))
                 }
                 onCleared={() => {
                   setEvidence([]);
@@ -1142,11 +1041,11 @@ export function StudentPortal({
  *
  * The lists come from the server because the table lives in matrices.py. A copy
  * here would drift from it the first time a row changed, and nobody would notice
- * until a student was shown a benefit the Unive/* Automatic Recognition of Grade Upgradation Route & Standing Level.
+ * until a student was shown a benefit the University does not offer.
  *
- * Rather than interrogating the student with manual dropdowns, the system's
- * Deep Intelligence analyzes all uploaded certificates, admit cards, publications,
- * or patents and automatically populates the achievement type and tier.
+ * The route and level arrive with the research finding (src/research/levels.py),
+ * read off the uploaded page on the server; the student confirms or changes them
+ * rather than being asked from scratch.
  */
 function GradeUpBranch({
   achievement,
@@ -1196,7 +1095,7 @@ function GradeUpBranch({
           <div className="auto-intel-item">
             <span className="auto-intel-item__label">Achievement Type</span>
             <strong className="auto-intel-item__val">
-              {chosen?.label ?? detected.routeLabel}
+              {chosen?.label ?? detected.route}
             </strong>
           </div>
 

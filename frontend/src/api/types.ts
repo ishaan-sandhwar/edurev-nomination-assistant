@@ -732,7 +732,14 @@ export interface DocumentVerification {
  * the document pointed at - it is not one the student may not choose, and the UI
  * must never present it as such (design rules §2, rule 7). */
 export interface SuggestionReason {
-  evidence: "document_type" | "extracted_field" | "text_match" | "none";
+  evidence:
+    | "document_type"
+    | "extracted_field"
+    | "research"
+    | "student_record"
+    | "approved_precedent"
+    | "text_match"
+    | "none";
   detail: string;
 }
 
@@ -753,6 +760,62 @@ export interface SuggestionSet {
   is_confident: boolean;
   notes: string[];
   suggestions: CategorySuggestion[];
+}
+
+/* Deep Document Intelligence: what one uploaded document is, what the credential
+ * on it is worth, and the category the form opens in (src/research).
+ *
+ * Every fact carries where it came from, because they are not equally firm: a fee
+ * read off the issuer's own pricing page and a line of reported practice are
+ * different kinds of statement, and the panel labels each by its source. The pick
+ * is a preselection - one click from any other category, never a decision. */
+export type ResearchSource =
+  | "document"
+  | "ums_list"
+  | "catalogue"
+  | "researched"
+  | "model"
+  | "record"
+  | "manual"
+  | "practice";
+
+export interface ResearchFact {
+  label: string;
+  value: string;
+  source: ResearchSource;
+  source_label: string;
+  link: string;
+}
+
+export interface ResearchPick {
+  category: string;
+  label: string;
+  grade_up_route: string;
+  grade_up_level: string;
+  seeks_full_course_equivalence: boolean | null;
+  claimed_course_code: string;
+  benefit: string;
+  /* Reported practice, not in the Manual. Always shown with that label. */
+  practice: string;
+}
+
+export interface ResearchFinding {
+  document_id: string;
+  headline: string;
+  kind: string;
+  kind_label: string;
+  /* "researching" while a lookup runs on the server's own machine; the portal
+     asks again until it is not. */
+  status: "complete" | "researching" | "off" | "unavailable";
+  facts: ResearchFact[];
+  pick: ResearchPick | null;
+  raises: string[];
+  note: string;
+}
+
+export interface ResearchAgain {
+  research: ResearchFinding;
+  suggested_categories: SuggestionSet;
 }
 
 /* A title and description suggested from the uploaded documents. */
@@ -841,6 +904,9 @@ export interface ExtractionResult {
   usable: boolean;
   verification: DocumentVerification;
   suggested_categories: SuggestionSet;
+  /* Absent from a reading saved by an older build, and null when the research
+     layer could not run - the ranking above still stands then. */
+  research?: ResearchFinding | null;
   signed_record: SignedRecord | null;
   note: string;
 }

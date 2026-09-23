@@ -12,8 +12,8 @@
  */
 
 import { Provenance } from "../components/Provenance";
-import { Suggestions } from "../components/Suggestions";
-import type { ExtractionResult } from "../api/types";
+import { DocumentIntelligence } from "../components/DocumentIntelligence";
+import type { ExtractionResult, ResearchFinding } from "../api/types";
 
 const ROUTE_LABELS: Record<string, string> = {
   cache: "already read once — free",
@@ -32,7 +32,9 @@ interface EvidenceProps {
   /* The category currently on the form, so a suggestion already chosen reads as
      chosen rather than offering itself again. */
   currentCategory: string;
-  onCategoryChosen: (category: string) => void;
+  /* The research finding travels with the choice, so choosing its best fit also
+     brings the route, level and course that go with it. */
+  onCategoryChosen: (category: string, research: ResearchFinding | null) => void;
   onCleared: () => void;
   /* Sends a file again with a badge or share link the student gave for it. */
   onLink?: (documentId: string, url: string) => Promise<void>;
@@ -106,8 +108,9 @@ export function Evidence({
           ))}
 
           {result.suggested_categories && (
-            <Suggestions
-              suggested={result.suggested_categories}
+            <DocumentIntelligence
+              research={result.research}
+              ranking={result.suggested_categories}
               current={currentCategory}
               onChoose={onCategoryChosen}
             />
