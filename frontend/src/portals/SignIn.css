@@ -317,7 +317,8 @@
   background: #ffffff;
   color: #0f172a;
   font-family: inherit;
-  font-size: 0.9rem;
+  /* 16px: below it, iOS zooms the page when the field takes focus. */
+  font-size: 1rem;
   box-sizing: border-box;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -484,7 +485,10 @@
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   }
 
+  /* The form first: stacked under the hero, the Sign in button sat two
+     screens down on a phone. */
   .signin-terminal {
+    order: -1;
     padding: 2.5rem 2rem;
   }
 }

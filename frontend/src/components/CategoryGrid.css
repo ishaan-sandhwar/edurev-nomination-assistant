@@ -512,15 +512,8 @@
 }
 
 /* --------------------------------------------------------------------------
-   3. In-Panel Active Category Card Preview ("What are you claiming?")
+   3. The "change" link beside a field on the Prepare form
    -------------------------------------------------------------------------- */
-.cat-selection-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 0.5rem;
-}
-
 .cat-repick-link {
   background: none;
   border: none;
@@ -535,65 +528,6 @@
 .cat-repick-link:hover {
   color: #c2410c;
   text-decoration: underline;
-}
-
-.selected-category-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.85rem 1.15rem;
-  background: linear-gradient(135deg, #fffaf5 0%, #fff7ed 100%);
-  border: 1.5px solid #fed7aa;
-  border-radius: 12px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.06);
-}
-
-.selected-category-card:hover {
-  border-color: #ea580c;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(234, 88, 12, 0.12);
-}
-
-.selected-category-card__left {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.selected-category-card__badge {
-  font-size: 0.98rem;
-  font-weight: 800;
-  color: #0f172a;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.selected-category-card__sub {
-  font-size: 0.74rem;
-  font-weight: 600;
-  color: #c2410c;
-}
-
-.selected-category-card__action {
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: #64748b;
-  background: #ffffff;
-  border: 1px solid #fed7aa;
-  padding: 0.35rem 0.7rem;
-  border-radius: 8px;
-  transition: all 0.15s ease;
-  white-space: nowrap;
-}
-
-.selected-category-card:hover .selected-category-card__action {
-  background: #ea580c;
-  color: #ffffff;
-  border-color: #ea580c;
 }
 
 @media (max-width: 768px) {
@@ -620,6 +554,15 @@
 
   .cat-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* A finger needs a 44px target; the chips are 23px tall at desktop density. */
+@media (max-width: 768px), (pointer: coarse) {
+  .cat-quick-chip,
+  .cat-reset-btn,
+  .cat-browse-btn {
+    min-height: 44px;
   }
 }
 

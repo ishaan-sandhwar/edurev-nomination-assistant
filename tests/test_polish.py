@@ -222,6 +222,24 @@ class TestTheRewrite:
 
 
 class TestWhenNoModelAnswers:
+    def test_a_providers_own_error_text_is_not_shown_to_the_student(self, use) -> None:
+        """Found in QA on 21 Sep: a rate-limit reply's JSON body was the message."""
+
+        class Busy(FakeProvider):
+            def respond(self, system, prompt, schema, model):
+                self.calls.append((system, prompt))
+                return providers.ProviderReply(
+                    error="Error code: 429 - {'error': {'code': 'rate_limit_exceeded'}}"
+                )
+
+        use(Busy())
+
+        result = polish_note("Kuch to likha hai yahan.")
+
+        assert result.rewritten is False
+        assert result.error == polish.UNAVAILABLE
+        assert "{" not in result.error and "429" not in result.error
+
     def test_no_provider_configured_keeps_the_students_words(self, use) -> None:
         use()
 

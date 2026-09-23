@@ -95,6 +95,15 @@ _SCRIPTS: tuple[tuple[str, re.Pattern[str]], ...] = (
 # rule: swapping companies because one hiccuped changes which model answered).
 _ATTEMPTS = 2
 
+# What a student is told when no rewrite came back. A provider's own error text -
+# an HTTP status and a JSON body - was shown to them as it came, and it means
+# nothing to the person whose note it was. The text itself goes to the log.
+UNAVAILABLE = (
+    "The rewriting service is not available just now, so your own words were kept. "
+    "You can write the English version yourself below, or try again later."
+)
+DECLINED = "the provider declined to rewrite this note"
+
 SYSTEM = """You prepare a student's note for the committee reviewing their \
 nomination for an academic benefit. You rewrite it into clear English. You are not \
 a judge, a summariser, or an editor of substance.
@@ -332,7 +341,7 @@ def _ask_one(candidate, prompt: str) -> _Attempt:
         if reply.payload is not None:
             return _Attempt(payload=reply.payload)
         if reply.refused:
-            return _Attempt(error="the provider declined to rewrite this note", refused=True)
+            return _Attempt(error=DECLINED, refused=True)
         reason = reply.error
         if reply.fatal:
             return _Attempt(error=reason or "the key or model was rejected", fatal=True)
@@ -486,7 +495,19 @@ def polish_note(note: str, names: tuple[str, ...] = ()) -> Polished:
         reason = "no model provider is configured"
     if discarded is not None:
         return discarded
-    return Polished(original=original, english=original, error=reason or "no provider answered")
+    return Polished(original=original, english=original, error=_readable(reason))
+
+
+def _readable(reason: str | None) -> str:
+    """A reason a student can read, with the provider's own words kept for the log."""
+    if reason == DECLINED:
+        return (
+            "The rewriting service declined this note, so your own words were kept. "
+            "You can write the English version yourself below."
+        )
+    if reason:
+        logger.warning("Note rewrite failed: %s", reason[:300])
+    return UNAVAILABLE
 
 
 def polished_to_json(polished: Polished) -> dict[str, object]:
