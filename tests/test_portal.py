@@ -349,6 +349,9 @@ class TestEvidenceUpload:
         "needs_review",
         "verification",
         "suggested_categories",
+        # Deep Document Intelligence: what the document is, what the credential on
+        # it is worth, and the category the form opens in (src/research).
+        "research",
         # The course, issuer and date an issuer signed into the page's QR code,
         # where the signature checked. Null for every document without one, which
         # is nearly all of them - it is served so the claim drafter can be handed
@@ -383,13 +386,42 @@ class TestEvidenceUpload:
         assert provenance["issuer"] == "NPTEL"
         assert provenance["link"]["url"].startswith("https://")
 
-        # The scan answers the student's first question before they ask it.
+        # The scan answers the student's first question before they ask it. The
+        # ranking comes from the research layer now, which knows NPTEL from the
+        # researched catalogue - still NPTEL/MOOC first, with its reason cited.
         suggested = body["suggested_categories"]
-        assert suggested["method"] == "rules"
+        assert suggested["method"] == "research"
         assert suggested["is_confident"], "a recognised certificate should lead firmly"
         assert suggested["suggestions"][0]["category"] == "nptel_mooc"
         assert suggested["suggestions"][0]["label"] == "NPTEL / Proctored MOOC"
         assert "criteria.md" in suggested["suggestions"][0]["why"]
+
+        # And the finding preselects the same category, with the fee NPTEL itself
+        # publishes and the page it was read from.
+        research = body["research"]
+        assert research["pick"]["category"] == "nptel_mooc"
+        assert research["kind"] == "university_mooc"
+        fee = next(fact for fact in research["facts"] if fact["label"] == "Exam fee")
+        assert fee["source"] == "catalogue"
+        assert fee["link"] == "https://nptel.ac.in/aboutus"
+
+    def test_research_is_asked_again_only_by_the_student_who_uploaded(
+        self, client: TestClient
+    ) -> None:
+        """The portal polls /api/research while a lookup runs; another student finds nothing."""
+        headers = sign_in(client, "student", "anon-upload-9")
+        body = client.post(
+            "/api/extract",
+            files={"file": ("nptel.pdf", make_pdf(NPTEL_CERTIFICATE_TEXT), "application/pdf")},
+            headers=headers,
+        ).json()
+        again = client.get(f"/api/research/{body['document_id']}", headers=headers)
+        assert again.status_code == 200, again.text
+        assert again.json()["research"]["pick"]["category"] == "nptel_mooc"
+
+        stranger = sign_in(client, "student", "anon-upload-10")
+        refused = client.get(f"/api/research/{body['document_id']}", headers=stranger)
+        assert refused.status_code == 404
 
     def test_a_suggestion_never_closes_a_category(self, client: TestClient) -> None:
         """design rules section 2, rule 7, asserted where the browser reads it."""

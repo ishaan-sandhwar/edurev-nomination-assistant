@@ -20,6 +20,7 @@ from typing import Any
 from src.committee.review import ReviewChecklist
 from src.documents.checklist import ChecklistResult, DocumentRequirement
 from src.eligibility.constants import CATEGORY_LABELS
+from src.research.schema import Finding
 from src.schemas import EligibilityResult
 from src.suggest.schema import SuggestionSet
 from src.verification.capture import caption
@@ -198,6 +199,49 @@ def capture_to_json(
         "address_source": capture.address_source,
         "image_url": image_url,
         "caption": caption(capture, names_student),
+    }
+
+
+def research_to_json(finding: Finding) -> dict[str, Any]:
+    """What the research engine found about one document, for the student's panel.
+
+    Every fact carries its source's label beside its code, so the browser never
+    holds a second copy of how "reported practice" or "researched on this laptop"
+    is worded - and never renders the two the same.
+    """
+    pick = finding.pick
+    return {
+        "document_id": finding.document_id,
+        "headline": finding.headline,
+        "kind": finding.kind,
+        "kind_label": finding.kind_label,
+        "status": finding.status.value,
+        "facts": [
+            {
+                "label": fact.label,
+                "value": fact.value,
+                "source": fact.source.value,
+                "source_label": fact.source.label,
+                "link": fact.link,
+            }
+            for fact in finding.facts
+        ],
+        "pick": (
+            {
+                "category": pick.category.value,
+                "label": CATEGORY_LABELS[pick.category],
+                "grade_up_route": pick.grade_up_route,
+                "grade_up_level": pick.grade_up_level,
+                "seeks_full_course_equivalence": pick.seeks_full_course_equivalence,
+                "claimed_course_code": pick.claimed_course_code,
+                "benefit": pick.benefit,
+                "practice": pick.practice,
+            }
+            if pick is not None
+            else None
+        ),
+        "raises": list(finding.raises),
+        "note": finding.note,
     }
 
 

@@ -33,6 +33,9 @@ OUTBOUND_GATES = (
     "TAVILY_API_KEY",
     # Not a socket, but it loads a 3B model into the GPU from a mapping request.
     "MAPPING_QUERY_EXPANSION",
+    # The research engine searches the web and loads the local model to read what
+    # it finds (src/research/lookup.py).
+    "CREDENTIAL_RESEARCH",
 )
 
 
@@ -55,6 +58,19 @@ def developer_door_open(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setenv("PORTAL_OPEN_SIGN_IN", "1")
     monkeypatch.delenv("PORTAL_DEMO_ACCOUNTS", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_mooc_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The University's MOOC list is a gitignored file on the developer's machine.
+
+    A test reading it would rank an NPTEL certificate one way on this laptop and
+    another on a fresh clone. Tests that want a list build one and pass it in.
+    """
+    from src.research import engine
+    from src.research.mooc_list import MoocList
+
+    monkeypatch.setattr(engine, "load_mooc_list", lambda: MoocList())
 
 
 @pytest.fixture(autouse=True)

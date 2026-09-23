@@ -65,6 +65,7 @@ from src.api.security import (
 )
 from src.api.serialize import (
     capture_to_json,
+    research_to_json,
     suggestions_to_json,
     to_json,
     verification_to_json,
@@ -95,6 +96,8 @@ from src.extraction.qr import read_codes as read_qr_codes
 from src.extraction.schema import DocumentType, Extraction
 from src.extraction.security import MAX_IMAGE_PIXELS, validate_upload
 from src.extraction.visual import extract_visual_assets
+from src.research.engine import research as research_document
+from src.research.schema import Finding
 from src.schemas import Category
 from src.suggest.route import suggest as suggest_categories
 from src.verification.barcodes import compare_barcodes
@@ -221,6 +224,59 @@ def _reader_view(body: bytes, label: str) -> _ReaderView:
             while len(_reader_views) > MAX_READER_VIEWS:
                 _reader_views.popitem(last=False)
     return view
+
+# What /api/research/{document_id} needs to work a finding out again once a lookup
+# on this laptop has finished: the reading and the page text, held in memory per
+# student and file. Never written anywhere - a restart forgets it, and the portal
+# then keeps the finding it already has.
+MAX_HELD_READINGS = 256
+
+
+@dataclass(frozen=True)
+class _HeldReading:
+    """One uploaded file's reading, kept so its finding can be worked out again."""
+
+    extraction: Extraction
+    text: str
+    signed_issuer: str
+    signed_course: str
+
+
+_held_readings: OrderedDict[tuple[str, str], _HeldReading] = OrderedDict()
+_held_readings_lock = threading.Lock()
+
+
+def _hold_reading(subject_id: str, reading: _HeldReading) -> None:
+    """Keep one reading for its student, dropping the oldest past the cap."""
+    key = (subject_id, reading.extraction.document_id)
+    with _held_readings_lock:
+        _held_readings[key] = reading
+        _held_readings.move_to_end(key)
+        while len(_held_readings) > MAX_HELD_READINGS:
+            _held_readings.popitem(last=False)
+
+
+def _find_out(subject_id: str, reading: _HeldReading) -> Finding | None:
+    """The research engine's finding for one reading, or None if it could not run.
+
+    None rather than an error: a student who uploaded a certificate must never see
+    an upload fail because the research layer did. The plain ranking still arrives.
+    """
+    try:
+        return research_document(
+            reading.extraction,
+            reading.text,
+            standing=identity.example_standing_for(subject_id),
+            signed_issuer=reading.signed_issuer,
+            signed_course=reading.signed_course,
+            # Taken out of anything the engine searches for or keeps, whatever a
+            # layout pattern happened to read into a credential's title.
+            names=(identity.example_for(subject_id).full_name,),
+        )
+    except Exception as error:  # noqa: BLE001 - any failure degrades to the plain ranking
+        logger.warning("Research could not run on %s: %s", reading.extraction.document_id, error)
+        return None
+
 
 CONFIRMATION_REQUIRED = (
     "Every action that moves a nomination needs an explicit confirmation. "
@@ -597,7 +653,16 @@ async def extract_document(
             session.subject_id,
             extraction.document_id,
         )
-    suggested = suggest_categories(extraction, text)
+    signature_checked = signed is not None and signed.outcome is SignatureOutcome.CHECKS
+    held = _HeldReading(
+        extraction=extraction,
+        text=text,
+        signed_issuer=signed.issuer.name if signature_checked and signed.issuer else "",
+        signed_course=signed.course if signature_checked else "",
+    )
+    _hold_reading(session.subject_id, held)
+    finding = _find_out(session.subject_id, held)
+    suggested = finding.ranking if finding is not None else suggest_categories(extraction, text)
     dossier = extract_dossier(text)
     all_fields = _fields_with_dossier(extraction, dossier)
     visual_assets = extract_visual_assets(data)
@@ -631,6 +696,11 @@ async def extract_document(
             and provenance.outcome is not CheckOutcome.CONFIRMED,
         ),
         "suggested_categories": suggestions_to_json(suggested),
+        # What the document is, what the credential on it is worth and the category
+        # the form should open in - Deep Document Intelligence (src/research). A
+        # finding whose lookup is still running says "researching", and the portal
+        # asks /api/research/{document_id} again until it is not.
+        "research": research_to_json(finding) if finding is not None else None,
         # The course, issuer and date the issuer signed into this page's QR code -
         # served only when that signature checked. Kept out of `fields` on purpose:
         # Stage A did not read these off the page, and a schema that carried them
@@ -652,6 +722,34 @@ async def extract_document(
             "Values are read from the document as printed. Nothing here judges "
             "whether the document is genuine, and nothing here decides anything."
         ),
+    }
+
+
+@router.get("/api/research/{document_id}")
+def research_again(session: StudentSession, document_id: str) -> dict[str, Any]:
+    """The finding for a file this student uploaded, worked out again now.
+
+    Asked by the portal while a lookup on this laptop is running: once the lookup
+    has learned what the credential is and what it costs, the same reading ranks
+    differently and the form can move to the category that now fits. Scoped to the
+    student who uploaded the file - another student's document id finds nothing.
+    """
+    with _held_readings_lock:
+        held = _held_readings.get((session.subject_id, document_id))
+    if held is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="That file is not held for this session. Upload it again to research it.",
+        )
+    finding = _find_out(session.subject_id, held)
+    if finding is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Research could not run just now. The ranking from the upload still stands.",
+        )
+    return {
+        "research": research_to_json(finding),
+        "suggested_categories": suggestions_to_json(finding.ranking),
     }
 
 

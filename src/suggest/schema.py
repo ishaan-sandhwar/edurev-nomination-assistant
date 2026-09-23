@@ -37,6 +37,13 @@ class Evidence(str, Enum):
 
     DOCUMENT_TYPE = "document_type"  # the kind of document it turned out to be
     EXTRACTED_FIELD = "extracted_field"  # a value the document actually carried
+    # What the credential on the document is: found on the University's MOOC list,
+    # in the researched catalogue of certifications, or by a lookup on this laptop
+    # (src/research). A fact about the credential, so it counts as structural.
+    RESEARCH = "research"
+    # The student's own standing at the seam - a CGPA that meets or misses a
+    # category's bar. It ranks; it never removes a category (rule 7).
+    STUDENT_RECORD = "student_record"
     # What the Standing Committee accepted before, for documents like this one.
     # A count of decisions people made, so it is a fact - but a fact about other
     # nominations rather than about this document, which is why it ranks below the
@@ -48,7 +55,7 @@ class Evidence(str, Enum):
     @property
     def is_structural(self) -> bool:
         """True when the support is a fact about the document, not a resemblance."""
-        return self in (Evidence.DOCUMENT_TYPE, Evidence.EXTRACTED_FIELD)
+        return self in (Evidence.DOCUMENT_TYPE, Evidence.EXTRACTED_FIELD, Evidence.RESEARCH)
 
 
 @dataclass(frozen=True)
