@@ -505,7 +505,7 @@
     </p>
     <div class="stamp">
       <span><b>Updated</b> 23 September 2026</span>
-      <span><b>Tests</b> 1,758 passing</span>
+      <span><b>Tests</b> 1,789 passing</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
       <span><b>Issuers</b> 21 of 21 routed, 1 checked by signature</span>
     </div>
@@ -1335,6 +1335,25 @@
 
       <div class="qa">
         <div>
+          <p class="qa__q">How does a nomination reach the right Head of Department?</p>
+          <p class="qa__a">
+            It reads what the claim is about. An admit card or a score card is the
+            department&rsquo;s business, so it goes to the student&rsquo;s own Head of
+            Department and nobody else. Anything else is read for its subject - the
+            certificate&rsquo;s title, the page&rsquo;s own text, a patent&rsquo;s abstract - and
+            goes to a Head of Department who covers that domain: the student&rsquo;s own
+            whenever they cover it, otherwise the best fit (they teach the course it maps to,
+            or wrote a benefit sentence it matches) with room. Nobody holds more than ten open
+            forms; when everyone in a domain is full the form waits and moves to the first who
+            decides one. Each Head of Department keeps their domains, courses and sentences
+            under <b>My routing profile</b>, and every routed form says why it reached them.
+          </p>
+          <p class="qa__a">
+            What it does not do: decide anything. It chooses who reads first. The student
+            sees where the nomination is, never who has it.
+          </p>
+        </div>
+        <div>
           <p class="qa__q">Can it be hacked? Our students will try.</p>
           <p class="qa__a">
             They are welcome to, and the easy doors are shut. The published demo codes open
@@ -1569,6 +1588,28 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">23 Sep 2026 (night)</div>
+          <p class="log__what">
+            <b>Each nomination now goes to one Head of Department.</b> The faculty said the Head of
+            School does not handle nominations - Heads of Department hold the Committee&rsquo;s work.
+            A submitted nomination is routed (<code>src/routing/</code>): an admit card or score card,
+            and the attendance, duty-leave, community-service and semester-abroad categories, to the
+            student&rsquo;s own Head of Department only; anything else by subject domain (14 domains,
+            read by keyword and by meaning) to a Head covering it - the student&rsquo;s own whenever
+            they cover it, whatever they hold, else the best fit with room, at most 10 open forms each
+            (<code>PORTAL_HOD_CAPACITY</code>). All full: the form waits and moves itself when one of
+            them decides a form. A Head of Department&rsquo;s new <b>My routing profile</b> tab holds
+            domains, courses taught and benefit sentences in their own words, read back by the system
+            (&ldquo;INT395 &middot; certification, patent (aws) &rarr; Grade Upgradation&rdquo;). The
+            Internal Team&rsquo;s new <b>Heads of Department and routing</b> panel shows the load,
+            allocates each student&rsquo;s own Head and edits profiles. Checked live on a copy of the
+            database: an AWS ML certificate reached the AI/ML Head teaching INT395, a GATE score card
+            and an IoT patent reached the student&rsquo;s allocated IoT Head. Caught by the real-server
+            tests before it shipped: the encoder&rsquo;s numpy scores could not be written to the
+            routing record. 31 new tests.
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">23 Sep 2026 (evening)</div>
           <p class="log__what">

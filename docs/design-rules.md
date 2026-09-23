@@ -34,6 +34,11 @@ Three frictions suppress participation:
    is scoped to the single category it holds. Confirmed by the supervising faculty on
    2026-09-01; the earlier three-stage reading came from the guide's prose.
 
+   **Who on the Committee reads it (2026-09-23).** The faculty added that the Head of School
+   does not handle nominations: Heads of Department hold the Committee's work. So a submitted
+   nomination is routed to one Head of Department - see "Routing to a Head of Department"
+   under §3. The Head of School still decides course mapping (the project notes §1).
+
 **The system prepares a nomination end to end. The student confirms and submits.** All
 approval authority stays with the committee.
 
@@ -154,6 +159,39 @@ PR-AUC, calibration curve, Brier score.
 
 **Validation is forward-chaining, never a random split.** Outcomes are time-ordered; a random
 split leaks future information into training.
+
+### Routing to a Head of Department (23 September 2026)
+
+A submitted nomination goes to one Head of Department on the Standing Committee
+(`src/routing/`), by the faculty's rules:
+
+1. **Administrative documents** - admit card, score card, application form, bank statement - and
+   the categories resting on them (attendance benefit, duty leave, community service, semester
+   abroad) go **only** to the student's own Head of Department, allocated by the Internal Team.
+2. **Anything else goes by subject domain.** The title, what was read off each page, the pages'
+   own text and the note are read for one of 14 fixed domains - by keyword (quoted in the
+   routing reason) and, with the course-mapping encoder loaded, by meaning, so a patent that
+   names no keyword of its field still lands with someone who covers it.
+3. **The student's own Head of Department takes it whenever they cover the domain**, however many
+   forms they hold.
+4. **Otherwise the best fit with room**: one who teaches a course the claim maps to or wrote a
+   benefit sentence it fits, then the fewest open forms. At most `PORTAL_HOD_CAPACITY` (10) open
+   forms each.
+5. **Everyone in the domain full**: it waits, seen by nobody on the Committee, and moves to the
+   first Head of Department who has room - on every Committee decision, profile or account change.
+6. **Nobody covers the domain**: the student's own Head of Department; with no allocation, the
+   whole Committee (the pool) - which is also everything when no profiles exist, so the
+   single-desk Committee still works with none set up.
+
+A Head of Department keeps a **routing profile** (their own tab, or the Internal Team for them):
+domains, courses taught (code and name), and **benefit sentences** in their own words. A sentence
+is rewritten to English by the note rewriter and read by rule into courses, achievement kinds,
+named credentials, the benefit and the domains; it is their own guidance, labelled so, used to
+route and shown beside a matching claim, and never a published criterion.
+
+**What routing is not.** It decides who reads a nomination first, never what happens to it
+(rule 1). The reason is written down with every decision; a reviewer reads it in full, a student
+reads where the nomination is and never who has it.
 
 ### Stage E — agentic orchestration
 

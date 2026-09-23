@@ -109,6 +109,16 @@ stated, and says so.
   An unhandled error answers with a reference, never a traceback or a path.
 * **CORS** only for the Vite dev ports on private addresses; a built bundle is same-origin.
 
+### Routing profiles
+
+A Head of Department's routing profile is theirs: `/api/hod/profile` answers only a Committee
+session whose account is designated Head of Department (anyone else gets 403), and the Internal
+Team's `/api/admin/hods/*` and allocations need the admin role. Domains must be from the fixed
+list, course codes and sentence lengths are bounded, and every change is written to the account's
+history. Reading a sentence runs the note rewriter, so it shares the model rate bucket.
+Routing never widens what anyone sees: a form routed to one Head of Department is a 404 to every
+other, and a waiting form is seen by nobody until it lands.
+
 ### Links, uploads and the model
 
 | Attack | What happens |

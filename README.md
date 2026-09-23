@@ -119,6 +119,7 @@ reaches a paid model at all.
 | `PORTAL_FORWARDED_HEADER` | a client-address header set by a tunnel or proxy on this machine, e.g. `cf-connecting-ip` | no |
 | `PORTAL_CORS_ORIGINS` | extra browser origins for a dev frontend served from elsewhere | no |
 | `PORTAL_API_DOCS` | serve `/docs`, `/redoc` and `/openapi.json`; off unless `1` | no |
+| `PORTAL_HOD_CAPACITY` | open forms one Head of Department holds before routing picks the next in the domain; default 10 | no |
 
 **Set any one key and it is used.** Set several and they are tried in order;
 a key that answers that it is wrong is set aside for the rest of the run and the
@@ -198,6 +199,16 @@ terminal: `python scripts/issue_access_code.py create --role admin --login-id te
 | Committee — Head of Department / Head of School / Faculty Member | `hod.cse` / `hos.cse` / `faculty.cse` | `EDU-DEMO-HOD1` / `-HOS1` / `-FAC1` |
 | Category Incharge, one per category | `incharge.nptel`, `incharge.grade`, `incharge.attendance`, … | `EDU-INCH-NPTL`, `-GRAD`, `-ATTN`, … |
 | Internal Team | `team.admin` | `EDU-DEMO-TEAM` |
+
+**Routing to a Head of Department.** A submitted nomination goes to one Head of
+Department on the Committee (`src/routing/`): an admit card or score card to the
+student's own Head, anything else by subject domain - the student's own Head
+whenever they cover it, else the best fit with room (at most `PORTAL_HOD_CAPACITY`
+open forms each); when everyone in the domain is full it waits and moves on its own.
+Each Head of Department keeps domains, courses taught and their own benefit sentences
+under **My routing profile**; the Internal Team sees the load, allocates each
+student's own Head and can edit any profile under **Heads of Department and
+routing**. With no profiles set up, the Committee works as one desk, as before.
 
 The Category Incharge's queue and nomination say which Committee member passed it
 on, with their designation — "Passed by Dr. Neha Kapoor, Head of Department" — and
