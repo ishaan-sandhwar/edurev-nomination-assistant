@@ -39,7 +39,7 @@
   "run_id": "20260828T084246_planners",
   "started_at": "2026-08-28T08:42:46+00:00",
   "duration_seconds": 25.95439560000159,
-  "git_sha": "5ad88e2",
+  "git_sha": "cb897be",
   "git_dirty": true,
   "device": "cuda",
   "libraries": {
