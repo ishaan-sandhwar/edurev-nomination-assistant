@@ -55,6 +55,20 @@ import "./Admin.css";
 
 const ALL = "__all__";
 
+/* The Internal Team's page, one section at a time, chosen from the bar at the top.
+   They were stacked one under another, so reaching routing or the security log
+   meant scrolling past the whole catalogue. Every section stays mounted while
+   hidden, so a half-filled form survives a switch. */
+type Section = "catalogue" | "people" | "routing" | "discovery" | "security";
+
+const SECTIONS: { key: Section; label: string }[] = [
+  { key: "catalogue", label: "Benefit catalogue" },
+  { key: "people", label: "People and access" },
+  { key: "routing", label: "HoD routing" },
+  { key: "discovery", label: "Verification methods" },
+  { key: "security", label: "Security log" },
+];
+
 const EMPTY_FORM: BenefitInput = {
   category: "",
   title: "",
@@ -65,6 +79,7 @@ const EMPTY_FORM: BenefitInput = {
 };
 
 export function AdminPortal({ subjectId }: { subjectId: string }) {
+  const [section, setSection] = useState<Section>("catalogue");
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [active, setActive] = useState<string>(ALL);
   const [benefits, setBenefits] = useState<Benefit[]>([]);
@@ -163,269 +178,290 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
 
   return (
     <div className="admin">
-      <header className="admin__head">
-        <div>
-          <h1 className="admin__title">Benefit catalogue</h1>
-          <p className="admin__sub">
-            What EDU Revolution offers, per category. Signed in as{" "}
-            <span className="admin__who">{subjectId}</span>.
-          </p>
-        </div>
-        <div className="admin__headActions">
+      <nav className="admin__sections" aria-label="Internal Team">
+        {SECTIONS.map((item) => (
           <button
+            key={item.key}
             type="button"
-            className="btn btn--ghost"
-            onClick={() =>
-              void guarded(async () => {
-                const result = await seedCatalogue();
-                return result.note;
-              })
-            }
-          >
-            Seed from criteria
-          </button>
-          <button
-            type="button"
-            className="btn btn--primary"
-            onClick={() => {
-              setAdding(true);
-              setEditing(null);
-            }}
-          >
-            Add benefit
-          </button>
-        </div>
-      </header>
-
-      <p className="admin__scope">
-        This catalogue is this system&rsquo;s own record of the scheme. Nothing here is
-        written to UMS, and nothing here grants a benefit to any student — whether
-        someone qualifies stays with the rule engine and the committee.
-      </p>
-
-      {flash && <p className="admin__flash">{flash}</p>}
-      {error && <p className="admin__error">{error}</p>}
-
-      <nav className="admin__tabs" aria-label="Categories">
-        <button
-          type="button"
-          className={`tab ${active === ALL ? "tab--on" : ""}`}
-          onClick={() => choose(ALL)}
-        >
-          All
-          <span className="tab__count">{totalActive}</span>
-        </button>
-        {categories.map((item) => (
-          <button
-            key={item.category}
-            type="button"
-            className={`tab ${active === item.category ? "tab--on" : ""} ${
-              item.active_count === 0 ? "tab--empty" : ""
-            }`}
-            onClick={() => choose(item.category)}
+            className="admin__section"
+            aria-current={section === item.key ? "page" : undefined}
+            onClick={() => setSection(item.key)}
           >
             {item.label}
-            <span className="tab__count">{item.active_count}</span>
           </button>
         ))}
       </nav>
 
-      <div className="admin__toolbar">
-        <label className="admin__toggle">
-          <input
-            type="checkbox"
-            checked={includeRetired}
-            onChange={(event) => {
-              setBusy(true);
-              setIncludeRetired(event.target.checked);
-            }}
-          />
-          Show retired
-          {totalRetired > 0 && <span className="admin__toggleCount">{totalRetired}</span>}
-        </label>
-        <span className="admin__count">
-          {busy ? "Loading…" : `${benefits.length} benefit${benefits.length === 1 ? "" : "s"}`}
-        </span>
-      </div>
-
-      {(adding || editing) && (
-        <BenefitForm
-          /* Keyed by the row being edited, so switching from one benefit's Update
-             to another's remounts the form with the new values. Syncing them in an
-             effect instead would render once with the previous row's text under
-             the new row's heading. */
-          key={editing?.benefit_id ?? "new"}
-          initial={
-            editing
-              ? {
-                  category: editing.category,
-                  title: editing.title,
-                  description: editing.description,
-                  criteria_summary: editing.criteria_summary,
-                  provenance: editing.provenance,
-                  source_reference: editing.source_reference,
-                }
-              : { ...EMPTY_FORM, category: active === ALL ? "revenue_generation" : active }
-          }
-          categories={categories}
-          editing={Boolean(editing)}
-          onCancel={() => {
-            setAdding(false);
-            setEditing(null);
-          }}
-          onSave={(body, reason) =>
-            guarded(async () => {
-              if (editing) {
-                await updateBenefit(editing.benefit_id, { ...body, reason });
-                setEditing(null);
-                return "Saved.";
+      <div hidden={section !== "catalogue"}>
+        <header className="admin__head">
+          <div>
+            <h1 className="admin__title">Benefit catalogue</h1>
+            <p className="admin__sub">
+              What EDU Revolution offers, per category. Signed in as{" "}
+              <span className="admin__who">{subjectId}</span>.
+            </p>
+          </div>
+          <div className="admin__headActions">
+            <button
+              type="button"
+              className="btn btn--ghost"
+              onClick={() =>
+                void guarded(async () => {
+                  const result = await seedCatalogue();
+                  return result.note;
+                })
               }
-              await createBenefit(body);
-              setAdding(false);
-              return "Benefit added.";
-            })
-          }
-        />
-      )}
+            >
+              Seed from criteria
+            </button>
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => {
+                setAdding(true);
+                setEditing(null);
+              }}
+            >
+              Add benefit
+            </button>
+          </div>
+        </header>
 
-      {openCategory?.note && (
-        <p className="admin__gap">
-          <strong>{openCategory.label}.</strong> {openCategory.note}
+        <p className="admin__scope">
+          This catalogue is this system&rsquo;s own record of the scheme. Nothing here is
+          written to UMS, and nothing here grants a benefit to any student — whether
+          someone qualifies stays with the rule engine and the committee.
         </p>
-      )}
-      {!openCategory?.note && note && <p className="admin__gap">{note}</p>}
 
-      {!busy && benefits.length === 0 && !openCategory?.note && (
-        <p className="admin__empty">
-          Nothing in this category yet. <em>Add benefit</em> puts one here, or{" "}
-          <em>Seed from criteria</em> fills every empty category from the published
-          documents this project transcribes.
-        </p>
-      )}
+        {flash && <p className="admin__flash">{flash}</p>}
+        {error && <p className="admin__error">{error}</p>}
 
-      <ul className="admin__list">
-        {benefits.map((item) => (
-          <li
-            key={item.benefit_id}
-            className={`benefit ${item.is_active ? "" : "benefit--retired"}`}
+        <nav className="admin__tabs" aria-label="Categories">
+          <button
+            type="button"
+            className={`tab ${active === ALL ? "tab--on" : ""}`}
+            onClick={() => choose(ALL)}
           >
-            <div className="benefit__head">
-              <h2 className="benefit__title">{item.title}</h2>
-              <div className="benefit__tags">
-                {!item.is_active && <span className="pill pill--retired">Retired</span>}
-                <span
-                  className={`pill ${
-                    item.provenance === "published" ? "pill--published" : "pill--entered"
-                  }`}
-                >
-                  {item.provenance === "published" ? "Published" : "Team entry"}
-                </span>
-                {item.needs_source && (
-                  <span className="pill pill--warn" title="Marked published but names no document">
-                    No source named
-                  </span>
-                )}
-              </div>
-            </div>
+            All
+            <span className="tab__count">{totalActive}</span>
+          </button>
+          {categories.map((item) => (
+            <button
+              key={item.category}
+              type="button"
+              className={`tab ${active === item.category ? "tab--on" : ""} ${
+                item.active_count === 0 ? "tab--empty" : ""
+              }`}
+              onClick={() => choose(item.category)}
+            >
+              {item.label}
+              <span className="tab__count">{item.active_count}</span>
+            </button>
+          ))}
+        </nav>
 
-            {item.description && <p className="benefit__desc">{item.description}</p>}
-            {item.criteria_summary && (
-              <p className="benefit__criteria">{item.criteria_summary}</p>
-            )}
+        <div className="admin__toolbar">
+          <label className="admin__toggle">
+            <input
+              type="checkbox"
+              checked={includeRetired}
+              onChange={(event) => {
+                setBusy(true);
+                setIncludeRetired(event.target.checked);
+              }}
+            />
+            Show retired
+            {totalRetired > 0 && <span className="admin__toggleCount">{totalRetired}</span>}
+          </label>
+          <span className="admin__count">
+            {busy ? "Loading…" : `${benefits.length} benefit${benefits.length === 1 ? "" : "s"}`}
+          </span>
+        </div>
 
-            <div className="benefit__foot">
-              <span className="benefit__meta">
-                {categories.find((c) => c.category === item.category)?.label ?? item.category}
-                {item.source_reference && <> · {item.source_reference}</>} · updated{" "}
-                {whenDay(item.updated_at)}
-              </span>
-              <div className="benefit__actions">
-                <button
-                  type="button"
-                  className="btn btn--small"
-                  onClick={() =>
-                    void (async () => {
-                      if (history?.id === item.benefit_id) {
-                        setHistory(null);
-                        return;
-                      }
-                      const result = await benefitHistory(item.benefit_id);
-                      setHistory({ id: item.benefit_id, entries: result.history });
-                    })()
+        {(adding || editing) && (
+          <BenefitForm
+            /* Keyed by the row being edited, so switching from one benefit's Update
+               to another's remounts the form with the new values. Syncing them in an
+               effect instead would render once with the previous row's text under
+               the new row's heading. */
+            key={editing?.benefit_id ?? "new"}
+            initial={
+              editing
+                ? {
+                    category: editing.category,
+                    title: editing.title,
+                    description: editing.description,
+                    criteria_summary: editing.criteria_summary,
+                    provenance: editing.provenance,
+                    source_reference: editing.source_reference,
                   }
-                >
-                  History
-                </button>
-                {item.is_active ? (
-                  <>
-                    <button
-                      type="button"
-                      className="btn btn--small"
-                      onClick={() => {
-                        setEditing(item);
-                        setAdding(false);
-                      }}
-                    >
-                      Update
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--small btn--danger"
-                      onClick={() => setConfirming(item)}
-                    >
-                      Delete
-                    </button>
-                  </>
-                ) : (
+                : { ...EMPTY_FORM, category: active === ALL ? "revenue_generation" : active }
+            }
+            categories={categories}
+            editing={Boolean(editing)}
+            onCancel={() => {
+              setAdding(false);
+              setEditing(null);
+            }}
+            onSave={(body, reason) =>
+              guarded(async () => {
+                if (editing) {
+                  await updateBenefit(editing.benefit_id, { ...body, reason });
+                  setEditing(null);
+                  return "Saved.";
+                }
+                await createBenefit(body);
+                setAdding(false);
+                return "Benefit added.";
+              })
+            }
+          />
+        )}
+
+        {openCategory?.note && (
+          <p className="admin__gap">
+            <strong>{openCategory.label}.</strong> {openCategory.note}
+          </p>
+        )}
+        {!openCategory?.note && note && <p className="admin__gap">{note}</p>}
+
+        {!busy && benefits.length === 0 && !openCategory?.note && (
+          <p className="admin__empty">
+            Nothing in this category yet. <em>Add benefit</em> puts one here, or{" "}
+            <em>Seed from criteria</em> fills every empty category from the published
+            documents this project transcribes.
+          </p>
+        )}
+
+        <ul className="admin__list">
+          {benefits.map((item) => (
+            <li
+              key={item.benefit_id}
+              className={`benefit ${item.is_active ? "" : "benefit--retired"}`}
+            >
+              <div className="benefit__head">
+                <h2 className="benefit__title">{item.title}</h2>
+                <div className="benefit__tags">
+                  {!item.is_active && <span className="pill pill--retired">Retired</span>}
+                  <span
+                    className={`pill ${
+                      item.provenance === "published" ? "pill--published" : "pill--entered"
+                    }`}
+                  >
+                    {item.provenance === "published" ? "Published" : "Team entry"}
+                  </span>
+                  {item.needs_source && (
+                    <span className="pill pill--warn" title="Marked published but names no document">
+                      No source named
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {item.description && <p className="benefit__desc">{item.description}</p>}
+              {item.criteria_summary && (
+                <p className="benefit__criteria">{item.criteria_summary}</p>
+              )}
+
+              <div className="benefit__foot">
+                <span className="benefit__meta">
+                  {categories.find((c) => c.category === item.category)?.label ?? item.category}
+                  {item.source_reference && <> · {item.source_reference}</>} · updated{" "}
+                  {whenDay(item.updated_at)}
+                </span>
+                <div className="benefit__actions">
                   <button
                     type="button"
                     className="btn btn--small"
                     onClick={() =>
-                      void guarded(async () => {
-                        await restoreBenefit(item.benefit_id);
-                        return "Restored to the catalogue.";
-                      })
+                      void (async () => {
+                        if (history?.id === item.benefit_id) {
+                          setHistory(null);
+                          return;
+                        }
+                        const result = await benefitHistory(item.benefit_id);
+                        setHistory({ id: item.benefit_id, entries: result.history });
+                      })()
                     }
                   >
-                    Restore
+                    History
                   </button>
-                )}
+                  {item.is_active ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn--small"
+                        onClick={() => {
+                          setEditing(item);
+                          setAdding(false);
+                        }}
+                      >
+                        Update
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--small btn--danger"
+                        onClick={() => setConfirming(item)}
+                      >
+                        Delete
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn--small"
+                      onClick={() =>
+                        void guarded(async () => {
+                          await restoreBenefit(item.benefit_id);
+                          return "Restored to the catalogue.";
+                        })
+                      }
+                    >
+                      Restore
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
 
-            {history?.id === item.benefit_id && (
-              <ol className="trail">
-                {history.entries.length === 0 && <li className="trail__row">No changes recorded.</li>}
-                {history.entries.map((entry) => (
-                  <li key={entry.audit_id} className="trail__row">
-                    <span className="trail__what">
-                      {entry.action}
-                      {entry.field_changed && <> · {entry.field_changed}</>}
-                    </span>
-                    {entry.field_changed && (
-                      <span className="trail__diff">
-                        <s>{entry.before || "—"}</s> → {entry.after || "—"}
+              {history?.id === item.benefit_id && (
+                <ol className="trail">
+                  {history.entries.length === 0 && <li className="trail__row">No changes recorded.</li>}
+                  {history.entries.map((entry) => (
+                    <li key={entry.audit_id} className="trail__row">
+                      <span className="trail__what">
+                        {entry.action}
+                        {entry.field_changed && <> · {entry.field_changed}</>}
                       </span>
-                    )}
-                    {entry.reason && <span className="trail__why">{entry.reason}</span>}
-                    <span className="trail__who">
-                      {entry.actor_id} · {whenDay(entry.at)}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </li>
-        ))}
-      </ul>
+                      {entry.field_changed && (
+                        <span className="trail__diff">
+                          <s>{entry.before || "—"}</s> → {entry.after || "—"}
+                        </span>
+                      )}
+                      {entry.reason && <span className="trail__why">{entry.reason}</span>}
+                      <span className="trail__who">
+                        {entry.actor_id} · {whenDay(entry.at)}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
 
-      <DiscoveryPanel />
-
-      <PeoplePanel subjectId={subjectId} />
-
-      <RoutingPanel />
-
-      <SecurityPanel />
+      <div hidden={section !== "people"}>
+        <PeoplePanel subjectId={subjectId} />
+      </div>
+      <div hidden={section !== "routing"}>
+        <RoutingPanel />
+      </div>
+      <div hidden={section !== "discovery"}>
+        <DiscoveryPanel />
+      </div>
+      <div hidden={section !== "security"}>
+        <SecurityPanel />
+      </div>
 
       {confirming && (
         <ConfirmDelete

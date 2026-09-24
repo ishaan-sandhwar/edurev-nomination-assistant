@@ -550,6 +550,12 @@ DEMO_ACCOUNTS: tuple[DemoAccount, ...] = (
         "hod.cse", Role.COMMITTEE, "sc-01", "Dr. Neha Kapoor", "Head of Department",
         CSE, "EDU-DEMO-HOD1",
     ),
+    # A second Head of Department, so a routing demonstration has somewhere else to
+    # send a form (src/routing/): the electronics school's, for IoT and embedded work.
+    DemoAccount(
+        "hod.eee", Role.COMMITTEE, "sc-04", "Dr. Anil Bhatia", "Head of Department",
+        "School of Electronics and Electrical Engineering", "EDU-DEMO-HOD2",
+    ),
     DemoAccount(
         "hos.cse", Role.COMMITTEE, "sc-02", "Dr. Rajiv Menon", "Head of School",
         CSE, "EDU-DEMO-HOS1",

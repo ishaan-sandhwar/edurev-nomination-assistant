@@ -99,6 +99,54 @@
   color: var(--ink-soft);
 }
 
+/* --------------------------------------------------------------- the sections */
+
+/* The page's own sections: larger than the category tabs below them and
+   underlined rather than filled, so the two rows never read as one. Sticky, so
+   another section is one tap away from anywhere on a long one. */
+.admin__sections {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  gap: calc(var(--step) * 1);
+  overflow-x: auto;
+  margin: calc(var(--step) * -4) calc(var(--step) * -4) calc(var(--step) * 4);
+  padding: calc(var(--step) * 2) calc(var(--step) * 4) 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule);
+  scrollbar-width: thin;
+}
+
+.admin__section {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 calc(var(--step) * 3);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--ink-soft);
+  font-family: var(--body);
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.admin__section:hover {
+  color: var(--ink);
+}
+
+.admin__section[aria-current="page"] {
+  color: var(--brand);
+  border-bottom-color: var(--brand);
+}
+
+.admin__section:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
 /* ------------------------------------------------------------------- the tabs */
 
 .admin__tabs {
