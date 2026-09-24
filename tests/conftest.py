@@ -48,6 +48,13 @@ OUTBOUND_GATES = (
     # The research engine searches the web and loads the local model to read what
     # it finds (src/research/lookup.py).
     "CREDENTIAL_RESEARCH",
+    # A hosted vision model reads any upload the text layer and OCR could not, and
+    # a key in .env is all it takes: a short test PDF went to Gemini from the suite.
+    # tests/test_providers.py sets its own fake keys.
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
 )
 
 
