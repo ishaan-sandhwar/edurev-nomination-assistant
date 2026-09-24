@@ -44,12 +44,14 @@ exact, so a model would introduce error where none exists.
 
 ## It runs on one laptop
 
-Nothing in the prototype requires an API key, a network call, or a paid service.
+Nothing in the prototype requires an API key, a network call, or a paid service. No
+document or note is ever sent to an outside AI service: every model runs on this machine.
 
 | What | Where it runs |
 |---|---|
 | Digital PDFs (NPTEL, Coursera, AWS) | text layer, locally |
-| Scans and photographs | OCR, locally on CPU |
+| Scans and photographs | OCR, locally on CPU; what OCR cannot read goes to a person |
+| Note rewriting | the local instruct model on the GPU |
 | Eligibility, checklists, review worklist | pure Python |
 | Course mapping | sentence-transformers, local GPU |
 | Agent planning | a deterministic planner, or a local instruct model in 4-bit |
@@ -58,9 +60,9 @@ Nothing in the prototype requires an API key, a network call, or a paid service.
 
 That is a deployment property as much as a cost one. An institution adopting this
 inherits no per-nomination bill and no vendor dependency, and a student's certificate
-does not have to leave the machine it was uploaded to. A vision model remains in the
-cascade for documents local OCR genuinely cannot read; the pipeline reports how often
-that happens rather than assuming it.
+never leaves the machine it was uploaded to. A document local OCR genuinely cannot read
+is flagged for a person to read; the pipeline reports how often that happens rather
+than assuming it.
 
 ## Setup
 
@@ -74,15 +76,7 @@ Stage B itself needs only the standard library; `requirements.txt` covers later 
 `docker compose up --build` skips this section entirely.
 
 ```bash
-cp .env.example .env            # fill in before running Stage A
-```
-
-The install above gets the Anthropic SDK. Add whichever others you hold a key
-for - a provider whose SDK is missing is skipped, not an error:
-
-```bash
-pip install openai            # to use OPENAI_API_KEY
-pip install google-genai      # to use GEMINI_API_KEY
+cp .env.example .env            # optional: every setting has a working default
 ```
 
 `torch` must come from the CUDA index, or pip installs the CPU wheel and the
@@ -94,19 +88,12 @@ pip install -r requirements.txt --extra-index-url https://download.pytorch.org/w
 
 ### Environment
 
-Nothing here is needed for Stage B, and nothing here is needed to read a
-document that has a text layer. Only a scan that local OCR could not read
-reaches a paid model at all.
+Nothing here is required, and there is no API key to set. Every variable below
+has a working default.
 
 | Variable | Used by | Required |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | Stage A vision route | one key, any provider |
-| `OPENAI_API_KEY` | Stage A vision route | one key, any provider |
-| `GEMINI_API_KEY` | Stage A vision route (`GOOGLE_API_KEY` also accepted) | one key, any provider |
-| `VISION_PROVIDER` | forces one of `anthropic`, `openai`, `gemini` | no |
-| `VISION_PROVIDER_ORDER` | order to try when several keys are set | no |
-| `<PROVIDER>_MODEL_FAST` / `_CAREFUL` | override a provider's model names | no |
-| `EXTRACTION_CACHE_DIR` | Stage A response cache | no |
+| `EXTRACTION_CACHE_DIR` | Stage A reading cache | no |
 | `AGENT_MODEL` | Stage E local planner (default `Qwen/Qwen2.5-3B-Instruct`) | no |
 | `CREDENTIAL_RESEARCH` | Stage A3 lookup for a credential the catalogue does not know or knows without a fee; web pages read by the **local** model; off unless `1` | no |
 | `LOCAL_MODEL_TIER` / `LOCAL_MODEL_4BIT` | force the hardware tier (`cpu`, `small-gpu`, `mid-gpu`, `large-gpu`, `lab-gpu`) or the quantisation; `POLISH_MODEL` still names a model outright | no |
@@ -121,21 +108,11 @@ reaches a paid model at all.
 | `PORTAL_API_DOCS` | serve `/docs`, `/redoc` and `/openapi.json`; off unless `1` | no |
 | `PORTAL_HOD_CAPACITY` | open forms one Head of Department holds before routing picks the next in the domain; default 10 | no |
 
-**Set any one key and it is used.** Set several and they are tried in order;
-a key that answers that it is wrong is set aside for the rest of the run and the
-next one takes over. A provider that is merely rate-limited or slow is *not*
-swapped out - another company's model would cost a second call without being
-more likely to answer, and would change which model read the document.
-
-The choice is settled from these variables alone. No provider is contacted to
-find out whether its key works, so holding several keys costs nothing until a
-document actually needs a model.
-
 A variable already set in the shell beats the file, so a one-off run needs no
 edit:
 
 ```bash
-VISION_PROVIDER=gemini python demo_extraction.py
+POLISH_LOCAL=off python demo_extraction.py
 ```
 
 ## Run
@@ -345,12 +322,12 @@ src/
     evaluate.py           task-level scoring: completion, correctness, step count
   extraction/
     schema.py             the fixed field set, closed by construction
-    security.py           magic bytes, injection defence, bounds; PII masking for hosted rewrites
+    security.py           magic bytes, injection defence, bounds, PII redaction
     cache.py              content-addressed; stores results, never documents
     registry.py           known provider layouts, read by pattern for nothing
     ocr.py                scans read locally; never leaves the machine
-    pipeline.py           the cascade, cheapest route first
-    vision.py             the paid fallback, reached only when OCR cannot read
+    pipeline.py           the cascade, cheapest route first, every route local
+    providers.py          the one shape a local model's answer takes
   admin/
     models.py             a benefit record, its provenance, and what a change must satisfy
     store.py              CRUD over the catalogue, audited in the same transaction
@@ -415,7 +392,7 @@ Three things it does that a plain CRUD screen would not.
 Manual or the Cheat Sheet and names the section; `Team entry` means somebody added
 it here. A row marked published while naming no document is flagged on screen —
 that is the shape a mistake takes in a panel like this, where typing a rule can
-quietly give it the authority of the printed page. The project notes §4 says the guide is
+quietly give it the authority of the printed page. Design rules §13 says the guide is
 the source of truth and a rule that is not in it must be flagged rather than
 invented; this is that rule at the point of entry.
 
@@ -554,14 +531,15 @@ cannot move. `tests/test_rerank.py` asserts that rather than trusting it.
 
 ## Stage A: the cheapest route that works
 
-A document is tried against five routes in order, and the first that fills the schema
+A document is tried against four routes in order, and the first that fills the schema
 wins:
 
-    cache → known layout → PDF text layer → local OCR → vision model
+    cache → known layout → PDF text layer → local OCR
 
-The first four are free. The route taken is recorded on every extraction, so the claim
-"most documents never reach a model" is measured rather than asserted — `demo_extraction.py`
-prints the split for whatever documents it is pointed at.
+All four are free and run on this machine. A scan that OCR cannot read is flagged for a
+person to read; nothing is sent anywhere. The route taken is recorded on every
+extraction, so the split is measured rather than asserted — `demo_extraction.py` prints
+it for whatever documents it is pointed at.
 
 The known-layout registry gives the system a property worth reporting: **cost per
 document falls as usage grows.** Once a provider's template is described, every
@@ -690,8 +668,8 @@ See `docs/data_gaps.md`.
 `data/`, `outputs/`, and all document formats are gitignored before any file is added.
 No institutional data, sample document, or extracted PII belongs in this repository.
 CGPA and attendance are carried as exact values only inside Stage B, which needs them to
-compare against thresholds; anything persisted or sent to a third-party API is banded
-first.
+compare against thresholds; anything persisted is banded first. Nothing is sent to a
+third-party AI service.
 
 ## Author
 

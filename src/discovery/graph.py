@@ -44,7 +44,7 @@ from src.discovery.safety import (
 from src.discovery.sandbox import run_sandbox
 from src.discovery.search import PortalSearch, choose_portal, configured_search, query_for
 from src.discovery.state import DiscoveryState
-from src.discovery.synthesize import CascadeSynthesizer, RecipeSynthesizer
+from src.discovery.synthesize import RecipeSynthesizer, RuleSynthesizer
 from src.extraction.security import detect_instruction_patterns
 
 logger = logging.getLogger(__name__)
@@ -102,8 +102,8 @@ def build_graph(
             return {
                 "status": "no_search",
                 "notes": [
-                    "No search service is configured (TAVILY_API_KEY) and the document "
-                    "printed no QR address, so the portal has to come from a person."
+                    "No web search is available and the document printed no QR "
+                    "address, so the portal has to come from a person."
                 ],
             }
         try:
@@ -322,11 +322,11 @@ async def discover(
     *,
     graph: Any | None = None,
 ) -> DiscoveryState:
-    """Run the agent once with the configured search, the real browser and the cascade."""
+    """Run the agent once with the free web search, the real browser and the rules."""
     compiled = graph or build_graph(
         search=configured_search(),
         browser=PlaywrightPortalBrowser(),
-        synthesizer=CascadeSynthesizer(),
+        synthesizer=RuleSynthesizer(),
     )
     return await compiled.ainvoke(
         initial_state(issuer_name, certificate_id, candidate_name, qr_url)

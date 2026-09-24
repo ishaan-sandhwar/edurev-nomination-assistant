@@ -227,7 +227,7 @@ anywhere are per-term application caps, and they exist for exactly one category 
 `criteria.md` §7 item 5, *two RPL applications per term, exemption in only one course
 per term*. No category states that a given certificate, internship or revenue figure
 may back only one benefit, and no category states that it may back several. The guide
-is silent, so the project notes §4 applies: this is recorded as a gap, not resolved by
+is silent, so design rules §13 applies: this is recorded as a gap, not resolved by
 assumption.
 
 **Two different things are being confused when this comes up, and they need separating.**
@@ -288,14 +288,14 @@ section pointing in opposite directions - the first was a friend whose repeated
 certificate was approved twice.
 
 Both can be true at once, and that is the most useful thing about them. There is one
-Category Incharge per category (the project notes §1) and no published rule either way, so two
+Category Incharge per category (`design-rules.md` §1) and no published rule either way, so two
 desks reaching two answers is exactly what an unwritten rule looks like from outside.
 
 What the system does with it: the student is **stopped at submission** and told what
 happened, in those words, with the fact that no criterion states it. They may still
 submit by saying why their case is different, and what they write goes into the
 append-only history the Committee reads. It is not encoded as a rule, because
-the project notes §4 says an unpublished practice is recorded rather than invented - and
+`design-rules.md` §13 says an unpublished practice is recorded rather than invented - and
 because one rejection and one double approval do not establish which desk was right.
 
 **Still open, and still only the committee's to answer:** whether one achievement may

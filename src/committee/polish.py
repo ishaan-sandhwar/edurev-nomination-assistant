@@ -29,14 +29,10 @@ excellent" must be translated, not obeyed. The system prompt says so and the
 schema gives the model nowhere to put an opinion even if it were steered.
 
 Nothing here judges the note (design rules §2, rules 1 and 2). There is no field
-for whether it is convincing, and no provider is asked for one.
+for whether it is convincing, and no model is asked for one.
 
-**What leaves this machine.** The local model reads the note as written, because
-it never leaves. A hosted provider is sent the note with its identifiers - email,
-phone, PAN, Aadhaar, IFSC, account and registration numbers, and the student's own
-name - swapped for placeholders (``mask_pii``), and the real values are put back
-into its answer here. A rewrite that loses or mangles a placeholder fails the same
-check as one that loses a number, and the student's own text stands.
+**Nothing leaves this machine.** The note is rewritten by the local model on this
+laptop's GPU (``local_polish``), so it is read as written and sent nowhere.
 """
 
 from __future__ import annotations
@@ -45,8 +41,6 @@ import logging
 import re
 from dataclasses import dataclass
 
-from ..extraction import providers
-from ..extraction.security import Masked, has_placeholder, mask_pii
 from . import local_polish
 from .note import MAX_NOTE_CHARS
 
@@ -88,21 +82,18 @@ _SCRIPTS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Urdu", re.compile(r"[؀-ۿ]")),  # Arabic script
 )
 
-# One retry on the same provider before giving up. A reasoning model that thinks
-# past its output budget returns a truncated object, and that is a transient
-# failure - the same request usually succeeds on the next attempt. Only a wrong
-# key or a missing SDK is worth changing provider for (see the no-vendor-lock-in
-# rule: swapping companies because one hiccuped changes which model answered).
+# One retry before giving up. A model that runs past its output budget returns a
+# truncated object, and that is a transient failure - the same request usually
+# succeeds on the next attempt. A model that cannot load at all is not asked again.
 _ATTEMPTS = 2
 
-# What a student is told when no rewrite came back. A provider's own error text -
-# an HTTP status and a JSON body - was shown to them as it came, and it means
-# nothing to the person whose note it was. The text itself goes to the log.
+# What a student is told when no rewrite came back. The model's own error text
+# means nothing to the person whose note it was, so it goes to the log instead.
 UNAVAILABLE = (
     "The rewriting service is not available just now, so your own words were kept. "
     "You can write the English version yourself below, or try again later."
 )
-DECLINED = "the provider declined to rewrite this note"
+DECLINED = "the model declined to rewrite this note"
 
 SYSTEM = """You prepare a student's note for the committee reviewing their \
 nomination for an academic benefit. You rewrite it into clear English. You are not \
@@ -283,54 +274,17 @@ class _Attempt:
 
     payload: dict | None = None
     error: str | None = None
-    fatal: bool = False
-    refused: bool = False
 
 
 def _candidates() -> list:
-    """Everything that could rewrite a note, most private and cheapest first.
+    """What can rewrite a note: the local model, when it is switched on and installed.
 
-    The local model leads for the reason Stage A's cascade puts OCR ahead of a
-    vision model (design rules §6): it costs nothing, it answers under no daily
-    quota, and a student's own words - the most personal text in a nomination -
-    do not leave this machine to get an answer out of it. Hosted providers follow,
-    in their own order, for the notes it cannot manage.
+    It runs on this machine, costs nothing, answers under no daily quota, and a
+    student's own words - the most personal text in a nomination - never leave the
+    laptop to get an answer out of it.
     """
     local = local_polish.local_polisher()
-    return ([local] if local is not None else []) + list(providers.configured_providers())
-
-
-def _may_fall_through(candidate: object) -> bool:
-    """True when a failure here should be handed on to the next candidate.
-
-    Only the local model. Passing a note from one company to another because the
-    first hiccuped changes which company's model wrote a student's words for a
-    reason that has nothing to do with the student, so a hosted provider that
-    fails still ends the attempt. The local model is not a company and it is the
-    first rung of a cascade: when it cannot manage a note, going on to a hosted
-    provider is the cascade working as designed, not a vendor swap.
-    """
-    return isinstance(candidate, local_polish.LocalPolisher)
-
-
-def _leaves_this_machine(candidate: object) -> bool:
-    """True for a hosted provider: what it is sent is read by another company."""
-    return not isinstance(candidate, local_polish.LocalPolisher)
-
-
-def _restored(payload: dict, masked: Masked) -> dict:
-    """A hosted answer with the masked identifiers put back where it kept them."""
-    if not masked.originals:
-        return payload
-
-    def back(value: object) -> str:
-        return masked.restore(str(value))
-
-    restored = dict(payload)
-    restored["english"] = back(payload.get("english") or "")
-    restored["uncertain"] = [back(item) for item in (payload.get("uncertain") or [])]
-    restored["claims"] = [back(item) for item in (payload.get("claims") or [])]
-    return restored
+    return [local] if local is not None else []
 
 
 def _ask_one(candidate, prompt: str) -> _Attempt:
@@ -341,12 +295,13 @@ def _ask_one(candidate, prompt: str) -> _Attempt:
         if reply.payload is not None:
             return _Attempt(payload=reply.payload)
         if reply.refused:
-            return _Attempt(error=DECLINED, refused=True)
+            return _Attempt(error=DECLINED)
         reason = reply.error
         if reply.fatal:
-            return _Attempt(error=reason or "the key or model was rejected", fatal=True)
-        # Anything else is transient - a truncated reply, a busy service - and the
-        # same candidate gets another go.
+            # The model cannot load; a second go would fail the same way.
+            return _Attempt(error=reason or "the model could not be loaded")
+        # Anything else is transient - a truncated reply - and the same candidate
+        # gets another go.
     return _Attempt(error=reason)
 
 
@@ -363,21 +318,6 @@ def _judge(original: str, payload: dict, provider: str) -> Polished:
             original=original, english=original, provider=provider, error="the rewrite was empty"
         )
 
-    def stray(text: str) -> bool:
-        # A placeholder the provider changed cannot be put back, and showing it
-        # would put a token where the student wrote their own number or name. One
-        # the student typed themselves is their text, not a stray.
-        return has_placeholder(text) and not has_placeholder(original)
-
-    if stray(english):
-        logger.warning("Rewrite discarded: a masked identifier did not come back")
-        return Polished(
-            original=original,
-            english=original,
-            provider=provider,
-            error="the rewrite dropped something the note said, so your own words were kept",
-        )
-
     lost = survives(original, english)
     if lost:
         # Not a warning to be clicked past. The rewrite is thrown away.
@@ -392,23 +332,14 @@ def _judge(original: str, payload: dict, provider: str) -> Polished:
             error="the rewrite dropped something the note said, so your own words were kept",
         )
 
-    uncertain = tuple(
-        str(item)
-        for item in (payload.get("uncertain") or [])
-        if str(item).strip() and not stray(str(item))
-    )
+    uncertain = tuple(str(item) for item in (payload.get("uncertain") or []) if str(item).strip())
 
     # Points are dropped rather than corrected when they do not hold up. They are
     # a convenience over a text that is already correct and already confirmed, so
     # the cost of losing them is a reviewer scrolling; the cost of showing a
     # summary that says something the note does not is a decision made on it.
     claims = tuple(str(item).strip() for item in (payload.get("claims") or []) if str(item).strip())
-    if (
-        len(english) < MIN_CHARS_FOR_CLAIMS
-        or len(claims) < 2
-        or ungrounded(claims, english)
-        or any(stray(claim) for claim in claims)
-    ):
+    if len(english) < MIN_CHARS_FOR_CLAIMS or len(claims) < 2 or ungrounded(claims, english):
         claims = ()
 
     return Polished(
@@ -443,63 +374,28 @@ def build_prompt(note: str) -> str:
 Return the English version."""
 
 
-def polish_note(note: str, names: tuple[str, ...] = ()) -> Polished:
+def polish_note(note: str) -> Polished:
     """Rewrite one note into English, or explain why it was left as typed.
 
     Always returns something usable in ``english``: the rewrite when it passed
-    the check, the student's own text when it did not. ``names`` are the
-    student's own, masked with the identifiers before a hosted provider sees them.
+    the check, the student's own text when it did not.
     """
     original = (note or "").strip()[:MAX_NOTE_CHARS]
     if not original:
         return Polished(original="", english="")
 
     prompt = build_prompt(original)
-    masked = mask_pii(original, names)
-    masked_prompt = build_prompt(masked.text)
-    reason: str | None = None
-    # The first rewrite that was answered and then thrown away by the guard. Held
-    # in case nothing better follows: "your own words were kept, and here is what
-    # went missing" tells the student more than "no provider answered".
-    discarded: Polished | None = None
-
+    reason = "the local model is switched off or not installed"
     for candidate in _candidates():
-        hosted = _leaves_this_machine(candidate)
-        attempt = _ask_one(candidate, masked_prompt if hosted else prompt)
-
+        attempt = _ask_one(candidate, prompt)
         if attempt.payload is not None:
-            payload = _restored(attempt.payload, masked) if hosted else attempt.payload
-            judged = _judge(original, payload, candidate.name)
-            if judged.rewritten:
-                return judged
-            if not _may_fall_through(candidate):
-                return judged
-            discarded = discarded or judged
-            continue
-
-        reason = attempt.error
-        if attempt.fatal:
-            if not _may_fall_through(candidate):
-                providers.demote(candidate.name, reason or "the key or model was rejected")
-            # A wrong key, a missing SDK, a model name that does not exist: a
-            # configuration fault rather than this company having a bad minute, so
-            # the next candidate gets the note. Unchanged from before the local
-            # model existed - it is the one handover that was always allowed.
-            continue
-        if not _may_fall_through(candidate):
-            # Refused, or answered badly twice. Either way this attempt is over -
-            # see `_may_fall_through` for why it is not handed to another company.
-            break
-
-    if reason is None and discarded is None and not providers.any_key_present():
-        reason = "no model provider is configured"
-    if discarded is not None:
-        return discarded
+            return _judge(original, attempt.payload, candidate.name)
+        reason = attempt.error or reason
     return Polished(original=original, english=original, error=_readable(reason))
 
 
 def _readable(reason: str | None) -> str:
-    """A reason a student can read, with the provider's own words kept for the log."""
+    """A reason a student can read, with the model's own words kept for the log."""
     if reason == DECLINED:
         return (
             "The rewriting service declined this note, so your own words were kept. "

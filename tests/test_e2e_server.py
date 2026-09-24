@@ -66,6 +66,9 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         "PORTAL_DEMO_ACCOUNTS": "1",
         # Every test here signs in from one address; the limiter has its own tests.
         "PORTAL_RATE_LIMIT": "0",
+        # A developer's .env may ask for the note rewriter at startup. Loading 2 GB
+        # onto a GPU another server already holds outlasts the startup wait.
+        "POLISH_WARM": "0",
     }
     process = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "src.api.main:app",

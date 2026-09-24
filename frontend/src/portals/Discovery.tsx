@@ -315,9 +315,6 @@ export function DiscoveryPanel() {
             <span className={`disc__cap disc__cap--${list.search_configured ? "on" : "off"}`}>
               Web search {list.search_configured ? "on" : "off"}
             </span>
-            <span className={`disc__cap disc__cap--${list.model_configured ? "on" : "off"}`}>
-              Reading help {list.model_configured ? "on" : "off - basic reading only"}
-            </span>
           </div>
         )}
       </header>

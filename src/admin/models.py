@@ -10,7 +10,7 @@ project already follows.
 
 **Provenance, on every row.** `PUBLISHED` means transcribed from the Manual or
 the Criteria Cheat Sheet; `ADMIN_ENTERED` means the internal team added it here.
-the project notes §4 says the Guide is the source of truth and a rule that is not in it
+Design rules §13 says the Guide is the source of truth and a rule that is not in it
 must be flagged rather than invented. An admin panel is exactly where an invented
 rule would enter, so a row that did not come from the published documents says so,
 on screen and in the API, and a student-facing surface can tell the two apart.

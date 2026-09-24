@@ -73,7 +73,6 @@ class AgentState:
     uploads: list[tuple[str, bytes]] = field(default_factory=list)
     retriever: Any = None
     cache: Any = None
-    allow_model: bool = False
 
     # Filled by tools.
     extractions: list[Any] | None = None

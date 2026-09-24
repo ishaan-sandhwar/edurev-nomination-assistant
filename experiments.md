@@ -661,7 +661,7 @@ that rather than implying a destruction that does not happen.
 **Three categories seed nothing.** Social Media Presence, Co-curricular and Earn
 Extra Credits have no published criteria at all, so their tabs come up empty
 carrying that reason. A placeholder benefit would have been the invented rule
-the project notes §4 forbids, and it would have hidden a gap this project exists to
+design rules §13 forbids, and it would have hidden a gap this project exists to
 surface.
 
 **Result:** 752 tests pass (29 new), ruff clean, frontend builds and lints clean.

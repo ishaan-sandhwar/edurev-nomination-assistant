@@ -2,8 +2,8 @@
 
 design rules §6 asks for caching from the first line of code, and the reason
 is development rather than production: the same certificate is reprocessed dozens
-of times while a prompt is being tuned, and each of those is a paid call unless
-something remembers the answer.
+of times while a pattern is being tuned, and each of those is a fresh OCR pass
+unless something remembers the answer.
 
 The key is a SHA-256 of the file's bytes, so the same document cached under one
 name is found under any other. It also means the cache holds no filename - and

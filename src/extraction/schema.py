@@ -9,7 +9,7 @@ downstream might act on.
 Three properties are carried on every extraction and none of them is cosmetic:
 
 * ``route`` records how the value was obtained - from cache, from a known layout,
-  from a PDF's own text layer, or from a vision model. It is what makes the cost
+  from a PDF's own text layer, or from local OCR. It is what makes the cost
   claim in section 6 measurable rather than asserted.
 * ``confidence`` travels with each field, so a low-confidence read can be surfaced
   for a human instead of being silently accepted.
@@ -243,12 +243,14 @@ class ExtractionRoute(str, Enum):
     REGISTRY = "registry"  # a known certificate layout, read by pattern. Free.
     TEXT_LAYER = "text_layer"  # the PDF carries its own text. Free.
     OCR = "ocr"  # a scan, read locally. Free, and never leaves the machine.
-    VISION_MODEL = "vision_model"  # OCR could not read it. Costs tokens.
+    # A hosted vision model the project no longer uses. Nothing produces this route
+    # now; it stays so readings saved before the switch to local-only still load.
+    VISION_MODEL = "vision_model"
     FAILED = "failed"  # nothing could be read; the file reaches a human unparsed.
 
     @property
     def costs_tokens(self) -> bool:
-        """True only for the route that calls a model."""
+        """True only for the retired hosted route - the one route that ever cost money."""
         return self is ExtractionRoute.VISION_MODEL
 
 
@@ -324,7 +326,7 @@ class BatchCost:
 
     @property
     def model_calls(self) -> int:
-        """How many documents needed a vision model."""
+        """How many documents the retired hosted route read. Zero for anything read now."""
         return self.by_route.get(ExtractionRoute.VISION_MODEL.value, 0)
 
     @property

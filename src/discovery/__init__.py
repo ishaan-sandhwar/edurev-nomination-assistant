@@ -29,14 +29,10 @@ no private or loopback hosts - every request off the portal's own domain is
 blocked, and the run with the real identifier happens only where the portal came
 from the document itself or sits on a domain that carries the issuer's name.
 
-**The page is data, never instruction.** A portal's HTML goes to a model, and
-text on a web page can address that model. The HTML is stripped to its form
-structure first, instruction-shaped text is flagged, and a recipe pointing
-anywhere but the portal's own domain is refused whatever the model said.
-
-The model is whichever provider the environment configures
-(``src/extraction/providers.py``); with none, a transparent rule-based reader of
-the form writes the recipe instead.
+**The page is data, never instruction.** A portal's HTML is stripped to its form
+structure before anything reads it, and text on it shaped like instructions is
+flagged for a person. The recipe is written by a transparent rule-based reader of
+the form, which needs no model, no API key and no network.
 """
 
 from src.discovery.graph import build_graph, discover

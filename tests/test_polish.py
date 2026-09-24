@@ -26,8 +26,8 @@ def client() -> TestClient:
     return TestClient(app)
 
 
-class FakeProvider:
-    """One canned answer, in the shape a real provider returns."""
+class FakeModel:
+    """One canned answer, in the shape the local model returns."""
 
     def __init__(
         self,
@@ -51,12 +51,12 @@ class FakeProvider:
     def respond(self, system: str, prompt: str, schema: dict, model: str):
         self.calls.append((system, prompt))
         if self.fatal:
-            return providers.ProviderReply(error="invalid_api_key", fatal=True)
+            return providers.ProviderReply(error="no such model", fatal=True)
         if self.refused:
             return providers.ProviderReply(refused=True)
         if self.flaky_for >= len(self.calls):
-            # What a reasoning model returns when it thinks past its output
-            # budget: no payload, no refusal, nothing fatal.
+            # What a model returns when it runs past its output budget: no
+            # payload, no refusal, nothing fatal.
             return providers.ProviderReply(error="the reply did not match the schema")
         return providers.ProviderReply(payload=self.payload, tokens=42)
 
@@ -64,10 +64,8 @@ class FakeProvider:
 class FakeLocal(local_polish.LocalPolisher):
     """The on-machine rewriter with one canned answer and no weights behind it.
 
-    A real subclass rather than a stand-in, because `polish` decides whether a
-    failure may be handed on by asking whether the candidate *is* the local
-    rewriter. A duck-typed double would be treated as a company and would not
-    exercise the path these tests are about.
+    A real subclass rather than a stand-in, so the name it reports is the name the
+    real rewriter reports.
     """
 
     def __init__(self, payload: dict | None = None, *, fatal: bool = False, flaky_for: int = 0):
@@ -90,16 +88,14 @@ class FakeLocal(local_polish.LocalPolisher):
 
 @pytest.fixture
 def use(monkeypatch):
-    """Install one or more fake providers in place of whatever the machine has."""
+    """Install a fake in place of the local model, or no model at all.
 
-    def install(*fakes: FakeProvider, local: FakeLocal | None = None) -> tuple[FakeProvider, ...]:
-        monkeypatch.setattr(providers, "configured_providers", lambda: list(fakes))
-        monkeypatch.setattr(providers, "any_key_present", lambda: bool(fakes))
-        monkeypatch.setattr(providers, "demote", lambda name, reason: None)
-        # The on-machine rewriter is absent unless a test asks for it. These tests
-        # are about the guard, and none of them should load 2 GB of weights.
-        monkeypatch.setattr(local_polish, "local_polisher", lambda: local)
-        return fakes
+    These tests are about the guard, and none of them should load 2 GB of weights.
+    """
+
+    def install(fake: FakeModel | None = None) -> FakeModel | None:
+        monkeypatch.setattr(local_polish, "local_polisher", lambda: fake)
+        return fake
 
     return install
 
@@ -134,7 +130,7 @@ class TestFactSurvival:
 
 class TestTheRewrite:
     def test_a_clean_rewrite_is_offered(self, use) -> None:
-        use(FakeProvider({
+        use(FakeModel({
             "english": "I completed the course in 2026 and scored 78 percent.",
             "source_language": "Hinglish",
             "uncertain": [],
@@ -152,7 +148,7 @@ class TestTheRewrite:
     def test_the_original_is_always_kept(self, use) -> None:
         """The committee is shown the English; the student's own words go with it."""
         typed = "maine 2026 me course complete kiya, 78 percent aaya"
-        use(FakeProvider({
+        use(FakeModel({
             "english": "I completed the course in 2026 and scored 78 percent.",
             "source_language": "Hinglish",
             "uncertain": [],
@@ -168,7 +164,7 @@ class TestTheRewrite:
         would be acting on something the student never said. The amount is what
         catches it here; the direction is what the system prompt forbids.
         """
-        use(FakeProvider({
+        use(FakeModel({
             "english": "I was paid for the internship.",
             "source_language": "Hinglish",
             "uncertain": [],
@@ -182,7 +178,7 @@ class TestTheRewrite:
         assert result.error is not None
 
     def test_a_rewrite_that_drops_a_link_is_thrown_away(self, use) -> None:
-        use(FakeProvider({
+        use(FakeModel({
             "english": "The recording is online.",
             "source_language": "English",
             "uncertain": [],
@@ -194,7 +190,7 @@ class TestTheRewrite:
         assert result.lost == ("https://drive.example.com/file/9f2",)
 
     def test_an_empty_reply_leaves_the_note_alone(self, use) -> None:
-        use(FakeProvider({"english": "   ", "source_language": "English", "uncertain": []}))
+        use(FakeModel({"english": "   ", "source_language": "English", "uncertain": []}))
 
         result = polish_note("Something worth saying.")
 
@@ -202,7 +198,7 @@ class TestTheRewrite:
         assert result.english == "Something worth saying."
 
     def test_an_empty_note_asks_no_provider(self, use) -> None:
-        (fake,) = use(FakeProvider({"english": "x", "source_language": "e", "uncertain": []}))
+        fake = use(FakeModel({"english": "x", "source_language": "e", "uncertain": []}))
 
         result = polish_note("   ")
 
@@ -210,7 +206,7 @@ class TestTheRewrite:
         assert fake.calls == []
 
     def test_uncertain_parts_are_carried_through(self, use) -> None:
-        use(FakeProvider({
+        use(FakeModel({
             "english": "I worked on the project for 6 months.",
             "source_language": "Hinglish",
             "uncertain": ["what 'sir wala kaam' refers to"],
@@ -222,25 +218,25 @@ class TestTheRewrite:
 
 
 class TestWhenNoModelAnswers:
-    def test_a_providers_own_error_text_is_not_shown_to_the_student(self, use) -> None:
-        """Found in QA on 21 Sep: a rate-limit reply's JSON body was the message."""
+    def test_the_models_own_error_text_is_not_shown_to_the_student(self, use) -> None:
+        """The model's error text goes to the log. It means nothing to the student."""
 
-        class Busy(FakeProvider):
+        class Broken(FakeModel):
             def respond(self, system, prompt, schema, model):
                 self.calls.append((system, prompt))
                 return providers.ProviderReply(
-                    error="Error code: 429 - {'error': {'code': 'rate_limit_exceeded'}}"
+                    error="RuntimeError: {'detail': 'generation failed'}"
                 )
 
-        use(Busy())
+        use(Broken())
 
         result = polish_note("Kuch to likha hai yahan.")
 
         assert result.rewritten is False
         assert result.error == polish.UNAVAILABLE
-        assert "{" not in result.error and "429" not in result.error
+        assert "{" not in result.error and "RuntimeError" not in result.error
 
-    def test_no_provider_configured_keeps_the_students_words(self, use) -> None:
+    def test_no_model_keeps_the_students_words(self, use) -> None:
         use()
 
         result = polish_note("Kuch to likha hai yahan.")
@@ -249,39 +245,32 @@ class TestWhenNoModelAnswers:
         assert result.rewritten is False
         assert result.error is not None
 
-    def test_a_fatal_provider_is_passed_over_for_the_next(self, use) -> None:
-        broken = FakeProvider(fatal=True)
-        working = FakeProvider({
-            "english": "I completed it in 2026.",
-            "source_language": "Hinglish",
-            "uncertain": [],
-        })
-        use(broken, working)
+    def test_a_model_that_cannot_load_keeps_the_students_words(self, use) -> None:
+        """A model that will not load will not load on a second try either."""
+        broken = use(FakeModel(fatal=True))
 
         result = polish_note("2026 me kar liya")
 
-        assert result.rewritten is True
-        assert result.provider == "fake"
-        assert len(working.calls) == 1
+        assert result.rewritten is False
+        assert result.english == "2026 me kar liya"
+        assert len(broken.calls) == 1
 
-    def test_a_refusal_does_not_shop_the_note_to_another_company(self, use) -> None:
-        """A refusal is an answer. Re-asking elsewhere would only launder it."""
-        refusing = FakeProvider(refused=True)
-        other = FakeProvider({"english": "x", "source_language": "e", "uncertain": []})
-        use(refusing, other)
+    def test_a_refusal_keeps_the_students_words(self, use) -> None:
+        """A refusal is an answer, so it is not asked again."""
+        refusing = use(FakeModel(refused=True))
 
         result = polish_note("Something to translate.")
 
         assert result.rewritten is False
-        assert other.calls == []
+        assert result.error is not None and "declined" in result.error
+        assert len(refusing.calls) == 1
 
 
-class TestTheLocalModelLeadsTheCascade:
-    """Stage A tries every free local route before it spends a token. So does this.
+class TestTheLocalModel:
+    """The note is rewritten on this machine, and held to the same guard regardless.
 
-    The local rewriter is not trusted further than a hosted one - the same guard
-    throws away the same bad rewrite whichever machine produced it. What it gets is
-    first refusal, and a note it cannot manage is passed on rather than lost.
+    Running locally earns the rewrite no lower bar: the guard throws away a bad
+    rewrite whichever model produced it, and the student's own words stand.
     """
 
     GOOD = {
@@ -300,27 +289,18 @@ class TestTheLocalModelLeadsTheCascade:
     }
     NOTE = "2026 me internship ki, 5000 mahina mila"
 
-    def test_no_provider_is_asked_when_the_local_model_answers(self, use) -> None:
-        (hosted,) = use(FakeProvider(self.GOOD), local=FakeLocal(self.GOOD))
+    def test_the_rewrite_is_made_on_this_machine(self, use) -> None:
+        """The point of the whole thing: a rewrite with no company involved at all."""
+        use(FakeLocal(self.GOOD))
 
         result = polish_note(self.NOTE)
 
         assert result.rewritten is True
         assert result.provider == "local[Local-Test]"
-        assert hosted.calls == []
 
-    def test_the_note_never_leaves_the_machine_when_no_key_is_set(self, use) -> None:
-        """The point of the whole thing: a rewrite with no company involved at all."""
-        use(local=FakeLocal(self.GOOD))
-
-        result = polish_note(self.NOTE)
-
-        assert result.rewritten is True
-        assert result.provider.startswith("local[")
-
-    def test_a_local_rewrite_that_drops_a_fact_is_thrown_away_like_any_other(self, use) -> None:
+    def test_a_local_rewrite_that_drops_a_fact_is_thrown_away(self, use) -> None:
         """No lower bar for running on this machine, and the student is told why."""
-        use(local=FakeLocal(self.DROPS_THE_AMOUNT))
+        use(FakeLocal(self.DROPS_THE_AMOUNT))
 
         result = polish_note(self.NOTE)
 
@@ -329,42 +309,24 @@ class TestTheLocalModelLeadsTheCascade:
         assert "5000" in result.lost
         assert result.error is not None and "dropped" in result.error
 
-    def test_a_discarded_local_rewrite_falls_through_to_a_provider(self, use) -> None:
-        """A cascade, not a vendor swap: the free rung could not manage this note."""
-        (hosted,) = use(FakeProvider(self.GOOD), local=FakeLocal(self.DROPS_THE_AMOUNT))
-
-        result = polish_note(self.NOTE)
-
-        assert result.rewritten is True
-        assert result.provider == "fake"
-        assert len(hosted.calls) == 1
-
-    def test_a_local_model_that_cannot_load_falls_through(self, use) -> None:
-        use(FakeProvider(self.GOOD), local=FakeLocal(fatal=True))
-
-        result = polish_note(self.NOTE)
-
-        assert result.rewritten is True
-        assert result.provider == "fake"
-
-    def test_a_local_model_answering_badly_twice_falls_through(self, use) -> None:
-        local = FakeLocal(self.GOOD, flaky_for=99)
-        use(FakeProvider(self.GOOD), local=local)
-
-        result = polish_note(self.NOTE)
-
-        assert result.rewritten is True
-        assert len(local.calls) == 2
-
-    def test_a_provider_discard_is_still_not_handed_to_another_company(self, use) -> None:
-        """The rule the local model is an exception to, asserted so it stays one."""
-        second = FakeProvider(self.GOOD)
-        use(FakeProvider(self.DROPS_THE_AMOUNT), second)
+    def test_a_local_model_answering_badly_twice_keeps_the_students_words(self, use) -> None:
+        local = use(FakeLocal(self.GOOD, flaky_for=99))
 
         result = polish_note(self.NOTE)
 
         assert result.rewritten is False
-        assert second.calls == []
+        assert result.english == self.NOTE
+        assert len(local.calls) == 2
+
+    def test_the_local_model_reads_the_note_as_written(self, use) -> None:
+        """Nothing is masked, because nothing leaves the machine."""
+        note = "I am Meera Krishnan, registration 12418804, and I paid Rs 5000."
+        local = use(FakeLocal({"english": note, "uncertain": [], "claims": []}))
+
+        polish_note(note)
+
+        assert "Meera Krishnan" in local.calls[0][1]
+        assert "12418804" in local.calls[0][1]
 
 
 class TestTheLanguageLabel:
@@ -381,7 +343,7 @@ class TestTheLanguageLabel:
 
     def test_an_english_note_is_not_labelled_a_language_it_was_not(self, use) -> None:
         """The reported bug: English in, "Read as Hindi" out."""
-        use(FakeProvider(self.GOOD))
+        use(FakeModel(self.GOOD))
 
         result = polish_note("I scored 78 percent in the course.")
 
@@ -407,8 +369,8 @@ class TestTheLanguageLabel:
         assert "source_language" not in polish._SCHEMA["required"]
 
     def test_a_language_the_model_volunteers_anyway_is_ignored(self, use) -> None:
-        """A closed schema is enforced server-side by some providers and not others."""
-        use(FakeProvider({
+        """A small model does not always keep to the shape it was asked for."""
+        use(FakeModel({
             "english": "I scored 78 percent.",
             "source_language": "Hindi",
             "uncertain": [],
@@ -441,13 +403,10 @@ class TestTheLocalModelIsConfigurable:
 
 
 class TestATruncatedReplyIsRetried:
-    """A reasoning model that thinks past its output budget returns broken JSON.
+    """A model that runs past its output budget returns broken JSON.
 
-    Measured against gemini-3.5-flash on 2026-08-30: thinking cost 665-1626
-    tokens on a rewrite whose answer was under 200, so roughly one reply in three
-    came back truncated under the old 2048 ceiling. That is a transient failure -
-    the same request succeeds next time - and it must not look to a student like
-    the model refused to read their note.
+    That is a transient failure - the same request usually succeeds next time -
+    and it must not look to a student like the model refused to read their note.
     """
 
     GOOD = {
@@ -457,34 +416,13 @@ class TestATruncatedReplyIsRetried:
         "claims": [],
     }
 
-    def test_the_same_provider_is_asked_again(self, use) -> None:
-        (fake,) = use(FakeProvider(self.GOOD, flaky_for=1))
+    def test_the_same_model_is_asked_again(self, use) -> None:
+        fake = use(FakeModel(self.GOOD, flaky_for=1))
 
         result = polish_note("2026 me kiya, 5000 mila")
 
         assert result.rewritten is True
         assert len(fake.calls) == 2
-
-    def test_a_provider_failing_twice_does_not_hand_the_note_to_another(self, use) -> None:
-        """Swapping companies over a hiccup changes which model wrote a student's words."""
-        flaky = FakeProvider(self.GOOD, flaky_for=99)
-        other = FakeProvider(self.GOOD)
-        use(flaky, other)
-
-        result = polish_note("2026 me kiya, 5000 mila")
-
-        assert result.rewritten is False
-        assert len(flaky.calls) == 2
-        assert other.calls == []
-
-    def test_a_wrong_key_is_not_retried(self, use) -> None:
-        """A key that is wrong will not be right a second time."""
-        broken = FakeProvider(fatal=True)
-        working = FakeProvider(self.GOOD)
-        use(broken, working)
-
-        assert polish_note("2026 me kiya, 5000 mila").rewritten is True
-        assert len(broken.calls) == 1
 
 
 class TestTheInstructionsGivenToTheModel:
@@ -591,7 +529,7 @@ class TestTheScanPoints:
         }
 
     def test_points_are_offered_for_a_long_note(self, use) -> None:
-        use(FakeProvider(self._reply([
+        use(FakeModel(self._reply([
             "The internship at Techlyn Systems ran six months, of which three were paid.",
             "The stipend was 5000 rupees a month for those three months.",
             "The offer letter and payslips are attached.",
@@ -607,7 +545,7 @@ class TestTheScanPoints:
         assert polish.MIN_CHARS_FOR_CLAIMS == 240
 
     def test_points_are_dropped_when_the_note_is_short(self, use) -> None:
-        use(FakeProvider(self._reply(
+        use(FakeModel(self._reply(
             ["I did an internship.", "It was unpaid."],
             english="I did an internship at Techlyn. It was unpaid.",
         )))
@@ -616,13 +554,13 @@ class TestTheScanPoints:
 
     def test_a_single_point_is_not_an_index(self, use) -> None:
         """One bullet over a paragraph is decoration, not navigation."""
-        use(FakeProvider(self._reply(["The internship ran six months."])))
+        use(FakeModel(self._reply(["The internship ran six months."])))
 
         assert polish_note("techlyn me 6 mahine").claims == ()
 
     def test_points_that_invent_an_amount_are_dropped(self, use) -> None:
         """The failure that matters: a summary asserting what the note never said."""
-        use(FakeProvider(self._reply([
+        use(FakeModel(self._reply([
             "The internship ran six months at Techlyn Systems.",
             "The total stipend received was 90000 rupees.",
         ])))
@@ -635,7 +573,7 @@ class TestTheScanPoints:
 
     def test_a_discarded_rewrite_carries_no_points(self, use) -> None:
         """No points over text nobody vouched for: that is a summary of a summary."""
-        use(FakeProvider(self._reply(
+        use(FakeModel(self._reply(
             ["The internship was paid.", "The certificate is attached."],
             english="The internship was paid and the certificate is attached.",
         )))
@@ -743,13 +681,7 @@ class TestTheRuleAtTheApi:
     def test_the_rewriter_hands_back_the_students_words_when_no_model_answers(
         self, client, monkeypatch
     ) -> None:
-        """No key and no local model, no crash. The student still has a note.
-
-        Both rungs of the cascade have to be taken away to reach this state now.
-        Removing only the keys leaves the on-machine rewriter, which answers.
-        """
-        monkeypatch.setattr(providers, "configured_providers", list)
-        monkeypatch.setattr(providers, "any_key_present", lambda: False)
+        """No local model, no crash. The student still has a note."""
         monkeypatch.setattr(local_polish, "local_polisher", lambda: None)
         headers = self._headers(client, "anon-note-5")
 
@@ -760,119 +692,3 @@ class TestTheRuleAtTheApi:
         assert body["english"] == "kuch to likha hai"
         assert body["rewritten"] is False
         assert body["error"]
-
-
-class EchoProvider(FakeProvider):
-    """A hosted provider that hands back the note it was sent, as its English.
-
-    What a well-behaved rewrite of an English note looks like, so the tests can
-    see exactly what the provider was shown and what came back to the student.
-    """
-
-    def __init__(self, change=lambda text: text):
-        super().__init__()
-        self.change = change
-
-    def respond(self, system: str, prompt: str, schema: dict, model: str):
-        self.calls.append((system, prompt))
-        note = prompt.split("<<<", 1)[1].rsplit(">>>", 1)[0].strip()
-        english = self.change(note)
-        return providers.ProviderReply(
-            payload={"english": english, "uncertain": [], "claims": []}, tokens=42
-        )
-
-
-class TestWhatLeavesTheMachine:
-    """A hosted provider never sees the student's identifiers; the student still does."""
-
-    NOTE = (
-        "I am Meera Krishnan, registration 12418804. Call me on 9876543210 or write to "
-        "meera.k@example.com. Meera finished the course and paid Rs 5000."
-    )
-
-    def test_the_provider_is_sent_placeholders(self, use) -> None:
-        (provider,) = use(EchoProvider())
-
-        polish_note(self.NOTE, names=("Meera Krishnan",))
-
-        sent = provider.calls[0][1]
-        for value in ("Meera", "Krishnan", "12418804", "9876543210", "meera.k@example.com"):
-            assert value not in sent, value
-        assert "[NAME_1]" in sent and "[PHONE_1]" in sent
-        # What decides nothing about the student stays readable.
-        assert "5000" in sent
-
-    def test_the_student_gets_their_own_values_back(self, use) -> None:
-        use(EchoProvider())
-
-        result = polish_note(self.NOTE, names=("Meera Krishnan",))
-
-        assert result.rewritten is True
-        assert result.english == self.NOTE
-
-    def test_a_placeholder_the_provider_changed_keeps_the_students_words(self, use) -> None:
-        use(EchoProvider(change=lambda text: text.replace("[NAME_1]", "[Name 1]")))
-
-        result = polish_note(self.NOTE, names=("Meera Krishnan",))
-
-        assert result.rewritten is False
-        assert result.english == self.NOTE
-        assert "[" not in result.english
-
-    def test_a_placeholder_the_provider_dropped_keeps_the_students_words(self, use) -> None:
-        use(EchoProvider(change=lambda text: text.replace("[PHONE_1]", "my phone")))
-
-        result = polish_note(self.NOTE, names=("Meera Krishnan",))
-
-        assert result.rewritten is False
-        assert "9876543210" in result.lost
-
-    def test_the_local_model_reads_the_note_as_written(self, use) -> None:
-        local = FakeLocal({"english": self.NOTE, "uncertain": [], "claims": []})
-        use(local=local)
-
-        polish_note(self.NOTE, names=("Meera Krishnan",))
-
-        assert "Meera Krishnan" in local.calls[0][1]
-
-    def test_the_route_masks_the_name_on_the_account(self, client, use) -> None:
-        from tests.test_accounts import log_in
-
-        (provider,) = use(EchoProvider())
-        headers = log_in(client, "12418804")
-
-        body = client.post(
-            "/api/note/polish", json={"text": "Meera here. Krishnan is my surname."},
-            headers=headers,
-        ).json()
-
-        sent = provider.calls[0][1]
-        assert "Meera" not in sent and "Krishnan" not in sent
-        assert body["english"] == "Meera here. Krishnan is my surname."
-
-
-class TestMaskPii:
-    """The masking itself: reversible, consistent, and blind to short words."""
-
-    def test_the_same_value_gets_the_same_placeholder(self) -> None:
-        from src.extraction.security import mask_pii
-
-        masked = mask_pii("9876543210, again 9876543210")
-        assert masked.text == "[PHONE_1], again [PHONE_1]"
-        assert masked.restore(masked.text) == "9876543210, again 9876543210"
-
-    def test_each_word_of_a_name_is_masked_and_short_words_are_not(self) -> None:
-        from src.extraction.security import mask_pii
-
-        masked = mask_pii("Ishaan and an Ishaan Sandhwar", names=("Ishaan Sandhwar", "an"))
-        assert "Ishaan" not in masked.text and "Sandhwar" not in masked.text
-        assert " and an " in masked.text
-        assert masked.restore(masked.text) == "Ishaan and an Ishaan Sandhwar"
-
-    def test_a_note_that_already_has_a_token_keeps_it(self) -> None:
-        from src.extraction.security import mask_pii
-
-        note = "I typed [PHONE_1] by mistake; my number is 9876543210"
-        masked = mask_pii(note)
-        assert "[PHONE_1]" in masked.text and "[PHONE_2]" in masked.text
-        assert masked.restore(masked.text) == note

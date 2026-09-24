@@ -10,7 +10,7 @@ is encoded against. Where the two disagree, or where a rule is absent, it is
 flagged rather than resolved — §13 of the design rules: if a rule is not in the
 source, do not invent one.
 
-**Status: this supersedes the placeholder criteria in the project notes §9.** What changed
+**Status: this supersedes the placeholder criteria in design rules §9.** What changed
 is listed in §13 below; what is still missing in §14.
 
 ---
@@ -430,7 +430,7 @@ Overall Duty Leave range across the framework: **30–150 hours** (benefits tabl
 
 ---
 
-## 13. What changed against the previous encoding (the project notes §9)
+## 13. What changed against the previous encoding (design rules §9)
 
 | Item | Was | Now |
 |---|---|---|
@@ -471,7 +471,7 @@ Overall Duty Leave range across the framework: **30–150 hours** (benefits tabl
    and neither document names one. The provisional "completed nomination form" entry
    that sat in nine checklists was removed that day, and NPTEL now lists the
    undertaking and the examination registration proof that §4 actually names.
-6. **Semester Abroad** — the project notes §9 carries criteria for it, but **neither
+6. **Semester Abroad** — design rules §9 carries criteria for it, but **neither
    supplied document mentions it at all**. Either it is out of scope for EDU
    Revolution or its policy is separate. Needs confirmation before the engine keeps
    asserting rules for it.
@@ -488,7 +488,7 @@ The manual details **nine** nomination categories: Revenue Generation,
 NPTEL/MOOC/Certifications, Projects, Internship Beyond Curriculum, RPL, Grade
 Upgradation, Community Service, 10% Attendance Benefit, Duty Leave.
 
-The portal shows 13. The project notes previously recorded "guide says 11, details 10".
+The portal shows 13. Design rules §9 records "guide says 11, details 10".
 Against these documents the detailed count is **nine**, and **Semester Abroad is
 absent**. The discrepancy is unresolved and no criteria are invented for the
 difference.

@@ -3,8 +3,8 @@
 Found on 2026-09-22 with two real certificates. OCR read the name on both; the
 reader did not. CodeXtreme came back with its spaces dropped ("Thiscertificateis
 presentedto" over "IshaanSandhwar"), and Oracle prints the name alone under
-"Certificate of Recognition" with "the above named" after it. The fix proposed
-before this was a paid vision model; none of these tests needs one.
+"Certificate of Recognition" with "the above named" after it. Both are now read on
+this machine, by OCR and pattern alone.
 
 ``TestRespacing`` - dropped spaces are put back, and nothing else is changed.
 ``TestLayoutNames`` - a name found by where it stands, and what is refused.
@@ -127,7 +127,7 @@ class TestTheDeeperPass:
             return "This certificate is presented to\nAarav Mehta", 0.8
 
         monkeypatch.setattr(ocr, "read_enlarged", enlarged)
-        result = extract(_png(), "sprint.png", cache=cache, allow_model=False)
+        result = extract(_png(), "sprint.png", cache=cache)
         assert calls == ["png"]
         assert result.route is ExtractionRoute.OCR
         assert result.value("holder_name") == "Aarav Mehta"
@@ -147,7 +147,7 @@ class TestTheDeeperPass:
             raise AssertionError("the enlarged pass must not run when the name was read")
 
         monkeypatch.setattr(ocr, "read_enlarged", enlarged)
-        result = extract(_png(), "found.png", cache=cache, allow_model=False)
+        result = extract(_png(), "found.png", cache=cache)
         assert result.value("holder_name") == "Aarav Mehta"
 
     def test_a_second_pass_that_finds_nothing_changes_nothing(
@@ -155,7 +155,7 @@ class TestTheDeeperPass:
     ) -> None:
         monkeypatch.setattr(pipeline, "_try_ocr", lambda data, kind: (NAMELESS, 0.9, 1))
         monkeypatch.setattr(ocr, "read_enlarged", lambda data, kind: (NAMELESS, 0.5))
-        result = extract(_png(), "still.png", cache=cache, allow_model=False)
+        result = extract(_png(), "still.png", cache=cache)
         assert result.value("holder_name") is None
         organization = result.get("organization")
         assert "enlarged" not in (organization.evidence if organization else "")

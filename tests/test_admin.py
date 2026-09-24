@@ -12,7 +12,7 @@ properties that make this panel safe to give an internal team:
   row naming the role and the pseudonymous handle - never a person.
 * **Seeding invents nothing.** The three categories with no published criteria
   come up empty, because a placeholder benefit for them would be exactly the
-  invented rule the project notes §4 forbids.
+  invented rule design rules §13 forbids.
 """
 
 from __future__ import annotations

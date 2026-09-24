@@ -139,10 +139,7 @@ def _read_evidence(state: AgentState) -> ToolResult:
         )
 
     cache = state.cache or ExtractionCache()
-    extractions = [
-        extract(data, name, cache=cache, allow_model=state.allow_model)
-        for name, data in state.uploads
-    ]
+    extractions = [extract(data, name, cache=cache) for name, data in state.uploads]
     flags = [
         flag
         for extraction in extractions

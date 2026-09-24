@@ -16,12 +16,8 @@ services:
     ports:
       - "8000:8000"
     environment:
-      # Nothing here is required. Stage B needs no configuration, and a document
-      # with a text layer never reaches a paid model. Set a key only to enable
-      # the vision route for scans that local OCR could not read.
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Nothing here is required, and no API key is read anywhere: every model
+      # runs inside this container.
       # 'off' pins Stage A to its phrase table, so the difference the trained
       # classifier makes can be shown live rather than described.
       DOCTYPE_MODEL: ${DOCTYPE_MODEL:-auto}

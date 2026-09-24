@@ -12,7 +12,7 @@ there, and only one of them is a software question.
 
 So every test in this file checks that an earlier claim is **reported**, and
 ``TestItNeverIssuesAVerdict`` checks that it is never **ruled on** - the guide is
-silent, and the project notes §4 forbids inventing the rule that would fill the silence.
+silent, and design rules §13 forbids inventing the rule that would fill the silence.
 
 The property that makes the whole thing work is in ``TestTheRecordSurvivesTheDecision``.
 Evidence is purged the moment a nomination settles (design rules §5), which is

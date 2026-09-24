@@ -254,7 +254,7 @@ class TestProvenanceHonesty:
         A provisional guess sat in nine checklists until the author, who has
         nominated through the portal, reported on 14 September 2026 that no such
         form exists. A requirement the guide does not state is not put back as a
-        guess (the project notes §4).
+        guess (design rules §13).
         """
         for category, items in CHECKLISTS.items():
             for document in items:

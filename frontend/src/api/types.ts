@@ -1027,7 +1027,6 @@ export interface DiscoveredRecipe {
 export interface DiscoveryList {
   recipes: DiscoveredRecipe[];
   search_configured: boolean;
-  model_configured: boolean;
   note: string;
 }
 

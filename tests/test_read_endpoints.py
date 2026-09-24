@@ -66,21 +66,13 @@ class TestAReadWritesNothing:
         ).fetchall()
         assert [tuple(row) for row in rows] == [("as-attached", "as-attached")]
 
-    def test_the_read_path_never_asks_the_model_or_writes_the_cache(
+    def test_the_read_path_never_writes_the_cache(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path
     ) -> None:
         monkeypatch.setattr(portal, "_cache", ExtractionCache(tmp_path))
-        asked: dict[str, object] = {}
-        real = portal.extract
 
-        def spy(data, filename="", cache=None, allow_model=True):
-            asked["allow_model"] = allow_model
-            return real(data, filename=filename, cache=cache, allow_model=allow_model)
-
-        monkeypatch.setattr(portal, "extract", spy)
         portal._reader_view(certificate("R0002"), "nptel.pdf")
 
-        assert asked["allow_model"] is False
         assert list(tmp_path.iterdir()) == []
 
     def test_a_file_is_read_once_per_process(self, monkeypatch: pytest.MonkeyPatch) -> None:

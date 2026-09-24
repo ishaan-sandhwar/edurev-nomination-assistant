@@ -360,12 +360,10 @@ def list_discovered(_: AdminSession) -> dict[str, Any]:
     """Every recipe the agent recorded, and what the agent has to work with."""
     from src.discovery import store as discovery_store
     from src.discovery.search import configured_search
-    from src.extraction import providers
 
     return {
         "recipes": [recipe.to_json() for recipe in discovery_store.list_recipes()],
         "search_configured": configured_search() is not None,
-        "model_configured": bool(providers.configured_providers()),
         "note": (
             "A recipe here confirms nothing until it is approved. Approval trusts the "
             "portal for every later certificate from exactly this issuer."

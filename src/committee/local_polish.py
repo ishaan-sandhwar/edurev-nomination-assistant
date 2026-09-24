@@ -1,24 +1,18 @@
-"""The note rewriter running on this machine, with no provider behind it.
+"""The model that rewrites notes, running on this machine.
 
-Stage A's cascade tries every free local route before it spends a token (design
-rules §6). The note rewriter had no such route: it went to a company on the first
-call or it did not run. That is the one place in the system where a student's own
-words - often the most personal text in a nomination - left the machine on a path
-with no local alternative, and where a free-tier daily quota could stop the
-feature outright.
+Every model call in the system comes here: the note rewriter, the claim drafter,
+the credential research and the syllabus expansion. A small instruct model, 4-bit,
+on the same card Stage C and Stage E already share. It costs nothing per call,
+answers under no daily quota, and a student's own words - often the most personal
+text in a nomination - never leave the machine.
 
-This closes that gap. A small instruct model, 4-bit, on the same card Stage C and
-Stage E already share.
-
-**It is not held to a lower standard than a hosted model.** The rewrite goes
-through exactly the same guard in ``polish`` - every web address and every guarded
-number must survive - and a local rewrite that drops one is discarded the same
-way. The only thing that changes is which machine answered.
+**Its answers are not trusted on its say-so.** A rewrite goes through the guard in
+``polish`` - every web address and every guarded number must survive - and one
+that drops any of them is discarded.
 
 Model-agnostic for the same reason ``src.agent.planner`` is: the prompt is
-rendered through the tokenizer's own chat template, and the answer is read by the
-same tolerant JSON parser the hosted providers are read with. Nothing here is
-tuned to one model family.
+rendered through the tokenizer's own chat template, and the answer is read by a
+tolerant JSON parser. Nothing here is tuned to one model family.
 """
 
 from __future__ import annotations
@@ -29,8 +23,7 @@ import re
 import threading
 import time
 
-# The same parser the hosted providers are read with, deliberately. A local model
-# fencing its JSON and a hosted one doing it should not be two behaviours.
+# The shared reply shape and its tolerant parser: small models often fence their JSON.
 from ..extraction.providers import ProviderReply, _loads
 from ..hardware import CPU_TIER, local_model_choice
 
@@ -56,7 +49,7 @@ TORCH_DTYPES = ("float32", "float16", "bfloat16")
 # length, the claims list adds a few hundred characters, and JSON punctuation the
 # rest. Truncation here does not produce a short rewrite - it produces an
 # unparseable object, which reads as "the model refused" when it is only "the
-# model ran out of room". Same lesson as MAX_OUTPUT_TOKENS in providers.py.
+# model ran out of room".
 MAX_POLISH_TOKENS = 1200
 
 # What one note can actually need, as a multiple of the note's own length: the
@@ -109,10 +102,10 @@ _STOP_CHECK_EVERY = 16
 # how a second one runs out of memory rather than simply waiting its turn.
 _GENERATE = threading.Lock()
 
-# Appended to the shared system prompt. The hosted providers get the schema
-# enforced server-side; a local model gets it as an instruction, because there is
-# no server here to enforce one. The fields are written out as a sentence rather
-# than dumped as JSON Schema: small models follow prose more reliably than a spec.
+# Appended to the shared system prompt. A local model gets the shape as an
+# instruction, because there is no server here to enforce a schema. The fields are
+# written out as a sentence rather than dumped as JSON Schema: small models follow
+# prose more reliably than a spec.
 SCHEMA_INSTRUCTION = """
 
 Reply with one JSON object and nothing else. No explanation before or after it, no
@@ -166,7 +159,7 @@ def warm() -> bool:
 
     Never raises: a warm-up that fails has cost the server nothing it did not
     already risk, because ``respond`` loads lazily anyway and reports its own
-    failure through the provider loop.
+    failure to its caller.
     """
     polisher = local_polisher()
     if polisher is None:
@@ -231,9 +224,9 @@ def _object_closed(text: str) -> bool:
 class LocalPolisher:
     """A small instruct model rewriting one note, running on this machine.
 
-    Presents the same three members the hosted providers do - ``name``,
-    ``fast_model()`` and ``respond()`` - so the loop in ``polish`` does not know or
-    care which kind of thing answered it.
+    Presents three members - ``name``, ``fast_model()`` and ``respond()`` - which
+    is all ``polish`` and the other callers use, so a test can stand in for it
+    without loading any weights.
 
     The model is loaded on first use, never at import. The API imports this
     module; a server that starts should not pull 2 GB into VRAM for a request that
@@ -328,13 +321,12 @@ class LocalPolisher:
         model: str,
         instruction: str | None = None,
     ) -> ProviderReply:
-        """Rewrite the note, in the shape a hosted provider would have returned.
+        """Rewrite the note and return the answer as a ``ProviderReply``.
 
-        ``schema`` is accepted and unused: the shape is carried to a local model as
+        ``schema`` is accepted and unused: the shape is carried to the model as
         SCHEMA_INSTRUCTION instead, because there is no server here to enforce one.
-        The parameter stays in the signature so this remains substitutable for a
-        provider without the caller special-casing it. ``instruction`` replaces
-        that sentence for a caller asking for a different object.
+        The parameter documents the shape at the call site. ``instruction``
+        replaces that sentence for a caller asking for a different object.
         """
         with _GENERATE:
             return self._respond(system, prompt, instruction or SCHEMA_INSTRUCTION)
@@ -461,7 +453,7 @@ class LocalPolisher:
 
 
 # One instance, so loaded weights survive across notes rather than being paged in
-# per request. Mirrors REGISTRY in providers.py.
+# per request.
 _POLISHER: LocalPolisher | None = None
 
 

@@ -3,7 +3,7 @@
 `docs/data_gaps.md` §7 sets out the gap this closes. The published criteria do not
 say whether one achievement may support more than one benefit - the only reuse
 limit anywhere is a per-term application cap on Recognition of Prior Learning
-(`criteria.md` §7 item 5). The project notes §4 forbids inventing the missing rule, so
+(`criteria.md` §7 item 5). Design rules §13 forbids inventing the missing rule, so
 nothing here decides that a second claim is disallowed. It reports that an earlier
 one exists, and leaves the rule to the desk that holds it.
 

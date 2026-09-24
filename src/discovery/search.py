@@ -7,14 +7,13 @@ of this issuer should look like - the issuer's name in its own domain, a
 verification word in the address - aggregators are dropped outright, and an
 address that may not be opened is never ranked at all.
 
-Tavily is used when ``TAVILY_API_KEY`` is set. Without it the agent does not
-search: the portal address comes from the document's QR code, or from a person.
+The search is free and needs no API key: DuckDuckGo's public HTML page, topped
+up by probing the addresses an issuer's portal usually sits at (``LocalSearch``).
 """
 
 from __future__ import annotations
 
 import logging
-import os
 import re
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -23,9 +22,6 @@ from src.discovery.safety import address_problem, host_of, registrable_domain
 
 logger = logging.getLogger(__name__)
 
-TAVILY_ENV = "TAVILY_API_KEY"
-TAVILY_URL = "https://api.tavily.com/search"
-TAVILY_TIMEOUT_SECONDS = 20.0
 MAX_RESULTS = 8
 
 # Sites that carry pages about certificates and are never an issuer's portal.
@@ -102,40 +98,6 @@ class PortalSearch(Protocol):
     """Anything that turns a query into results."""
 
     def search(self, query: str) -> list[SearchHit]: ...
-
-
-class TavilySearch:
-    """Tavily's search API. The key is read from the environment and never logged."""
-
-    def __init__(self, api_key: str, client: Any | None = None) -> None:
-        self._api_key = api_key
-        self._client = client
-
-    def search(self, query: str) -> list[SearchHit]:
-        """Up to ``MAX_RESULTS`` results for one query."""
-        import httpx
-
-        client = self._client or httpx.Client(timeout=TAVILY_TIMEOUT_SECONDS)
-        try:
-            response = client.post(
-                TAVILY_URL,
-                json={"query": query, "max_results": MAX_RESULTS, "search_depth": "basic"},
-                headers={"Authorization": f"Bearer {self._api_key}"},
-            )
-            response.raise_for_status()
-            results = response.json().get("results", [])
-        finally:
-            if self._client is None:
-                client.close()
-        return [
-            SearchHit(
-                title=str(item.get("title") or ""),
-                url=str(item.get("url") or ""),
-                snippet=str(item.get("content") or "")[:300],
-            )
-            for item in results
-            if isinstance(item, dict) and item.get("url")
-        ]
 
 
 class DuckDuckGoHtmlSearch:
@@ -298,9 +260,8 @@ class LocalSearch:
 
 
 def configured_search() -> PortalSearch:
-    """Tavily when its key is set; otherwise free local search."""
-    key = os.environ.get(TAVILY_ENV, "").strip()
-    return TavilySearch(key) if key else LocalSearch()
+    """The free local search. No key, no account."""
+    return LocalSearch()
 
 
 def query_for(issuer_name: str) -> str:

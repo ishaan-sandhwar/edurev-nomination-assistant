@@ -5,16 +5,15 @@ from the identifier. A **form** recipe types the identifier into the portal's
 own form. Both say where on the resulting page the answer appears.
 
 The schema is closed and every address in it must sit on the portal's own
-registrable domain. That check does not trust the model: a page can carry text
-addressed to the model, and a recipe that sends the next student's identifier to
-someone else's server is the one failure this schema exists to make impossible.
+registrable domain (``parse_recipe``). A page can carry text addressed to whatever
+reads it, and a recipe that sends the next student's identifier to someone else's
+server is the one failure this schema exists to make impossible.
 """
 
 from __future__ import annotations
 
 import re
 from enum import Enum
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -87,56 +86,6 @@ class DiscoveredRecipe(BaseModel):
         if self.kind is RecipeKind.URL:
             return self.url_template.replace(IDENTIFIER_PLACEHOLDER, certificate_id.strip())
         return self.portal_url
-
-
-# The schema a model answers against. Written out rather than generated so every
-# provider's strict JSON mode accepts it: all keys required, no extras.
-RECIPE_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": [
-        "kind",
-        "portal_url",
-        "url_template",
-        "input_selector",
-        "name_selector",
-        "submit_selector",
-        "result_selector",
-        "rationale",
-    ],
-    "properties": {
-        "kind": {"type": "string", "enum": ["url", "form"]},
-        "portal_url": {"type": "string", "description": "The portal page this recipe starts from."},
-        "url_template": {
-            "type": "string",
-            "description": (
-                "For kind=url only: the per-record address with {certificate_id}. Else empty."
-            ),
-        },
-        "input_selector": {
-            "type": "string",
-            "description": "For kind=form: CSS selector of the field that takes the identifier.",
-        },
-        "name_selector": {
-            "type": "string",
-            "description": (
-                "CSS selector of a field asking for the holder's name, if the form has one. "
-                "Else empty."
-            ),
-        },
-        "submit_selector": {
-            "type": "string",
-            "description": "CSS selector of the button that submits. Empty to press Enter.",
-        },
-        "result_selector": {
-            "type": "string",
-            "description": (
-                "CSS selector of the element the answer appears in. Empty for the whole page."
-            ),
-        },
-        "rationale": {"type": "string", "description": "One sentence on why these selectors."},
-    },
-}
 
 
 def parse_recipe(payload: object, portal_url: str) -> tuple[DiscoveredRecipe | None, str]:

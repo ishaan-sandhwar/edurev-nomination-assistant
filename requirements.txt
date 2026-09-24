@@ -22,13 +22,6 @@ opencv-python>=4.9        # QR decoding. Arrives with rapidocr; named here becau
 pypdfium2>=4.30           # rasterises a scanned PDF so OCR can read it
 python-dotenv>=1.0
 
-# Stage A - vision providers. At least one is needed to read a scan that OCR
-# could not; none of them is needed for anything else. Install only the one
-# whose key you hold - a provider whose SDK is missing is skipped, not an error.
-anthropic>=0.40
-# openai>=1.50
-# google-genai>=0.3
-
 # Stage E - the agent planner, running locally.
 # torch MUST come from the CUDA index or pip installs the CPU wheel and the GPU
 # sits idle. The tag below matches the build currently in this .venv (cu130);

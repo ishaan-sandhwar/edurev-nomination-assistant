@@ -1,14 +1,11 @@
 """Reading scanned documents locally, without a model and without a network.
 
-A scan is the one thing the free routes could not read: no text layer, so nothing
-for a pattern to match. The obvious answer was a vision model, which costs money
-per document and sends the page to a third party.
-
-OCR removes that necessity for the common case. A photographed NPTEL certificate
-becomes text on this machine, and once it is text the existing registry and
-generic patterns read it exactly as they read a digital PDF - for nothing. The
-vision model stays in the cascade for what OCR genuinely cannot handle: a bad
-photograph, an unusual layout, handwriting.
+A scan is the one thing the text routes cannot read: no text layer, so nothing
+for a pattern to match. OCR turns it into text on this machine - a photographed
+NPTEL certificate becomes text, and once it is text the existing registry and
+generic patterns read it exactly as they read a digital PDF, for nothing. What
+OCR genuinely cannot handle - a bad photograph, an unusual layout, handwriting -
+is left for a person to read. No page is sent anywhere.
 
 This changes the cost argument in design rules §6 in the project's favour.
 The claim was "most documents never reach a model". With OCR in front of it, the
@@ -31,7 +28,7 @@ import re
 logger = logging.getLogger(__name__)
 
 # Below this mean confidence the OCR read is treated as having failed, and the
-# document falls through to the vision model rather than producing bad values.
+# document is left for a person to read rather than producing bad values.
 MIN_MEAN_CONFIDENCE = 0.55
 
 # Below this many characters there is nothing worth passing to the patterns.
@@ -243,8 +240,8 @@ MIN_IDENTIFIER_LENGTH = 8
 # A certificate set in wide-tracked capitals comes back with its spaces dropped:
 # "Thiscertificateispresentedto" over "IshaanSandhwar" (the CodeXtreme certificate,
 # 2026-09-22). Every character is right, but "presented to" no longer matches and
-# "IshaanSandhwar" is one token, so the holder's name was reported missing and the
-# only remedy offered was a paid vision model. These are the phrases a holder's
+# "IshaanSandhwar" is one token, so the holder's name was reported missing. These
+# are the phrases a holder's
 # name hangs off; each is found with or without its spaces and written back with
 # them.
 _SPACED_PHRASES: tuple[str, ...] = (
@@ -331,7 +328,7 @@ def is_usable(text: str, confidence: float) -> bool:
     """Whether an OCR read is good enough to hand to the patterns.
 
     A poor read is worse than no read: it produces values that look extracted but
-    are wrong. Below either bar the document falls through to the vision model.
+    are wrong. Below either bar the document is left for a person to read.
     """
     return len(text) >= MIN_OCR_CHARS and confidence >= MIN_MEAN_CONFIDENCE
 
@@ -340,8 +337,8 @@ def engine_note() -> str:
     """What the OCR route is, for the console and the report."""
     if not available():
         return (
-            "OCR is not installed, so scans fall straight through to the vision model. "
-            "Install rapidocr-onnxruntime and pypdfium2 to read them locally instead."
+            "OCR is not installed, so scans cannot be read here and go to a person. "
+            "Install rapidocr-onnxruntime and pypdfium2 to read them on this machine."
         )
     return (
         "Scans are read locally with RapidOCR (ONNX, CPU) and never leave this machine. "

@@ -37,7 +37,7 @@ Three frictions suppress participation:
    **Who on the Committee reads it (2026-09-23).** The faculty added that the Head of School
    does not handle nominations: Heads of Department hold the Committee's work. So a submitted
    nomination is routed to one Head of Department - see "Routing to a Head of Department"
-   under §3. The Head of School still decides course mapping (the project notes §1).
+   under §3. The Head of School still decides course mapping (item 2 above).
 
 **The system prepares a nomination end to end. The student confirms and submits.** All
 approval authority stays with the committee.
@@ -318,24 +318,11 @@ One caveat belongs beside it: permission from the University is not the same thi
 compliance with India's Digital Personal Data Protection Act, 2023. A production deployment
 needs a stated retention period and a lawful purpose for these fields.
 
-**What reaches a hosted provider, path by path** (masking wired 23 September 2026):
-
-- **The note rewriter's hosted fallback** is sent the note with its identifiers masked.
-  `mask_pii` in `src/extraction/security.py` swaps email, phone, PAN, Aadhaar, IFSC, account
-  and registration numbers, and each word of the name on the student's account, for numbered
-  placeholders; the real values are put back into the answer on this machine. A rewrite that
-  loses or changes a placeholder is thrown away and the student's own text stands, the same
-  guard as a lost number. It is reached only when the local model is off or could not manage
-  the note; the local model reads the note as written, because it never leaves. What is not
-  masked: a name that is not on the account (a mentor's, a parent's), because a name is not
-  reliably detectable by rule. A Head of Department's benefit sentences go through the same
-  rewriter, masked by pattern.
-- **Stage A's vision route** sends the file itself, and only for a document with no usable text
-  layer that local OCR could not read either. An image cannot be pattern-masked at all.
-- **Claim drafts and the Stage E planner** have no hosted route; they run on the local model.
-
-Documents read locally never leave the machine, and with no provider key configured nothing
-leaves at all. That is the stronger guarantee, and the one to state.
+**Nothing reaches an outside AI service.** Every model runs on this machine: the note
+rewriter, claim drafts, credential research, syllabus expansion and the Stage E planner all
+use the local instruct model, and Stage A reads documents by layout, text layer and local
+OCR. A scan OCR cannot read is flagged for a person rather than sent anywhere. No API key is
+read, so there is no hosted route to mask identifiers for.
 
 ### Access control and audit
 
@@ -365,8 +352,8 @@ session and what is not claimed are in [`security.md`](security.md). In short:
 ### Implement now vs document only
 
 **Implemented:** file validation, prompt-injection defences, schema constraints, audit log,
-basic RBAC, the hardening above, and masking of a note's identifiers before a hosted provider.
-**Not covered:** a page image sent on the vision route, which cannot be pattern-masked.
+basic RBAC, the hardening above, and local-only models, so no document or note leaves the
+machine to be read.
 **Documented as production requirements:** encryption at rest, malware scanning, retention
 automation, full RBAC matrix.
 
@@ -374,21 +361,21 @@ automation, full RBAC matrix.
 
 ## 6. Cost
 
-Only three components can consume API tokens: Stage A's model fallback, Stage E's planner, and
-label generation. Stages B, C and D are free — embeddings run locally, Stage D is scikit-learn.
+Nothing consumes API tokens. Every stage runs on local hardware: embeddings and the instruct
+model on the GPU, Stage D in scikit-learn, and no API key is read anywhere (decided 24
+September 2026, when the last hosted routes were removed).
 
-**The system is designed to run entirely on local hardware.** That is a deployment property as
-much as a cost one: an institution adopting this should not inherit a per-nomination bill or a
-vendor dependency, and a student's certificate should not have to leave the machine it was
-uploaded to.
+**The system runs entirely on local hardware.** That is a deployment property as much as a
+cost one: an institution adopting this inherits no per-nomination bill and no vendor
+dependency, and a student's certificate never leaves the machine it was uploaded to.
 
 ### The extraction cascade
 
-    cache → known layout → PDF text layer → local OCR → vision model
+    cache → known layout → PDF text layer → local OCR
 
-The first four are free and local. Only the last costs anything, and it is reached only by a
-document local OCR genuinely cannot read. The route taken is recorded on every extraction, so
-the share of documents never reaching a model is **measured, not asserted**.
+All four are free and local. A document local OCR genuinely cannot read is flagged for a
+person to read. The route taken is recorded on every extraction, so the share each route
+carries is **measured, not asserted**.
 
 Level three — the known-certification registry — gives the system a property worth reporting:
 **cost per document falls as usage grows.** Once a provider's layout is described, every

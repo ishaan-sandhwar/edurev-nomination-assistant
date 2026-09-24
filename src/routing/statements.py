@@ -17,7 +17,7 @@ every time and says exactly what it found.
 What a sentence is, and is not: the Head of Department's own statement of how they
 would look at such a claim. It helps route a matching nomination to them and is
 shown to them beside it. It is not a published criterion, it grants nothing and it
-decides nothing (design rules §2, rule 1; the project notes §4 - the Guide stays the
+decides nothing (design rules §2, rule 1; §13 - the Guide stays the
 source of truth for rules).
 """
 
@@ -197,7 +197,7 @@ def _default_rewrite(text: str) -> str:
         return text
 
 
-# Replaced in the test suite, which must not load a model or reach a provider.
+# Replaced in the test suite, which must not load a model.
 rewrite: Callable[[str], str] = _default_rewrite
 
 

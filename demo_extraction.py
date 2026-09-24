@@ -3,12 +3,12 @@
     python demo_extraction.py                 # synthetic documents, no API key needed
     python demo_extraction.py data/raw        # every PDF/JPG/PNG in a directory
 
-The point of this script is the last table. design rules §6 claims that most
-documents never reach a model; this measures that claim on whatever documents it
-is pointed at, rather than asserting it.
+The point of this script is the last table: which route read each document,
+measured on whatever documents it is pointed at rather than asserted
+(design rules §6).
 
-Nothing here needs an API key. A document with a text layer is read locally and
-never leaves the machine.
+Nothing here needs an API key. Every route runs on this machine, and no document
+leaves it.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ from src.extraction.cache import ExtractionCache
 from src.extraction.pipeline import compare_with_claim, extract, supplied_document_codes
 from src.extraction.registry import registry_coverage
 from src.extraction.schema import Extraction, summarise_cost
-from src.extraction.vision import privacy_note, provider_note
 from src.schemas import Achievement, Category
 from tests.pdf_builder import (
     INJECTED_CERTIFICATE_TEXT,
@@ -37,8 +36,7 @@ from tests.pdf_builder import (
 READABLE_SUFFIXES = {".pdf", ".jpg", ".jpeg", ".png"}
 
 # A certificate that exists only as pixels - no text layer anywhere, which is what
-# a phone photograph of a printed certificate actually is. This is the document
-# that used to need a paid model call and now does not.
+# a phone photograph of a printed certificate actually is. Local OCR reads it.
 PHOTOGRAPHED_CERTIFICATE = [
     "NPTEL Online Certification",
     "Indian Institute of Technology Madras",
@@ -103,11 +101,6 @@ def main() -> None:
         nargs="?",
         help="a directory of real documents. Omit to use the synthetic set.",
     )
-    parser.add_argument(
-        "--allow-model",
-        action="store_true",
-        help="permit the vision model for scans (needs ANTHROPIC_API_KEY)",
-    )
     arguments = parser.parse_args()
 
     if arguments.directory:
@@ -128,7 +121,7 @@ def main() -> None:
     section("What was read")
     extractions = []
     for name, data in documents:
-        extraction = extract(data, name, cache=cache, allow_model=arguments.allow_model)
+        extraction = extract(data, name, cache=cache)
         extractions.append(extraction)
         show(extraction, DEMO_CLAIM)
 
@@ -142,7 +135,7 @@ def main() -> None:
         print(f"  {route:<14} {count:>3}  {share:>4.0%}  {bar}")
 
     section("Reading the same packet again")
-    repeat = [extract(data, name, cache=cache, allow_model=False) for name, data in documents]
+    repeat = [extract(data, name, cache=cache) for name, data in documents]
     print(summarise_cost(repeat).summary())
     print(cache.summary())
     print(
@@ -155,8 +148,6 @@ def main() -> None:
     print(f"Checklist entries these documents satisfy: {sorted(codes) or 'none'}")
     print(f"\n{registry_coverage()}")
     print(f"\n{ocr.engine_note()}")
-    print(f"\n{provider_note()}")
-    print(f"\n{privacy_note()}")
     print(
         "\nNothing here decides anything. Values are read, compared against the claim, and\n"
         "differences are flagged for a person (design rules, section 2)."

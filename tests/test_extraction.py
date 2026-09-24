@@ -76,9 +76,9 @@ def cache(tmp_path: Path) -> ExtractionCache:
     return ExtractionCache(tmp_path / "extraction")
 
 
-def read(data: bytes, name: str, cache: ExtractionCache, allow_model: bool = False):
-    """Run the cascade with the model switched off unless a test asks for it."""
-    return extract(data, name, cache=cache, allow_model=allow_model)
+def read(data: bytes, name: str, cache: ExtractionCache):
+    """Run the cascade against the test's own cache."""
+    return extract(data, name, cache=cache)
 
 
 class TestUploadValidation:
@@ -644,13 +644,13 @@ class TestHardRules:
 
 
 class TestProvidersNamedInTheCriteria:
-    """A certificate from a named provider must be read for free, not sent to a model.
+    """A certificate from a named provider must be read by its layout, not left to OCR.
 
     ``TestRegistry`` above checks that the layouts are well-formed. This checks
     something different and more specific: that the providers the University's own
     criteria accept are among them. A missing layout is not an error - the document
-    quietly falls through to OCR or to the vision model, costs tokens, and reads
-    less accurately than a pattern would have. Oracle was in that state while
+    quietly falls through to OCR, and reads less accurately than a pattern would
+    have. Oracle was in that state while
     criteria.md named it twice.
     """
 

@@ -39,22 +39,13 @@ OUTBOUND_GATES = (
     "VERIFICATION_LIVE_CHECK",
     "VERIFICATION_BROWSER_CHECK",
     "VERIFICATION_MAILBOX_CHECK",
-    # The discovery agent searches the web and opens portals; its search key alone
-    # is enough to send a query, so both go.
+    # The discovery agent searches the web and opens portals.
     "VERIFICATION_DISCOVERY",
-    "TAVILY_API_KEY",
     # Not a socket, but it loads a 3B model into the GPU from a mapping request.
     "MAPPING_QUERY_EXPANSION",
     # The research engine searches the web and loads the local model to read what
     # it finds (src/research/lookup.py).
     "CREDENTIAL_RESEARCH",
-    # A hosted vision model reads any upload the text layer and OCR could not, and
-    # a key in .env is all it takes: a short test PDF went to Gemini from the suite.
-    # tests/test_providers.py sets its own fake keys.
-    "ANTHROPIC_API_KEY",
-    "OPENAI_API_KEY",
-    "GEMINI_API_KEY",
-    "GOOGLE_API_KEY",
 )
 
 

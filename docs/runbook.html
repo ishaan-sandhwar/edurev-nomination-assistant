@@ -505,7 +505,7 @@
     </p>
     <div class="stamp">
       <span><b>Updated</b> 24 September 2026</span>
-      <span><b>Tests</b> 1,872 passing</span>
+      <span><b>Tests</b> 1,822 passing</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
       <span><b>Issuers</b> 21 of 21 routed, 1 checked by signature</span>
     </div>
@@ -626,8 +626,8 @@
               <td>Oracle, through the CertView share mail. Nothing arrives until the certificate has been shared to the inbox.</td>
             </tr>
             <tr>
-              <td><code>VERIFICATION_DISCOVERY=1</code> and <code>TAVILY_API_KEY</code></td>
-              <td>The discovery agent. With the switch on, an upload whose issuer nothing covers starts a background run, at most once a week per issuer. Without a Tavily key the agent never searches: it works only from a QR address or one the Internal Team gives it. The Internal Team&rsquo;s <b>Research this issuer</b> button runs it whatever the switch says.</td>
+              <td><code>VERIFICATION_DISCOVERY=1</code></td>
+              <td>The discovery agent. With the switch on, an upload whose issuer nothing covers starts a background run, at most once a week per issuer. Its web search is free and needs no key (DuckDuckGo&rsquo;s public page); a QR address, or one the Internal Team gives it, skips the search. The Internal Team&rsquo;s <b>Research this issuer</b> button runs it whatever the switch says.</td>
             </tr>
             <tr>
               <td><code>CREDENTIAL_RESEARCH=1</code></td>
@@ -1174,7 +1174,7 @@
           <tbody>
             <tr>
               <td>A — document understanding</td>
-              <td>Cascade: patterns → OCR → vision model</td>
+              <td>Cascade: patterns → OCR → a person</td>
               <td><span class="chip chip--met">working</span></td>
             </tr>
             <tr>
@@ -1322,12 +1322,11 @@
       </div>
 
       <div class="callout">
-        <p class="callout__label">One more, if the provider question comes up</p>
+        <p class="callout__label">One more, if the AI-company question comes up</p>
         <p>
-          Three providers are supported and chosen from environment variables only — no
-          network probe to discover which key works. Right now only the Gemini key is
-          populated on this machine, so that is what answers. The seam is real, the other
-          two slots are simply empty.
+          There is none. Every model runs on this laptop &mdash; the local Qwen model on the
+          GPU &mdash; and no API key is read anywhere. Nothing costs money per nomination and
+          nothing depends on an outside service.
         </p>
       </div>
     </section>
@@ -1502,17 +1501,16 @@
             here, held out by whole template rather than at random — the difference is 1.000
             against 0.639 on the same model, which is exactly why grouped evaluation is
             mandatory. The retriever is fine-tuned with hard negatives mined from its own
-            first-round errors. A vision model reads documents; that is one stage of six.
+            first-round errors. Documents are read by layout, text and local OCR; that is one stage of six.
           </p>
         </div>
 
         <div>
-          <p class="qa__q">Why are you tied to one AI company?</p>
+          <p class="qa__q">Which AI company does this depend on?</p>
           <p class="qa__a">
-            You are not. Anthropic, OpenAI and Gemini are all supported behind one resolver,
-            selected from environment variables, with fatal failures demoting a provider and
-            transient ones retrying it where it is. Only one key happens to be filled in on
-            this laptop.
+            None. Every model runs on this laptop&rsquo;s GPU &mdash; a local Qwen instruct model
+            for writing, sentence-transformers for course mapping, a trained classifier for page
+            types &mdash; and no API key is read anywhere. There is no per-nomination bill.
           </p>
         </div>
 
@@ -1528,13 +1526,12 @@
             signature crops, stays with the nomination (decided 22 Sep 2026).
           </p>
           <p class="qa__a">
-            If asked what leaves the laptop, be exact. A document with a text layer, or one
-            local OCR can read, never leaves it. A scan neither can read goes to the
-            configured vision provider as an image, and a note goes to a hosted provider only
-            when the local model cannot rewrite it. That note goes masked: phone, email, PAN,
-            Aadhaar, IFSC, account and registration numbers and the student&rsquo;s own name are
-            swapped for placeholders and put back on the laptop. The image on the vision route
-            cannot be masked, so do not say that everything is.
+            If asked what leaves the laptop: no document and no note goes to any AI service.
+            Every model runs on it. A scan local OCR cannot read is flagged for a person to read,
+            not sent anywhere. The outside requests that remain are not AI: checking a
+            certificate on its issuer&rsquo;s own page, the free web search and page reads for
+            issuer discovery and credential research, and the CertView mailbox &mdash; each a
+            switch that is off unless set.
           </p>
         </div>
 
@@ -1592,6 +1589,21 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">24 Sep 2026 (evening)</div>
+          <p class="log__what">
+            <b>Fully local: no API key anywhere.</b> Every model now runs on this laptop &mdash; the
+            Qwen instruct model on the GPU, sentence-transformers, the trained page classifier &mdash;
+            and nothing is sent to an outside AI service. Removed: the hosted vision route for scans
+            (a scan local OCR cannot read is now flagged for a person), the note rewriter&rsquo;s
+            hosted fallback and the identifier masking it needed, the discovery agent&rsquo;s hosted
+            recipe writer (the rule-based reader writes every recipe), Tavily search (DuckDuckGo
+            needs no key), and the provider SDK and key settings. The Discovery page loses its
+            &ldquo;Reading help&rdquo; chip. Code comments now cite the design rules for every rule.
+            The end-to-end server test pins <code>POLISH_WARM=0</code>, so a developer&rsquo;s
+            <code>.env</code> cannot make its startup outlast the wait. <b>1,822 tests.</b>
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">24 Sep 2026 (afternoon)</div>
           <p class="log__what">

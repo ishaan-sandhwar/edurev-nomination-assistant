@@ -1,14 +1,15 @@
-"""The extraction cascade: cheapest route first, model last.
+"""The extraction cascade: cheapest route first, every route on this machine.
 
-A document is tried against four routes in order, and the first one that fills the
-schema wins:
+A document is tried against these routes in order, and the first one that fills
+the schema wins:
 
-    cache  ->  known layout  ->  the PDF's own text layer  ->  a vision model
+    cache  ->  known layout  ->  the PDF's own text layer  ->  local OCR
 
-The first three are free. Only the fourth costs tokens, and it is reached only by
-a document that is genuinely a scan or a photograph. That ordering is the whole of
-design rules §6's cost argument, and because the route taken is recorded on
-every extraction, the resulting claim is measured rather than asserted.
+All of them run here and none of them costs anything. A scan or a photograph that
+local OCR cannot read is not sent anywhere: it comes back unread, with a flag
+asking a person to read it. Because the route taken is recorded on every
+extraction, the share of documents each route carries is measured rather than
+asserted (design rules §6).
 
 The cascade also decides nothing. It reads values, compares them against what the
 student said, and flags the differences. It never overwrites a claim with what it
@@ -549,14 +550,8 @@ def extract(
     data: bytes,
     filename: str = "",
     cache: ExtractionCache | None = None,
-    allow_model: bool = True,
 ) -> Extraction:
-    """Read one uploaded file, taking the cheapest route that works.
-
-    ``allow_model`` exists so a run can be forced to stay free - useful in tests,
-    in CI, and when demonstrating that the text path carries most documents on its
-    own.
-    """
+    """Read one uploaded file, taking the cheapest route that works."""
     cache = cache or ExtractionCache()
     identifier = document_id(data)
     label = redacted_label(filename, identifier)
@@ -633,7 +628,7 @@ def extract(
 
         # No holder's name on a page that should carry one: look again, harder,
         # before anyone is told the name is missing. Same engine, same machine,
-        # bigger picture - never the paid model (ocr.read_enlarged).
+        # bigger picture (ocr.read_enlarged).
         if _worth_a_deeper_read(extraction):
             deeper = ocr.read_enlarged(data, verdict.detected_kind)
             if deeper is not None:
@@ -665,21 +660,6 @@ def extract(
             factor=ocr_confidence,
             evidence=how_read,
         )
-    elif allow_model:
-        from src.extraction.vision import read_with_model
-
-        extraction = read_with_model(data, kind=verdict.detected_kind, label=label)
-        extraction = Extraction(
-            document_id=identifier,
-            route=extraction.route,
-            document_type=extraction.document_type,
-            fields=extraction.fields,
-            flags=extraction.flags,
-            page_count=page_count,
-            tokens_used=extraction.tokens_used,
-            source_label=label,
-        )
-        flags.extend(extraction.flags)
     else:
         extraction = Extraction(
             document_id=identifier,
@@ -693,8 +673,8 @@ def extract(
                 kind=FlagKind.MISSING_INPUT,
                 code="NEEDS_MODEL_READ",
                 message=(
-                    "This file is a scan or a photo that could not be read here, and the "
-                    "online reading service is switched off. A person will read it."
+                    "This file is a scan or a photo that could not be read on this "
+                    "machine. A person will read it."
                 ),
                 source=label,
             )

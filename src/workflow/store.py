@@ -173,7 +173,7 @@ CREATE TABLE IF NOT EXISTS issuer_captures (
 --
 -- It records; it does not rule. The guide does not say whether one achievement
 -- may support more than one benefit, so nothing reads this table and decides a
--- second claim is disallowed (the project notes §4).
+-- second claim is disallowed (design rules §13).
 --
 -- ``student_id`` is here only so a report can say whether the earlier nomination
 -- was the same student's. It is already the pseudonymous handle every other

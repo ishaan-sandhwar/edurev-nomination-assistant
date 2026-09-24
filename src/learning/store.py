@@ -225,7 +225,7 @@ class LearningStore:
         The whole of the category prior. Accepted only: a returned or rejected
         nomination says nothing reliable about where the document belonged, and
         counting it as evidence against a category would turn one committee's
-        reasons into a rule nobody published (the project notes §4).
+        reasons into a rule nobody published (design rules §13).
         """
         clauses = ["outcome = 'accepted'"]
         values: list[str] = []

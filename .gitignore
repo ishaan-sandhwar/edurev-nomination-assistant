@@ -1,4 +1,4 @@
-# --- Institutional / personal data: NEVER commit (the project notes section 13) ---
+# --- Institutional / personal data: NEVER commit (design rules §13) ---
 # Contents are ignored but the directories survive a clone, so the layout is
 # reproducible. Note: excluding "data/raw/" outright would stop git descending
 # into it, and the .gitkeep negation below would never be reached.

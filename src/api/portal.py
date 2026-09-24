@@ -227,9 +227,7 @@ def _reader_view(body: bytes, label: str) -> _ReaderView:
             _reader_views.move_to_end(key)
             return view
 
-    extraction = extract(
-        body, filename=label, cache=_ReadOnlyCache(_cache.directory), allow_model=False
-    )
+    extraction = extract(body, filename=label, cache=_ReadOnlyCache(_cache.directory))
     dossier = extract_dossier(_printed_text(body))
     view = _ReaderView(
         extraction=extraction,
@@ -1107,20 +1105,9 @@ def rewrite_note(session: StudentSession, request: NoteRewriteRequest) -> dict[s
     Behind a student session because it costs a model call, not because the text
     is sensitive. Nothing here is written or kept: the reply goes to the student,
     who accepts it or edits it, and only then does it travel with a draft
-    (design rules §2, rule 3). The name on the student's account is masked, with
-    the identifiers, before a hosted provider sees the note.
+    (design rules §2, rule 3). The local model reads it on this machine.
     """
-    return polished_to_json(polish_note(request.text, names=_own_names(session)))
-
-
-def _own_names(session: Session) -> tuple[str, ...]:
-    """The name on the signed-in student's account, or nothing when there is none."""
-    try:
-        account = get_accounts().by_subject(session.subject_id, Role.STUDENT)
-    except Exception as error:  # a locked table must not stop a note being rewritten
-        logger.info("Account lookup for masking failed: %s", type(error).__name__)
-        return ()
-    return (account.display_name,) if account is not None and account.display_name else ()
+    return polished_to_json(polish_note(request.text))
 
 
 def _confirmed_note(request: NominationRequest) -> tuple[str, str]:
@@ -1965,7 +1952,7 @@ def _with_held_readings(
 # spend a submission on it.
 #
 # What is not known: any published rule saying so. It is in neither supplied
-# document, and the project notes §4 is explicit that an unpublished practice is recorded
+# document, and design rules §13 is explicit that an unpublished practice is recorded
 # rather than encoded. One account is also one account - it does not establish
 # that every category, or every Incharge, treats reuse the same way.
 #

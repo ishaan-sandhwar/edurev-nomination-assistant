@@ -95,11 +95,11 @@ def _read(source: str | Path | bytes) -> tuple[bytes, str]:
 
 
 def _printed_holder(data: bytes, filename: str) -> str:
-    """The holder name Stage A reads off the page, with the model route off."""
+    """The holder name Stage A reads off the page."""
     from src.extraction.pipeline import extract
 
     try:
-        return extract(data, filename=filename, allow_model=False).value("holder_name") or ""
+        return extract(data, filename=filename).value("holder_name") or ""
     except Exception as error:  # noqa: BLE001 - an unread page is simply no name
         logger.info("Printed name could not be read: %s", type(error).__name__)
         return ""

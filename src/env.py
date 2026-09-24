@@ -1,7 +1,7 @@
 """Read the .env file into the process environment.
 
-Every key the system might use - a vision provider's, the agent's model name, the
-cache directory - is read from ``os.environ`` at the point of use. Without this,
+Every setting the system reads - the agent's model name, the cache directory, the
+portal's switches - is read from ``os.environ`` at the point of use. Without this,
 a key written into ``.env`` is a key the process never sees, and the README's
 "copy .env.example to .env" step would silently do nothing.
 
@@ -25,8 +25,8 @@ _loaded = False
 def load() -> None:
     """Read .env into the environment, once. A variable already set wins.
 
-    Shell precedence is deliberate: ``VISION_PROVIDER=gemini python demo.py``
-    must override whatever the file says, so a one-off run needs no edit.
+    Shell precedence is deliberate: ``POLISH_LOCAL=off`` set in the shell must
+    override whatever the file says, so a one-off run needs no edit.
     """
     global _loaded
     if _loaded:

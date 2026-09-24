@@ -18,7 +18,7 @@ and is audited.
 **The three undocumented categories seed nothing.** Social Media Presence,
 Co-curricular / Extra-curricular and Earn Extra Credits appear on the portal with
 no published criteria (docs/data_gaps.md §2). Inventing a placeholder benefit for
-them would be exactly the invention the project notes §4 forbids, and it would hide the
+them would be exactly the invention design rules §13 forbids, and it would hide the
 gap this project exists to surface. They come up empty, and the panel says why.
 """
 
