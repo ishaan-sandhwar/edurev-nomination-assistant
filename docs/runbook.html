@@ -504,8 +504,8 @@
       there are good answers for all of them.
     </p>
     <div class="stamp">
-      <span><b>Updated</b> 23 September 2026</span>
-      <span><b>Tests</b> 1,797 passing</span>
+      <span><b>Updated</b> 24 September 2026</span>
+      <span><b>Tests</b> 1,870 passing</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
       <span><b>Issuers</b> 21 of 21 routed, 1 checked by signature</span>
     </div>
@@ -1589,6 +1589,46 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">24 Sep 2026</div>
+          <p class="log__what">
+            <b>A payment receipt sets a certificate&rsquo;s fee.</b> A certificate whose fee is printed nowhere
+            now shows <b>Upload the receipt</b> on its card. A page that calls itself a payment receipt, fee
+            receipt, order receipt or tax invoice is read on this machine for the amount paid (the
+            total&rsquo;s line, or the one amount it prints), and that amount becomes the certificate&rsquo;s exam
+            fee, shown as &ldquo;as paid, from the receipt uploaded with it&rdquo;. It never replaces a fee the
+            catalogue or the lookup already knows. A receipt uploaded on a checklist row instead is paired
+            without asking only when one certificate waits for a fee and the receipt names that
+            certificate&rsquo;s issuer. Otherwise the form asks which certificate it paid for, with <b>None of
+            these</b>, because a semester fee receipt pays for none. Removing the receipt takes its amount
+            off the certificate. A receipt answers no checklist requirement, suggests no category, is asked
+            of no issuer, never names the claim, and routing reads it as administrative. Receipts are typed
+            after the keyword table, not inside it, so the classifier&rsquo;s reported baseline is unchanged.
+            Checked live on a copy of the database (deleted after): the card upload, the automatic pairing,
+            <b>None of these</b> and removal. Two fixes on the way: a page&rsquo;s payment details read
+            &ldquo;Rs 12,500&rdquo; as &#8377;12, and the test suite reached a hosted vision model through a key in
+            <code>.env</code> (a short test PDF had gone to Gemini). 41 new tests.
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">23 Sep 2026 (before midnight)</div>
+          <p class="log__what">
+            <b>Five fixes and one feature.</b> A certificate printing &ldquo;Course Duration: 40 hours&rdquo; had
+            its title read as &ldquo;Duration&rdquo;, and research priced a credential by that name: a field
+            label is never a title now, and nothing without both an issuer and a title is looked up. A note
+            is masked before a hosted provider sees it: email, phone, PAN, Aadhaar, IFSC, account and
+            registration numbers and the name on the account become placeholders, put back on this machine
+            (a page image on the vision route is still sent as it is). Design rules &sect;5 no longer claims a
+            sandbox or a malware scan; both are listed as production requirements. A returned draft can be
+            edited: <b>Edit this draft</b> opens it in the Prepare form, saving replaces it, and a page left
+            out comes off it. From the 21 September QA: on a phone the sign-in form comes first with 16px
+            fields, touch targets are 44px, the duplicate category card is gone and a provider&rsquo;s raw error
+            is never shown. Checklists follow the Manual for 10% Attendance (an examination list and an
+            activity list), Duty Leave (result card, proof of preparation, proof of achievement) and Revenue
+            (the undertaking above &#8377;1,25,000). The Manual&rsquo;s &ldquo;application form&rdquo; is not
+            encoded: whether it is its own form or the UMS application is still an open question.
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">23 Sep 2026 (late night)</div>
           <p class="log__what">
