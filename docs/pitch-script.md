@@ -246,6 +246,7 @@ The "Demo accounts" box under the sign-in form fills these for you.
 |---|---|---|
 | Student — Ishaan Sandhwar | `12416912` | `EDU-DEMO-0417` |
 | Head of Department — Dr. Neha Kapoor | `hod.cse` | `EDU-DEMO-HOD1` |
+| Head of Department — Dr. Anil Bhatia | `hod.eee` | `EDU-DEMO-HOD2` |
 | Head of School — Dr. Rajiv Menon | `hos.cse` | `EDU-DEMO-HOS1` |
 | Faculty Member — Mr. Arjun Mehta | `faculty.cse` | `EDU-DEMO-FAC1` |
 | Incharge — NPTEL / Proctored MOOC | `incharge.nptel` | `EDU-INCH-NPTL` |

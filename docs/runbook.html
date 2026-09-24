@@ -679,7 +679,7 @@
           </thead>
           <tbody>
             <tr><td>Student &mdash; Ishaan Sandhwar</td><td><code>12416912</code></td><td><code>EDU-DEMO-0417</code></td><td>Prepare a nomination, attach evidence, save a draft, submit</td></tr>
-            <tr><td>Committee &mdash; Head of Department</td><td><code>hod.cse</code></td><td><code>EDU-DEMO-HOD1</code></td><td>First review; pass on or return with a reason. Also <code>hos.cse</code> / <code>EDU-DEMO-HOS1</code> (Head of School) and <code>faculty.cse</code> / <code>EDU-DEMO-FAC1</code> (Faculty Member)</td></tr>
+            <tr><td>Committee &mdash; Head of Department</td><td><code>hod.cse</code></td><td><code>EDU-DEMO-HOD1</code></td><td>First review; pass on or return with a reason. Also <code>hod.eee</code> / <code>EDU-DEMO-HOD2</code> (a second Head of Department, for routing), <code>hos.cse</code> / <code>EDU-DEMO-HOS1</code> (Head of School) and <code>faculty.cse</code> / <code>EDU-DEMO-FAC1</code> (Faculty Member)</td></tr>
             <tr><td>Category Incharge</td><td><code>incharge.nptel</code>, <code>incharge.grade</code>, <code>incharge.attendance</code>, <code>incharge.rpl</code>&hellip;</td><td><code>EDU-INCH-NPTL</code>, <code>-GRAD</code>, <code>-ATTN</code>, <code>-RPLX</code>&hellip;</td><td>Final decision on what the Committee passed on, in that one category; download the decision sheet</td></tr>
             <tr><td>Internal Team</td><td><code>team.admin</code></td><td><code>EDU-DEMO-TEAM</code></td><td>People and access, the benefit catalogue, and the verification methods the agent finds</td></tr>
           </tbody>
@@ -1592,6 +1592,22 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">24 Sep 2026 (afternoon)</div>
+          <p class="log__what">
+            <b>Plain words everywhere, ahead of the move into UMS.</b> Students and reviewers no longer
+            meet the build&rsquo;s own language: no section numbers from this project&rsquo;s files, no
+            internal type names, no confidence percentages beside each value, no file names that were
+            content codes, no model names beside course suggestions, and no &ldquo;demo record&rdquo;
+            &mdash; it reads &ldquo;a sample record (UMS not connected yet)&rdquo; until UMS is. Badges say
+            &ldquo;Confirmed by the issuer&rdquo;, &ldquo;Can be checked with the issuer&rdquo;, &ldquo;Compare
+            with the other documents&rdquo;. The sections of the criteria each rule comes from stay beside
+            it in the code. Also today: the Internal Team page opens one section at a time from a bar at
+            the top; a second demo Head of Department (<code>hod.eee</code>, Dr. Anil Bhatia) for
+            showing routing; and <code>serve.py --red-team</code>, which switches every published demo
+            account off for that run without touching <code>.env</code>.
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">24 Sep 2026</div>
           <p class="log__what">

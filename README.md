@@ -197,6 +197,7 @@ terminal: `python scripts/issue_access_code.py create --role admin --login-id te
 |---|---|---|
 | Student — Ishaan Sandhwar | `12416912` | `EDU-DEMO-0417` |
 | Committee — Head of Department / Head of School / Faculty Member | `hod.cse` / `hos.cse` / `faculty.cse` | `EDU-DEMO-HOD1` / `-HOS1` / `-FAC1` |
+| Committee — a second Head of Department, for routing demos | `hod.eee` | `EDU-DEMO-HOD2` |
 | Category Incharge, one per category | `incharge.nptel`, `incharge.grade`, `incharge.attendance`, … | `EDU-INCH-NPTL`, `-GRAD`, `-ATTN`, … |
 | Internal Team | `team.admin` | `EDU-DEMO-TEAM` |
 
