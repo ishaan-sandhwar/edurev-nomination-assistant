@@ -156,7 +156,7 @@ export function IdentityPanel({ identity, cgpa, attendance, photo, recordMatch }
      saying "UMS" over it would tell a reviewer a check had been done that had not.
      The server flips record_source when the seam reads UMS; nothing here changes. */
   const onUms = recordMatch?.record_source === "ums";
-  const recordName = onUms ? "UMS record" : "demo record";
+  const recordName = onUms ? "UMS record" : "sample record";
 
   const isMatchAvailable = Boolean(recordMatch && !recordMatch.summary.no_record_available);
   const isFullMatch = Boolean(isMatchAvailable && recordMatch!.summary.matched === recordMatch!.summary.total);
@@ -176,11 +176,11 @@ export function IdentityPanel({ identity, cgpa, attendance, photo, recordMatch }
         </div>
         {isFullMatch ? (
           <span className="chip chip--met">
-            {onUms ? "✓ UMS Record Verified" : "✓ Matches demo record · UMS link pending"}
+            {onUms ? "✓ Matches UMS" : "✓ Matches the sample record (UMS not connected yet)"}
           </span>
         ) : hasDiscrepancy ? (
           <span className="chip chip--gap">
-            {onUms ? "⚠️ Discrepancy with UMS" : "⚠️ Differs from the demo record"}
+            {onUms ? "⚠️ Differs from UMS" : "⚠️ Differs from the sample record"}
           </span>
         ) : recordMatch?.summary.no_record_available ? (
           <span className="chip chip--unknown">
@@ -259,8 +259,8 @@ export function IdentityPanel({ identity, cgpa, attendance, photo, recordMatch }
       <p className="fineprint">
         {isFullMatch
           ? onUms
-            ? `Verified against institutional UMS database (${identity.registration_number}). Identity and academic standing match record exactly.`
-            : `Compared with the demo record this prototype holds (${identity.registration_number}), not with UMS. Identity and academic standing match it; the UMS link is pending.`
+            ? `Compared with UMS (${identity.registration_number}). Name, registration number and standing match.`
+            : `Compared with a sample record (${identity.registration_number}), not with UMS yet. Name, registration number and standing match it.`
           : hasDiscrepancy
           ? `Stated values differ from the ${recordName}. Review before making a decision.`
           : "Stated by the student. The “To verify” column on the left is where you review institutional standing."}

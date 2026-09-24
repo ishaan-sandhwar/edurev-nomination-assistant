@@ -263,7 +263,7 @@ class DomainProberSearch:
                             SearchHit(
                                 title=f"{primary.title()} Verification Portal",
                                 url=url,
-                                snippet=f"Direct verification endpoint on {host}",
+                                snippet=f"Direct verification website on {host}",
                             )
                         )
                         if len(hits) >= 2:

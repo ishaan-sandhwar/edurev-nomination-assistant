@@ -67,10 +67,10 @@ class VerificationTier(str, Enum):
     def label(self) -> str:
         """The badge text a reviewer sees."""
         return {
-            VerificationTier.ISSUER_CONFIRMED: "Issuer-confirmed",
-            VerificationTier.ISSUER_CHECKABLE: "Checkable at issuer",
-            VerificationTier.CROSS_DOCUMENT: "Cross-document only",
-            VerificationTier.ATTESTED_ONLY: "Attested only",
+            VerificationTier.ISSUER_CONFIRMED: "Confirmed by the issuer",
+            VerificationTier.ISSUER_CHECKABLE: "Can be checked with the issuer",
+            VerificationTier.CROSS_DOCUMENT: "Compare with the other documents",
+            VerificationTier.ATTESTED_ONLY: "On the issuer's word",
         }[self]
 
     @property
@@ -78,20 +78,19 @@ class VerificationTier(str, Enum):
         """One line telling a reviewer what the badge does and does not mean."""
         return {
             VerificationTier.ISSUER_CONFIRMED: (
-                "The issuing authority's own system returned a record for this "
-                "identifier. The link opens that record."
+                "The issuer's own website found this certificate. The link opens it."
             ),
             VerificationTier.ISSUER_CHECKABLE: (
-                "The issuing authority publishes a way to look this identifier up. "
+                "The issuer has a website where this certificate can be checked. "
                 "Nobody has opened it yet - the link is one click."
             ),
             VerificationTier.CROSS_DOCUMENT: (
-                "No public register covers this claim. The cross-checks available "
-                "are the other documents in the same packet."
+                "There is no public website to check this on. Compare it with the "
+                "other documents in the packet."
             ),
             VerificationTier.ATTESTED_ONLY: (
-                "No external source exists for this claim. It rests on the issuing "
-                "organisation's attestation and the committee's own judgement."
+                "Nothing outside the packet can confirm this. It rests on the "
+                "issuer's word and the committee's own judgement."
             ),
         }[self]
 
@@ -129,25 +128,25 @@ class CheckOutcome(str, Enum):
         """What a reviewer is told about the lookup itself."""
         return {
             CheckOutcome.CONFIRMED: (
-                "The issuer's verification endpoint returned a record for this identifier."
+                "The issuer's website found a record for this certificate ID."
             ),
             CheckOutcome.ANSWERED: (
-                "The issuer's page answered for this identifier, but this system does "
-                "not read the page's contents - a 'no such record' page is served the "
-                "same way as a real one. Open the link and read it."
+                "The issuer's website answered, but its page was not read here - a "
+                "'no such certificate' page looks the same from outside. Open the "
+                "link and read it."
             ),
             CheckOutcome.NO_RECORD: (
-                "The issuer's verification endpoint returned no record for this "
-                "identifier. That can mean the identifier was read wrongly from the "
-                "page, that the certificate is too recent to be indexed, or that the "
-                "record is not published. Open the link and check it directly."
+                "The issuer's website found no record for this certificate ID. The ID "
+                "may have been misread from the page, the certificate may be too new "
+                "to be listed, or the record may not be public. Open the link and "
+                "check it yourself."
             ),
             CheckOutcome.UNREACHABLE: (
-                "The issuer's verification endpoint could not be reached, which says "
-                "nothing about the document. Open the link and check it directly."
+                "The issuer's website could not be reached, which says nothing about "
+                "the document. Open the link and check it yourself."
             ),
             CheckOutcome.NOT_ATTEMPTED: (
-                "No automatic lookup was made. Open the link and check it directly."
+                "Not checked automatically. Open the link and check it yourself."
             ),
         }[self]
 
@@ -171,18 +170,17 @@ class LinkOrigin(str, Enum):
         """What a reviewer is told about the printed link."""
         return {
             LinkOrigin.ISSUER_DOMAIN: (
-                "The link printed on the document is on the issuer's registered domain."
+                "The link printed on the document is on the issuer's own website."
             ),
             LinkOrigin.UNRECOGNISED_DOMAIN: (
-                "The link printed on the document is not on a domain registered to "
-                "this issuer. Use the issuer's own verification address below rather "
-                "than the printed link."
+                "The link printed on the document is not on this issuer's website. "
+                "Use the issuer's own checking page below instead."
             ),
             LinkOrigin.MALFORMED: (
-                "The link printed on the document could not be read as a web address. "
-                "Use the issuer's own verification address below."
+                "The link printed on the document could not be read. Use the "
+                "issuer's own checking page below."
             ),
-            LinkOrigin.ABSENT: "The document carries no printed verification link.",
+            LinkOrigin.ABSENT: "The document has no printed link for checking it.",
         }[self]
 
     @property
@@ -208,7 +206,7 @@ class AddressSource(str, Enum):
     def where(self) -> str:
         """The address described for a reviewer, completing "…for this certificate, …"."""
         return {
-            AddressSource.BUILT: "at the address built from its identifier",
+            AddressSource.BUILT: "at the address built from its certificate ID",
             AddressSource.QR_CODE: "at the address in its QR code",
             AddressSource.PRINTED: "at the address printed on it",
             AddressSource.GIVEN: "at the link the student gave for it",
@@ -252,14 +250,14 @@ class IssuerLink:
                 f"{self.source.where}."
             )
         if not self.is_search_form:
-            return f"Opens {self.issuer_name}'s record for this identifier."
+            return f"Opens {self.issuer_name}'s record for this certificate ID."
         if self.identifier:
             return (
                 f"{self.issuer_name} verifies by search. Enter {self.identifier} "
                 "on the page that opens."
             )
         return (
-            f"{self.issuer_name} verifies by search. Enter the identifier "
+            f"{self.issuer_name} verifies by search. Enter the certificate ID "
             "on the page that opens."
         )
 

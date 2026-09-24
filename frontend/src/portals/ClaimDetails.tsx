@@ -13,6 +13,7 @@
  */
 
 import type { AchievementIn } from "../api/types";
+import { documentTypeLabel } from "../plain";
 import type { AnswerKey, NumberKey, ReadValue, ReadValues } from "./claimValues";
 
 type ChoiceKey = "seeks_duty_leave" | "seeks_full_course_equivalence";
@@ -90,7 +91,7 @@ export function ClaimDetails({
   if (!fields) return null;
 
   const sourceOf = (entry: ReadValue) =>
-    labels[entry.row] ?? entry.documentType.replace(/_/g, " ");
+    labels[entry.row] ?? documentTypeLabel(entry.documentType);
 
   return (
     <section className="panel">

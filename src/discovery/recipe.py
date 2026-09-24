@@ -63,13 +63,13 @@ class DiscoveredRecipe(BaseModel):
     def _shape(self) -> DiscoveredRecipe:
         """Each kind carries what it needs, and no selector carries script."""
         if self.kind is RecipeKind.URL and IDENTIFIER_PLACEHOLDER not in self.url_template:
-            raise ValueError(f"a url recipe needs {IDENTIFIER_PLACEHOLDER} in its template")
+            raise ValueError(f"a url method needs {IDENTIFIER_PLACEHOLDER} in its template")
         if (
             self.kind is RecipeKind.FORM
             and not self.input_selector.strip()
             and not self.is_login_gated
         ):
-            raise ValueError("a form recipe needs the identifier field's selector")
+            raise ValueError("a form method needs the certificate ID field's selector")
         for selector in (
             self.input_selector,
             self.name_selector,
@@ -149,14 +149,14 @@ def parse_recipe(payload: object, portal_url: str) -> tuple[DiscoveredRecipe | N
         recipe = DiscoveredRecipe.model_validate(payload)
     except ValidationError as error:
         first = error.errors()[0]
-        return None, f"the recipe did not fit the schema ({first.get('msg', 'invalid')})"
+        return None, f"the method did not fit the schema ({first.get('msg', 'invalid')})"
 
     domain = registrable_domain(host_of(portal_url))
     for address in (recipe.portal_url, recipe.url_template.replace(IDENTIFIER_PLACEHOLDER, "X")):
         if not address:
             continue
         if address_problem(address, resolver=None):
-            return None, "the recipe names an address that may not be opened"
+            return None, "the method names an address that may not be opened"
         if not on_domain(address, domain):
-            return None, "the recipe points off the portal's own domain"
+            return None, "the method points off the portal's own website"
     return recipe, ""

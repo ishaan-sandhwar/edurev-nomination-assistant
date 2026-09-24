@@ -126,7 +126,7 @@ COURSERA = Issuer(
     verify_url="https://www.coursera.org/verify/{id}",
     mode=VerifyMode.DIRECT_URL,
     endpoint_confirmed=True,
-    note="The verification address is printed on every Coursera certificate.",
+    note="The checking page is printed on every Coursera certificate.",
 )
 
 CREDLY = Issuer(
@@ -140,7 +140,7 @@ CREDLY = Issuer(
     aliases=("acclaim",),
     note=(
         "AWS, Microsoft, Cisco, IBM and Google issue their badges through Credly, "
-        "so a badge identifier verifies here rather than at the vendor."
+        "so a badge ID verifies here rather than at the vendor."
     ),
 )
 
@@ -219,7 +219,7 @@ AWS = Issuer(
     aliases=("amazon web services",),
     note=(
         "AWS verifies by validation number on a form. Where the student also has a "
-        "Credly badge identifier, the Credly entry is the stronger check."
+        "Credly badge ID, the Credly entry is the stronger check."
     ),
 )
 
@@ -274,7 +274,7 @@ ORACLE = Issuer(
     note=(
         "Oracle publishes results through CertView, which the holder signs into. "
         "Oracle also issues its badges through Credly, so where the student has a "
-        "badge identifier the Credly entry is the stronger check - it resolves to a "
+        "badge ID the Credly entry is the stronger check - it resolves to a "
         "record a reviewer can open without an account."
     ),
 )
@@ -288,7 +288,7 @@ COMPTIA = Issuer(
     endpoint_confirmed=False,
     record_path=CREDLY_BADGE_PATH,
     aliases=(),
-    note="CompTIA also issues through Credly; a badge identifier verifies there.",
+    note="CompTIA also issues through Credly; a badge ID verifies there.",
 )
 
 GOOGLE_CLOUD = Issuer(
@@ -301,7 +301,7 @@ GOOGLE_CLOUD = Issuer(
     aliases=("gcp", "google cloud platform"),
     note=(
         "Google Cloud issues its certificates through Accredible, so a credential.net "
-        "identifier resolves at the Accredible entry rather than here."
+        "certificate ID resolves at the Accredible entry rather than here."
     ),
 )
 
@@ -336,7 +336,7 @@ SAP = Issuer(
     endpoint_confirmed=False,
     record_path=CREDLY_BADGE_PATH,
     aliases=(),
-    note="SAP issues through Credly; a badge identifier verifies at the Credly entry.",
+    note="SAP issues through Credly; a badge ID verifies at the Credly entry.",
 )
 
 IP_INDIA = Issuer(

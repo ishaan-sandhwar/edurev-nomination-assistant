@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
+from src.extraction.schema import field_label
 from src.schemas import Flag, FlagKind
 
 # --------------------------------------------------------------------------
@@ -163,8 +164,8 @@ PDF_ACTIVE_CONTENT: tuple[tuple[bytes, str], ...] = (
 # file carries nothing - which is exactly why the finding is a flag for a person
 # and never a clearance.
 ACTIVE_CONTENT_LIMIT = (
-    "This reads the file's object dictionaries. A name inside a compressed stream "
-    "is not visible to it, so finding nothing is not a clearance."
+    "This check cannot see into every part of a file, so finding nothing would not "
+    "mean there is none."
 )
 
 # A character written as #xx inside a PDF name (ISO 32000-1, 7.3.5).
@@ -378,10 +379,9 @@ def detect_instruction_patterns(text: str, where: str = "") -> list[Flag]:
                 kind=FlagKind.DOCUMENT_INTEGRITY,
                 code="INSTRUCTION_PATTERN",
                 message=(
-                    f"This document's text contains a line addressed to whoever reads it "
-                    f"({reasons}). It was never followed as an instruction. Because a "
-                    f"pattern can still read a number out of such a line, every value taken "
-                    f"from this document is marked for confirmation against the page."
+                    f"This document contains a line written as an instruction to whoever "
+                    f"reads it ({reasons}). It was not followed. Every value read from this "
+                    f"document is marked for checking against the page."
                 ),
                 source=where,
             )
@@ -394,9 +394,8 @@ def detect_instruction_patterns(text: str, where: str = "") -> list[Flag]:
                 kind=FlagKind.DOCUMENT_INTEGRITY,
                 code="HIDDEN_CHARACTERS",
                 message=(
-                    f"The text layer contains {len(hidden)} zero-width or direction-control "
-                    f"characters, which do not show on screen or in print. Surfaced so a "
-                    f"person can look at the page."
+                    f"This document contains {len(hidden)} hidden characters that do not "
+                    f"show on screen or in print. A person should look at the page."
                 ),
                 source=where,
             )
@@ -654,7 +653,7 @@ def check_sanity_bounds(
                     kind=FlagKind.SANITY_BOUND,
                     code="FUTURE_DATE",
                     message=(
-                        f"The {field_name.replace('_', ' ')} read from this document is "
+                        f"The {field_label(field_name)} read from this document is "
                         f"{parsed.isoformat()}, which is in the future. Confirm the date."
                     ),
                     source=where,

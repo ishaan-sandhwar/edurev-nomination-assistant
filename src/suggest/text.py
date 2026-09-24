@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+from src.eligibility.constants import CATEGORY_LABELS
 from src.schemas import Category
 from src.suggest.descriptors import corpus
 from src.suggest.schema import CategorySuggestion, Evidence, Reason, SuggestionSet
@@ -56,9 +57,11 @@ def _rank_to_suggestions(
             reasons=(
                 Reason(
                     evidence=Evidence.TEXT_MATCH,
+                    # In the student's words: the category's name, not its key, and
+                    # no similarity score - the ranking already carries that.
                     detail=(
-                        f"{detail_prefix} the published criteria for "
-                        f"{item.category.value.replace('_', ' ')} at {item.score:.2f}"
+                        f"{detail_prefix} the published rules for "
+                        f"{CATEGORY_LABELS.get(item.category, item.category.value)}"
                     ),
                     weight=item.score,
                 ),
@@ -117,7 +120,9 @@ class TfidfSuggester:
 
     def suggest(self, document_id: str, text: str) -> SuggestionSet:
         """Rank the categories one document's wording resembles."""
-        return _rank_to_suggestions(document_id, self.rank(text), self.name, "Wording overlaps")
+        return _rank_to_suggestions(
+            document_id, self.rank(text), self.name, "Its wording is close to"
+        )
 
 
 class EmbeddingSuggester:
@@ -154,7 +159,9 @@ class EmbeddingSuggester:
 
     def suggest(self, document_id: str, text: str) -> SuggestionSet:
         """Rank the categories one document's wording resembles."""
-        return _rank_to_suggestions(document_id, self.rank(text), self.name, "Meaning resembles")
+        return _rank_to_suggestions(
+            document_id, self.rank(text), self.name, "Its meaning is close to"
+        )
 
 
 class RandomSuggester:

@@ -175,7 +175,7 @@ def build_graph(
         if injection:
             notes.append(
                 "The page carries text shaped like instructions to a model. It was treated as "
-                "data, and the recipe still has to pass every check a person reviews."
+                "data, and the method still has to pass every check a person reviews."
             )
         return {
             "portal_url": page.final_url or url,
@@ -199,12 +199,12 @@ def build_graph(
             return {
                 "synthesizer": result.synthesizer,
                 "status": "no_recipe",
-                "notes": [f"No recipe could be written ({result.synthesizer}): {result.problem}."],
+                "notes": [f"No method could be written ({result.synthesizer}): {result.problem}."],
             }
         return {
             "synthesized_recipe": result.recipe.model_dump(mode="json"),
             "synthesizer": result.synthesizer,
-            "notes": [f"A {result.recipe.kind.value} recipe was written ({result.synthesizer})."],
+            "notes": [f"A {result.recipe.kind.value} method was written ({result.synthesizer})."],
         }
 
     async def sandbox_test(state: DiscoveryState) -> dict[str, Any]:
@@ -247,7 +247,7 @@ def build_graph(
             "recipe_id": recipe_id,
             "status": store.RecipeStatus.NEEDS_PERSON.value,
             "notes": [
-                "A person has to finish this one; everything the agent found is kept with it."
+                "A person has to finish this one; everything the search found is kept with it."
             ],
         }
 

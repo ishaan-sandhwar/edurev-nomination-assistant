@@ -50,7 +50,7 @@ def current_session(
             "session_refused",
             severity=security_log.INFO,
             client=client_address(request.scope),
-            detail=f"a token that opens no session, on {request.url.path}",
+            detail=f"an expired or invalid sign-in, on {request.url.path}",
         )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

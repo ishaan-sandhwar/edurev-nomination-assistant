@@ -229,18 +229,20 @@ def review(recipe_id: str, *, approve: bool, reviewer: str, reason: str) -> Stor
     """
     current = get(recipe_id)
     if current is None:
-        raise ReviewRefused("No such recipe.")
+        raise ReviewRefused("No such method.")
     if current.status in (RecipeStatus.APPROVED, RecipeStatus.REJECTED):
-        raise ReviewRefused(f"This recipe was already {current.status.value}.")
+        raise ReviewRefused(f"This method was already {current.status.value}.")
     if approve and current.recipe is None:
-        raise ReviewRefused("There is no recipe to approve - the agent stopped before writing one.")
+        raise ReviewRefused(
+            "There is no method to approve - the search stopped before writing one."
+        )
     if (
         approve
         and not current.control_passed
         and not (current.parsed_recipe and current.parsed_recipe.is_login_gated)
     ):
         raise ReviewRefused(
-            "This recipe did not pass its control run, so approving it would trust a page "
+            "This method did not pass its control run, so approving it would trust a page "
             "that shows names regardless of the record."
         )
     with _connection() as connection:

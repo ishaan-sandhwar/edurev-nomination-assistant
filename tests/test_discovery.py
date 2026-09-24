@@ -468,7 +468,7 @@ class TestApprovedRecipeAtUpload:
         verification, extraction = _unknown_certificate("Approved Skills")
         out = asyncio.run(check_with_approved_recipe(verification, extraction, FakePortal()))
         assert out.outcome is CheckOutcome.CONFIRMED
-        assert out.badge == "Issuer-confirmed - Approved Skills"
+        assert out.badge == "Confirmed by the issuer - Approved Skills"
 
         # The same issuer's receipt: its order number is no certificate's.
         receipt = replace(extraction, document_type=DocumentType.PAYMENT_RECEIPT)

@@ -1163,7 +1163,7 @@ class TestAGivenLinkMustBeThisCertificate:
         verification, read = given(ORACLE_BADGE)
         result = run(capture_issuer_page(verification, read, FakeRenderer(ORACLE_PAGE)))
         assert result.outcome is CheckOutcome.ANSWERED
-        assert "no title or identifier" in result.outcome_detail
+        assert "no title or certificate ID" in result.outcome_detail
 
     def test_a_qr_code_on_the_certificate_needs_no_title(self, browser_on) -> None:
         """The code is part of the certificate the issuer printed; the rule is for pasted links."""

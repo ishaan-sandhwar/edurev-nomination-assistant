@@ -104,9 +104,9 @@ export function ProfileForm({ profile, onChange }: ProfileFormProps) {
       </div>
 
       <p className="rail__note">
-        The guide states two attendance exclusion bases and they are not
-        interchangeable, so both are collected. A blank field is reported as
-        &ldquo;more information needed&rdquo;, never as ineligible.
+        Two attendance figures are asked for because different benefits use
+        different ones. Leave a field blank if you are not sure: it is marked
+        &ldquo;more information needed&rdquo;, never counted against you.
       </p>
     </div>
   );

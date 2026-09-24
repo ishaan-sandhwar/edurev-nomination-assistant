@@ -27,13 +27,13 @@ import "./DocumentIntelligence.css";
 const STATUS_LINES: Record<ResearchFinding["status"], string> = {
   complete: "",
   researching:
-    "Looking this credential up on the server's own machine - its issuer's page, its " +
-    "exam fee. The form updates by itself when that finishes.",
+    "Looking this certificate up - its issuer's page and its exam fee. The form " +
+    "updates by itself when that is done.",
   off:
-    "This credential is not in the researched list yet. Until it is looked up, it is " +
-    "read as an ordinary course certificate.",
+    "This certificate is not in our list yet. Until it is looked up, it is treated " +
+    "as an ordinary course certificate.",
   unavailable:
-    "Nothing usable was found about this credential online, so the ranking rests on " +
+    "Nothing more was found about this certificate online, so the suggestion rests on " +
     "what the file itself says.",
 };
 
@@ -79,7 +79,7 @@ export function DocumentIntelligence({ research, ranking, current, onChoose }: D
   return (
     <div className="ddi" aria-live="polite">
       <p className="ddi__head">
-        <span className="ddi__title">Deep Document Intelligence</span>
+        <span className="ddi__title">What we found</span>
         <span className={`ddi__status ddi__status--${research.status}`}>
           {STATUS_CHIPS[research.status]}
         </span>
@@ -135,7 +135,7 @@ export function DocumentIntelligence({ research, ranking, current, onChoose }: D
           {pick.benefit && <p className="ddi__benefit">{pick.benefit}</p>}
           {pick.practice && (
             <p className="ddi__practice">
-              <span className="ddi__practice-tag">Reported practice, not in the Manual</span>
+              <span className="ddi__practice-tag">From past decisions, not in the Manual</span>
               {pick.practice} The school decides.
             </p>
           )}

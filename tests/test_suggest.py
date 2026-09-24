@@ -27,7 +27,6 @@ from src.suggest.descriptors import CATEGORY_TEXT, described_categories
 from src.suggest.evaluate import RuleSuggester, compare, render, score
 from src.suggest.fixtures import DOCUMENTS, typed, untyped
 from src.suggest.rules import DOCUMENT_TYPE_ROUTES, suggest_from_extraction, suggest_from_packet
-from src.suggest.schema import Evidence
 from src.suggest.text import RandomSuggester, TfidfSuggester
 
 
@@ -70,13 +69,17 @@ class TestRuleRoute:
                 assert suggestion.reasons, f"{document_type} produced a reason-free suggestion"
                 assert suggestion.why.strip()
 
-    def test_every_reason_cites_the_criteria(self) -> None:
-        """A reason a student cannot check is a reason they have to trust."""
+    def test_every_reason_reads_plainly(self) -> None:
+        """The portal sits inside UMS: a reason names the rule, not this project's files.
+
+        The section each rule comes from is kept beside it in the code
+        (src/suggest/rules.py) for anyone checking it against docs/criteria.md.
+        """
         for document_type in DOCUMENT_TYPE_ROUTES:
             for suggestion in suggest_from_extraction(extraction(document_type)).suggestions:
                 for reason in suggestion.reasons:
-                    if reason.evidence is Evidence.DOCUMENT_TYPE:
-                        assert "criteria.md" in reason.detail
+                    assert "criteria.md" not in reason.detail
+                    assert "§" not in reason.detail
 
     def test_an_undertaking_identifies_nothing(self) -> None:
         # Every category asks for the same form, so it cannot point at one.

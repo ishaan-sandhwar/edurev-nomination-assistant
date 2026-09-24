@@ -198,7 +198,7 @@ class TestPipelineStage:
         monkeypatch.setenv("VERIFICATION_BROWSER_CHECK", "1")
         out = run(check_simplilearn(_unchecked(), _simplilearn_certificate(), FakeAccredible()))
         assert out.outcome is CheckOutcome.CONFIRMED
-        assert out.badge == "Issuer-confirmed - Simplilearn"
+        assert out.badge == "Confirmed by the issuer - Simplilearn"
 
     def test_not_found_stays_an_answer_for_a_person_until_the_template_is_confirmed(
         self, monkeypatch: pytest.MonkeyPatch

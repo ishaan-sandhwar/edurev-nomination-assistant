@@ -34,6 +34,9 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
+from src.eligibility.constants import CATEGORY_LABELS
+from src.schemas import Category
+
 # Below this, an identifier is too short to mean anything on its own: a four-character
 # run matches by accident often enough that a match would carry no information.
 MIN_CREDENTIAL_LENGTH = 6
@@ -67,7 +70,7 @@ class MatchKind(str, Enum):
 
 MATCH_LABELS: dict[MatchKind, str] = {
     MatchKind.CONTENT_HASH: "the same file",
-    MatchKind.CREDENTIAL_ID: "a different file carrying the same credential identifier",
+    MatchKind.CREDENTIAL_ID: "a different file with the same certificate ID",
 }
 
 
@@ -97,9 +100,13 @@ class PriorUse:
 
     def describe(self) -> str:
         """One sentence a reviewer can act on."""
+        try:
+            category = CATEGORY_LABELS[Category(self.category)]
+        except (KeyError, ValueError):
+            category = self.category.replace("_", " ")
         return (
-            f"Attached before to {self.whose} nomination {self.nomination_id} "
-            f"({self.category}), matched on {MATCH_LABELS[self.matched_on]}. "
+            f"Used before in {self.whose} {category} nomination, as "
+            f"{MATCH_LABELS[self.matched_on]}. "
             f"That nomination is {self.outcome_label.lower()}."
         )
 

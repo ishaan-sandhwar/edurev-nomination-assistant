@@ -18,14 +18,18 @@
  * to know the check ran; they do not need four rows saying nothing happened.
  */
 
-import type { PriorClaimReport } from "../api/types";
+import type { ExtractionResult, PriorClaimReport } from "../api/types";
+import { whenDay } from "../portals/Shared";
+import { fileName, spokenCategory } from "../plain";
 import "./PriorClaims.css";
 
 interface PriorClaimsProps {
   claims: PriorClaimReport | undefined;
+  /* The packet's readings, so each file is named by what it is. */
+  readings?: ExtractionResult[];
 }
 
-export function PriorClaims({ claims }: PriorClaimsProps) {
+export function PriorClaims({ claims, readings }: PriorClaimsProps) {
   const documents = claims?.documents ?? [];
   if (documents.length === 0) return null;
 
@@ -48,8 +52,7 @@ export function PriorClaims({ claims }: PriorClaimsProps) {
           {found.map((document) => (
             <article key={document.document_id} className="claims__doc">
               <header className="claims__head">
-                <span className="claims__name">{document.label}</span>
-                <span className="claims__id">{document.document_id}</span>
+                <span className="claims__name">{fileName(document.label, readings)}</span>
               </header>
               <p className="claims__headline">{document.headline}</p>
 
@@ -57,12 +60,12 @@ export function PriorClaims({ claims }: PriorClaimsProps) {
                 {document.uses.map((use) => (
                   <li key={`${use.nomination_id}-${use.matched_on}`} className="claims__use">
                     <span className="claims__where">
-                      {use.nomination_id} · {use.category.replace(/_/g, " ")}
+                      Earlier nomination · {spokenCategory(use.category)}
                     </span>
                     <span className="claims__detail">{use.detail}</span>
                     <span className="claims__when">
-                      Submitted {use.recorded_at.replace("T", " ")}
-                      {use.settled_at && ` · settled ${use.settled_at.replace("T", " ")}`}
+                      Submitted {whenDay(use.recorded_at)}
+                      {use.settled_at && ` · decided ${whenDay(use.settled_at)}`}
                     </span>
                   </li>
                 ))}

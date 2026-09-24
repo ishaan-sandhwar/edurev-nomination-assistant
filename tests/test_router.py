@@ -212,7 +212,7 @@ class TestPublicUrl:
             ExtractedCredential(issuer_name="Coursera", certificate_id="NOPE"), COURSERA, session
         )
         assert result.outcome is CheckOutcome.NO_RECORD
-        assert "can mean" in result.to_json()["detail"]
+        assert "may have been misread" in result.to_json()["detail"]
         for word in ("fake", "forged", "fraud", "false"):
             assert word not in result.to_json()["detail"].lower()
 
@@ -270,7 +270,7 @@ class TestCertViewMail:
         assert parsed is not None
         assert parsed["url"].startswith("https://catalog-education.oracle.com/")
         assert parsed["password"].reveal() == "Xk7rTp2Qz9"
-        assert parsed["matched_on"] == "certificate identifier"
+        assert parsed["matched_on"] == "certificate ID"
 
     def test_a_password_never_prints_itself(self) -> None:
         """It reaches a log the day something formats the object holding it."""
@@ -429,7 +429,7 @@ class TestCheckDocument:
         session = FakeSession(FakeResponse(text="<html><h1>Ishaan Sandhwar</h1></html>"))
         out = check_document(self._verification(), self._extraction(), session)
         assert out.tier is VerificationTier.ISSUER_CONFIRMED
-        assert out.badge == "Issuer-confirmed - Coursera"
+        assert out.badge == "Confirmed by the issuer - Coursera"
 
     def test_a_tier_is_never_lowered(self) -> None:
         """A page this system could not read leaves the document where it was."""

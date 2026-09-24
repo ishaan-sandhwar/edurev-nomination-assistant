@@ -103,7 +103,7 @@ RECIPES: dict[str, FormRecipe] = {
         url="https://aws.amazon.com/verification",
         identifier_field="input[name='validationNumber'], input[type='text']",
         submit="button[type='submit']",
-        note="Where a Credly badge identifier was also read, that route is stronger "
+        note="Where a Credly badge ID was also read, that route is stronger "
         "and this one is not attempted.",
     ),
     "cisco": FormRecipe(
@@ -135,7 +135,7 @@ RECIPES: dict[str, FormRecipe] = {
         identifier_field="input[type='text'], input[type='search']",
         note="SWAYAM hosts NPTEL and several other providers, and the certificate "
         "usually carries the hosting provider's own number rather than a SWAYAM "
-        "one. Where the document names NPTEL, that recipe is the right one.",
+        "one. Where the document names NPTEL, that method is the right one.",
     ),
     "google_cloud": FormRecipe(
         issuer_key="google_cloud",
@@ -158,7 +158,7 @@ RECIPES: dict[str, FormRecipe] = {
         issuer_key="sap",
         url="https://www.credly.com/organizations/sap/badges",
         identifier_field="input[type='search'], input[type='text']",
-        note="SAP issues through Credly. Where the badge identifier or link was "
+        note="SAP issues through Credly. Where the badge ID or link was "
         "read, the Credly entry is a per-record page and the router prefers it; "
         "this listing is the weaker fallback.",
     ),
@@ -178,7 +178,7 @@ RECIPES: dict[str, FormRecipe] = {
         identifier_field="input[type='text']",
         submit="input[type='submit'], button[type='submit']",
         note="A government search that carries a captcha on most sessions. Expect "
-        "this recipe to reach the captcha and stop there, which is UNREACHABLE.",
+        "this method to reach the captcha and stop there, which is UNREACHABLE.",
     ),
 }
 
@@ -291,13 +291,13 @@ def check_form(
     if recipe is None:
         return (
             CheckOutcome.NOT_ATTEMPTED,
-            f"{issuer.name} publishes a search form and no recipe for it has been "
-            "written. A reviewer opens the form and types the identifier.",
+            f"{issuer.name} publishes a search form and no method for it has been "
+            "written. A reviewer opens the form and types the certificate ID.",
         )
     if not identifier:
         return (
             CheckOutcome.NOT_ATTEMPTED,
-            "No identifier was read from the document, so there is nothing to type "
+            "No certificate ID was read from the document, so there is nothing to type "
             "into the form.",
         )
 
@@ -347,7 +347,7 @@ def _drive(
         ""
         if recipe.verified
         else (
-            " This form's recipe has not been run against a real credential yet, so "
+            " This form's method has not been run against a real credential yet, so "
             "treat a silent result as untested rather than as an answer."
         )
     )

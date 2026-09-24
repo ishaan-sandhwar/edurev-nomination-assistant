@@ -392,9 +392,9 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             label="Description of the revenue-generating activity",
             necessity=Necessity.REQUIRED,
             provenance=Provenance.DERIVED,
-            note="Stage C maps the revenue claim to a course from this text. The amount "
-            "fixes the slab and says nothing about which course fits, so without the "
-            "activity described there is nothing for the mapping to read.",
+            note="Your course is matched from this text. The amount sets the benefit "
+            "and says nothing about which course fits, so without the activity "
+            "described there is nothing to match.",
         ),
         DocumentRequirement(
             code="UNDERTAKING",
@@ -445,7 +445,7 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             label="Description of work performed",
             necessity=Necessity.REQUIRED,
             provenance=Provenance.DERIVED,
-            note="Stage C maps the internship to a course from this text.",
+            note="Your course is matched from this text.",
         ),
     ),
     Category.NPTEL_MOOC: (
@@ -468,7 +468,7 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             label="Published course syllabus",
             necessity=Necessity.REQUIRED,
             provenance=Provenance.DERIVED,
-            note="Stage C maps the certification to a course from its syllabus units.",
+            note="Your course is matched from the units of this syllabus.",
         ),
         # The Manual names these two in the category's eligibility, beside proof of
         # completion (which the certificate already is), and requires both for a
@@ -506,7 +506,7 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             label="Project abstract or technical report",
             necessity=Necessity.REQUIRED,
             provenance=Provenance.DERIVED,
-            note="Stage C maps the project to a course from this text.",
+            note="Your course is matched from this text.",
         ),
         DocumentRequirement(
             code="GEOTAGGED_PHOTOS",
@@ -609,8 +609,8 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             label="Syllabus of the prior learning, for mapping",
             necessity=Necessity.CONDITIONAL,
             provenance=Provenance.DERIVED,
-            condition="prior-learning evidence is being supplied - Stage C maps a "
-            "syllabus, and a claim on the academic record has none to map",
+            condition="you give evidence of prior learning - your course is matched "
+            "from its syllabus; a claim on your academic record needs none",
             note="Not named in the guide. Derived from the rule that the exemption is "
             "granted in a mapped course: identifying candidate courses needs the "
             "syllabus of what was learned.",

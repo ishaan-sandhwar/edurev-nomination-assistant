@@ -444,13 +444,13 @@ def unties_from_the_certificate(page_text: str, title: str, identifier: str) -> 
     if not title and not identifier:
         return (
             "That page carries the name printed on the certificate, but no title or "
-            "identifier was read off the certificate to show the page is about this "
+            "certificate ID was read off the certificate to show the page is about this "
             "one, and one person can hold several credentials. Compare the page's "
             "title with the certificate."
         )
     return (
         "That page carries the name printed on the certificate, but not the "
-        "certificate's title or identifier, so it may be another credential held by "
+        "certificate's title or certificate ID, so it may be another credential held by "
         "the same person. Compare the two."
     )
 
@@ -635,14 +635,14 @@ OPENED_AT: dict[str, str] = {
     AddressSource.QR_CODE.value: " at the address in the certificate's QR code",
     AddressSource.PRINTED.value: " at the address printed on the certificate",
     AddressSource.GIVEN.value: (
-        " at a link the student gave, which is on the issuer's own domain"
+        " at a link the student gave, which is on the issuer's own website"
     ),
-    AddressSource.BUILT.value: " at the address built from the certificate's identifier",
+    AddressSource.BUILT.value: " at the address built from the certificate's ID",
     APPROVED_PORTAL: (
-        " at the portal this system's discovery agent found, approved by the Internal Team"
+        " at the portal this system's issuer search found, approved by the Internal Team"
     ),
     CANDIDATE_PORTAL: (
-        " at a portal this system's discovery agent found, which the Internal Team "
+        " at a portal this system's issuer search found, which the Internal Team "
         "has not yet approved"
     ),
     SCANNED_BY_ISSUER: (

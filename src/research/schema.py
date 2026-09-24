@@ -112,12 +112,12 @@ class FactSource(str, Enum):
         return {
             FactSource.DOCUMENT: "read from your file",
             FactSource.UMS_LIST: "University MOOC list",
-            FactSource.CATALOGUE: "researched list of certifications",
-            FactSource.RESEARCHED: "researched on this laptop",
-            FactSource.MODEL: "local model's reading, no source page",
+            FactSource.CATALOGUE: "our list of known certifications",
+            FactSource.RESEARCHED: "looked up online",
+            FactSource.MODEL: "our best reading, with no source page",
             FactSource.RECORD: "your record",
             FactSource.MANUAL: "EDU Revolution Manual",
-            FactSource.PRACTICE: "reported practice, not in the Manual",
+            FactSource.PRACTICE: "from past decisions, not in the Manual",
         }[self]
 
 

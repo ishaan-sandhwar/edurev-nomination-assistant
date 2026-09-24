@@ -36,6 +36,7 @@ import unicodedata
 from dataclasses import dataclass
 from enum import Enum
 
+from src.extraction.schema import document_label
 from src.schemas import Flag, FlagKind
 
 # Titles and suffixes that are not part of a name. Matched as whole tokens after
@@ -260,7 +261,9 @@ def read_names(documents: list[dict]) -> list[NameReading]:
             continue
         readings.append(
             NameReading(
-                source_label=str(document.get("source_label") or "a page"),
+                # What kind of document it is, not the content hash it is filed
+                # under: the reviewer reads this beside the name.
+                source_label=document_label(document.get("document_type")),
                 printed=printed,
                 normalised=normalise(printed),
                 confidence=confidence,
@@ -342,8 +345,8 @@ def _flags(pairs: list[NamePair]) -> list[Flag]:
                 kind=FlagKind.DOCUMENT_INTEGRITY,
                 code="NAME_DISAGREEMENT",
                 message=(
-                    f"The holder name printed on {pair.left.source_label} does not "
-                    f"match the one on {pair.right.source_label}. Both names are "
+                    f"The holder name on {_the(pair.left.source_label)} does not "
+                    f"match the one on {_the(pair.right.source_label)}. Both names are "
                     f"shown with the readings they came from. "
                     f"{ORDINARY_REASONS[Agreement.DIFFERENT]}"
                 ),
@@ -351,6 +354,15 @@ def _flags(pairs: list[NamePair]) -> list[Flag]:
             )
         )
     return flags
+
+
+def _the(label: str) -> str:
+    """A document's name inside a sentence: "the certificate", "what the student stated"."""
+    if label.startswith("what "):
+        return label
+    # "NGO certificate" keeps its capitals; "Certificate" becomes "certificate".
+    first = label[:1].lower() if label[1:2].islower() else label[:1]
+    return f"the {first}{label[1:]}"
 
 
 def to_json(result: NameCrossMatch) -> dict:

@@ -92,7 +92,7 @@ async def check_with_approved_recipe(
         identifier=certificate_id,
     )
     approved = (
-        f"{stored.issuer_name}'s portal was found by this system's discovery agent and "
+        f"{stored.issuer_name}'s portal was found by this system's issuer search and "
         f"approved by the Internal Team on {(stored.reviewed_at or '')[:10]}. The link opens it."
     )
     base = replace(

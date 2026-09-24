@@ -322,16 +322,15 @@ def summary(matches: tuple[FieldMatch, ...]) -> dict[str, Any]:
 
 SOURCE_NOTES: dict[str, str] = {
     identity.RECORD_SOURCE_DEMO: (
-        "Compared against the demo record this prototype holds for this handle, "
-        "not against UMS. When the Division grants a read on UMS, the same "
-        "comparison runs against it with no change here. This system never signs "
-        "in to UMS and never stores a credential (design rules §2, rules 4 and 5). "
-        "A reviewer can open the record and override any line below."
+        "Compared against a sample record for this student, not against UMS yet. "
+        "Once UMS is connected, the same comparison runs against it. This portal "
+        "never signs in to UMS and never stores a password. A reviewer can open "
+        "the record and correct any line below."
     ),
     identity.RECORD_SOURCE_UMS: (
-        "Compared against the student's UMS record, read-only. This system never "
-        "stores a credential (design rules §2, rule 5). A reviewer can open the "
-        "record and override any line below."
+        "Compared against the student's UMS record, read-only. This portal never "
+        "stores a password. A reviewer can open the record and correct any line "
+        "below."
     ),
 }
 

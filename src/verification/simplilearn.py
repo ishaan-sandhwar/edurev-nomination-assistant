@@ -229,13 +229,13 @@ async def verify_simplilearn(
                 return _result(
                     Status.UNREACHABLE,
                     "A control page could not be rendered on Accredible's own domains, so the "
-                    "real identifier was not looked up.",
+                    "real certificate ID was not looked up.",
                     controls=controls,
                 )
             if reading["names_holder"]:
                 return _result(
                     Status.ECHO_PORTAL_REJECTED,
-                    "The portal showed the holder's name for an identifier that cannot exist, "
+                    "The portal showed the holder's name for a certificate ID that cannot exist, "
                     "so it repeats its input and nothing it shows is believed.",
                     controls=controls,
                 )
@@ -263,14 +263,14 @@ async def verify_simplilearn(
         return _result(
             Status.ISSUER_CONFIRMED,
             "The credential page names the holder and Simplilearn as the issuer, and made-up "
-            "identifiers show Accredible's not-found message.",
+            "certificate IDs show Accredible's not-found message.",
             **shared,
         )
     if real["not_found_message"]:
         return _result(
             Status.NOT_FOUND,
-            "Accredible holds no credential at this identifier. The identifier may have been "
-            "misread, or may not be the Accredible id; this is not a finding against the "
+            "Accredible holds no credential at this certificate ID. The ID may have been "
+            "misread, or may not be the Accredible ID; this is not a finding against the "
             "document. Search for it on Simplilearn's verification directory.",
             **shared,
         )

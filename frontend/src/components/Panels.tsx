@@ -16,6 +16,13 @@ import { useState } from "react";
 import type { DocumentRequirement, Mapping, Packet } from "../api/types";
 import "./Panels.css";
 
+/* Where a required document comes from, in the student's words. */
+const PROVENANCE_LABELS: Record<DocumentRequirement["provenance"], string> = {
+  published: "In the Manual",
+  derived: "Follows from the rules",
+  provisional: "Usually asked for",
+};
+
 /* Which of the three states an upload requirement is in.
  *
  * `read` is a file Stage A typed and matched to this requirement. `stated` is a
@@ -106,9 +113,9 @@ export function DocumentPacket({
           rather than as the checklist it is.
 
           No lede, though. The paragraph that stood here explained what the
-          provenance tags mean, which the tags themselves already say in one word
-          each - PUBLISHED, DERIVED, PROVISIONAL. Three lines of prose to gloss
-          three labels is the criteria sheet leaking back onto the screen. */}
+          provenance tags mean, which the tags themselves already say in a few words
+          each (PROVENANCE_LABELS). Three lines of prose to gloss three labels is
+          the criteria sheet leaking back onto the screen. */}
       <header className="panel__head">
         <h2 className="panel__title">What the packet needs</h2>
         <span
@@ -129,11 +136,10 @@ export function DocumentPacket({
             <div className="packet-ai-banner">
               <div className="packet-ai-banner__icon">⚡</div>
               <div className="packet-ai-banner__content">
-                <div className="packet-ai-banner__title">Deep Document Intelligence Active</div>
+                <div className="packet-ai-banner__title">We read your documents</div>
                 <div className="packet-ai-banner__desc">
-                  Upload your documents below. AI automatically reads the candidate photograph,
-                  handwritten signature, barcode / roll number and printed digital fingerprint, for the
-                  Standing Committee to compare.
+                  Upload each document on its row below. We read the name, photo, signature and
+                  roll number on it, so the Standing Committee can compare them.
                 </div>
               </div>
             </div>
@@ -172,7 +178,7 @@ export function DocumentPacket({
                 return (
                   <li key={document.code} className="doc" data-state={state}>
                     <span className="doc__prov" data-prov={document.provenance}>
-                      {document.provenance}
+                      {PROVENANCE_LABELS[document.provenance]}
                     </span>
                     {/* The document's name and whether it is published, and no
                         more. The explanation of why an item is provisional
@@ -318,13 +324,13 @@ export function CourseMapping({ mapping }: { mapping: Mapping | null }) {
         {/* The reportability caveat belongs where every other panel puts its
             status. It is not dropped: presenting scores measured against a
             catalogue of titles as a result is the misreporting design rules §13
-            exists to prevent. The full list of reasons is on hover. */}
+            exists to prevent. The technical reasons stay in the API (blocking_reasons). */}
         {!mapping.reportable && (
           <span
             className="chip chip--unknown"
-            title={mapping.blocking_reasons.join(" · ")}
+            title="Course matching is still being set up, so these are suggestions only."
           >
-            not a result yet
+            suggestions only
           </span>
         )}
       </header>
@@ -333,12 +339,6 @@ export function CourseMapping({ mapping }: { mapping: Mapping | null }) {
         Courses ranked by how much of their syllabus the achievement covers. These are
         suggestions for the Head of School, who decides the mapping.
       </p>
-
-      {mapping.retriever && (
-        <p className="method">
-          Ranked by <b>{mapping.retriever}</b>
-        </p>
-      )}
 
       <div className="card">
 
@@ -352,7 +352,6 @@ export function CourseMapping({ mapping }: { mapping: Mapping | null }) {
               <div className="match__line">
                 <span className="match__code">{match.course_code}</span>
                 <span className="match__title">{match.title}</span>
-                <span className="match__score">{match.score.toFixed(2)}</span>
               </div>
               <div className="match__bar">
                 <i style={{ width: `${Math.min(match.score * 100, 100)}%` }} />

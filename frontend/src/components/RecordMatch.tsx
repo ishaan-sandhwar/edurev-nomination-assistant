@@ -41,9 +41,9 @@ const BADGE: Record<MatchOutcome, string> = {
 
 function Row({ item, onUms }: { item: FieldMatch; onUms: boolean }) {
   const both = item.outcome === "differs";
-  /* A match against the demo record says so, like every other badge built on it. */
+  /* A match against the sample record says so, like every other badge built on it. */
   const badge =
-    item.outcome === "matched" && !onUms ? "Matches demo record" : BADGE[item.outcome];
+    item.outcome === "matched" && !onUms ? "Matches the sample record" : BADGE[item.outcome];
   return (
     <li className="match__row" data-outcome={item.outcome}>
       <div className="match__head">
@@ -88,7 +88,7 @@ export function RecordMatchPanel({ match }: { match?: RecordMatch }) {
     <section className="panel">
       <header className="panel__head">
         <h2 className="panel__title">
-          {onUms ? "Checked against the UMS record" : "Checked against the demo record"}
+          {onUms ? "Checked against the UMS record" : "Checked against a sample record (UMS not connected yet)"}
         </h2>
         <span className={`chip ${matched === total ? "chip--met" : "chip--unknown"}`}>
           {noRecord ? "no record" : `${matched} of ${total} match`}
@@ -97,9 +97,8 @@ export function RecordMatchPanel({ match }: { match?: RecordMatch }) {
 
       {noRecord ? (
         <p className="readout__empty">
-          No student record reached this system for this handle, so nothing here has
-          been compared. The column beside this is where you record what you confirm
-          yourself.
+          No record was found for this student, so nothing here has been compared.
+          Record what you confirm yourself in the column beside this.
         </p>
       ) : (
         <ul className="match">

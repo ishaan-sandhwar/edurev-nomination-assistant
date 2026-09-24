@@ -145,6 +145,27 @@ SCHEMA_FIELDS: tuple[str, ...] = (
     "verification_id",
 )
 
+# What each field is called in a sentence a person reads. The name is for the code.
+FIELD_LABELS: dict[str, str] = {
+    "document_type": "document type",
+    "holder_name": "name",
+    "organization": "issuer",
+    "organization_tier": "kind of issuer",
+    "role": "title",
+    "start_date": "start date",
+    "end_date": "end date",
+    "duration_months": "duration",
+    "stipend_amount_inr": "stipend",
+    "issuing_authority": "issuing authority",
+    "verification_id": "certificate ID",
+}
+
+
+def field_label(name: str) -> str:
+    """A field's name inside a sentence: "certificate ID", not "verification_id"."""
+    return FIELD_LABELS.get(name, name.replace("_", " "))
+
+
 # Below this, a field is surfaced for a human rather than used as read.
 REVIEW_CONFIDENCE_THRESHOLD = 0.75
 
@@ -174,6 +195,40 @@ class DocumentType(str, Enum):
     # when nothing else knows it (src/research/receipt.py).
     PAYMENT_RECEIPT = "payment_receipt"
     UNRECOGNISED = "unrecognised"  # read successfully, but the layout is unfamiliar
+
+    @property
+    def label(self) -> str:
+        """The type as a student or a reviewer reads it."""
+        return DOCUMENT_TYPE_LABELS[self]
+
+
+# What each type is called on the page. The value ("mooc_certificate") is for the
+# code; nobody reading the portal should meet it.
+DOCUMENT_TYPE_LABELS: dict[DocumentType, str] = {
+    DocumentType.MOOC_CERTIFICATE: "Certificate",
+    DocumentType.SCORE_CARD: "Score card",
+    DocumentType.INTERNSHIP_OFFER_LETTER: "Internship offer letter",
+    DocumentType.INTERNSHIP_COMPLETION: "Internship completion certificate",
+    DocumentType.BANK_STATEMENT: "Bank statement",
+    DocumentType.INCOME_TAX_RETURN: "Income tax return",
+    DocumentType.NGO_CERTIFICATE: "NGO certificate",
+    DocumentType.UNDERTAKING: "Undertaking form",
+    DocumentType.ADMIT_CARD: "Admit card",
+    DocumentType.APPLICATION_FORM: "Exam application form",
+    DocumentType.PUBLICATION: "Research publication",
+    DocumentType.PATENT: "Patent document",
+    DocumentType.GEOTAGGED_PHOTO: "Geo-tagged photograph",
+    DocumentType.PAYMENT_RECEIPT: "Payment receipt",
+    DocumentType.UNRECOGNISED: "Document",
+}
+
+
+def document_label(value: object) -> str:
+    """A document type's name on the page, from its value; "Document" for anything else."""
+    try:
+        return DocumentType(str(value)).label
+    except ValueError:
+        return DocumentType.UNRECOGNISED.label
 
 
 class ExtractionRoute(str, Enum):

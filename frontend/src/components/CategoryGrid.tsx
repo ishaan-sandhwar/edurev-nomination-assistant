@@ -342,7 +342,7 @@ export function CategoryGrid({
 
                       {isAutoDetected && (
                         <div className="cat-box__detected-badge">
-                          ⚡ Auto-Detected from Document
+                          ⚡ Suggested from your document
                         </div>
                       )}
 

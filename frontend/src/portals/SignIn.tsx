@@ -100,20 +100,20 @@ export function SignIn({ onSignedIn }: { onSignedIn: (session: SessionResponse) 
 
             <h1 className="signin-hero__title">
               EDU Revolution
-              <span className="signin-hero__subtitle">Autonomous Nomination & Merit Gateway</span>
+              <span className="signin-hero__subtitle">Nomination & Merit Portal</span>
             </h1>
 
             <p className="signin-hero__desc">
-              Transforming academic merit evaluation with instant document reading, signature checks
-              on signed certificates, and transparent dual-desk governance.
+              Turn your achievements into academic benefits: upload your certificates, and we
+              read them, check them and prepare your nomination for review.
             </p>
 
             <div className="signin-hero__features">
               <div className="feature-item">
                 <div className="feature-icon">⚡</div>
                 <div className="feature-text">
-                  <strong>Deep Document Intelligence</strong>
-                  <span>Automatic candidate photo, signature, barcode &amp; digital hash extraction.</span>
+                  <strong>Reads your documents</strong>
+                  <span>Finds the name, photo, signature and details on your certificates for you.</span>
                 </div>
               </div>
               <div className="feature-item">
@@ -121,13 +121,13 @@ export function SignIn({ onSignedIn }: { onSignedIn: (session: SessionResponse) 
                 <div className="feature-text">
                   {recordSource === "ums" ? (
                     <>
-                      <strong>Automated UMS Cross-Validation</strong>
-                      <span>Stated CGPA, attendance and year compared with the UMS record.</span>
+                      <strong>Checked against UMS</strong>
+                      <span>Your CGPA, attendance and year are compared with your UMS record.</span>
                     </>
                   ) : (
                     <>
-                      <strong>Automated Record Cross-Check</strong>
-                      <span>Stated CGPA, attendance and year compared with a demo record · UMS link pending.</span>
+                      <strong>Checked against your record</strong>
+                      <span>Your CGPA, attendance and year are compared with a sample record until UMS is connected.</span>
                     </>
                   )}
                 </div>
@@ -135,8 +135,8 @@ export function SignIn({ onSignedIn }: { onSignedIn: (session: SessionResponse) 
               <div className="feature-item">
                 <div className="feature-icon">🏛️</div>
                 <div className="feature-text">
-                  <strong>Dual-Desk Review Workflow</strong>
-                  <span>Standing Committee scrutiny smoothly handing over to Category Incharges.</span>
+                  <strong>Two-step review</strong>
+                  <span>The Standing Committee checks your nomination first, then the Category Incharge decides.</span>
                 </div>
               </div>
             </div>
@@ -268,7 +268,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (session: SessionResponse) 
               <span className="security-icon">🔒</span>
               <span>
                 This portal never asks for your UMS password and never stores one. Codes are
-                issued by the Internal Team and stored only in scrambled (hashed) form.
+                issued by the Internal Team and stored in a form nobody can read back.
               </span>
             </div>
           </form>

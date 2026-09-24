@@ -36,14 +36,14 @@ const STEPS: StepDef[] = [
     label: "Final Ruling",
     role: "Category Incharge",
     icon: "⚖️",
-    desc: "Authority decision for category domain",
+    desc: "Final decision for this category",
   },
   {
     key: "settled",
     label: "UMS Benefit Applied",
     role: "Examination / Attendance",
     icon: "🏆",
-    desc: "Academic transcript or bonus ledger updated",
+    desc: "Grade or attendance updated in UMS",
   },
 ];
 
@@ -87,9 +87,9 @@ export function JourneyStepper({ stage, stageLabel, history }: StepperProps) {
   return (
     <div className="journey-stepper">
       <div className="journey-stepper__header">
-        <span className="journey-stepper__title">Official LPU Dual-Desk Approval Path</span>
+        <span className="journey-stepper__title">Approval steps</span>
         <span className="journey-stepper__status">
-          Current State: <strong>{stageLabel}</strong>
+          Now: <strong>{stageLabel}</strong>
         </span>
       </div>
 
@@ -101,7 +101,7 @@ export function JourneyStepper({ stage, stageLabel, history }: StepperProps) {
           const isCurrent = idx === activeIndex;
           const desc =
             idx === BENEFIT_STEP && isAccepted
-              ? "Next: applied in UMS by Examination / Attendance · not visible to this system yet"
+              ? "Next: Examination / Attendance applies it in UMS"
               : step.desc;
 
           return (

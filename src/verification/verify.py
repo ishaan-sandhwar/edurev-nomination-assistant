@@ -150,11 +150,11 @@ def _refused_link_note(url: str, issuer: Issuer | None) -> str:
         )
     if issuer is not None and owner is not issuer and not is_registered_domain(url, issuer):
         return (
-            f"The link given for this certificate is on {owner.name}'s domain, but the "
+            f"The link given for this certificate is on {owner.name}'s website, but the "
             f"document names {issuer.name}, so it was not opened. A reviewer can compare them."
         )
     return (
-        f"The link given for this certificate is on {(issuer or owner).name}'s domain but is "
+        f"The link given for this certificate is on {(issuer or owner).name}'s website but is "
         "not shaped like a certificate's own page there, so it was not opened."
     )
 
@@ -276,18 +276,18 @@ def verify_extraction(
             scanned,
             AddressSource.QR_CODE,
             f"This address was read from a QR code printed on the document and is "
-            f"on {issuer.name}'s own domain.",
+            f"on {issuer.name}'s own website.",
         ),
         (
             printed_record,
             AddressSource.PRINTED,
-            f"This address is printed on the document and is on {issuer.name}'s own domain.",
+            f"This address is printed on the document and is on {issuer.name}'s own website.",
         ),
         (
             given_record,
             AddressSource.GIVEN,
             "This link was given by the student rather than printed on the document. "
-            f"It is on {issuer.name}'s own domain, so the page it opens is "
+            f"It is on {issuer.name}'s own website, so the page it opens is "
             f"{issuer.name}'s.",
         ),
     ):
@@ -336,7 +336,7 @@ def verify_extraction(
         # is the note, and the reviewer reads the code off the page above.
         if not issuer.is_fetchable:
             notes.append(
-                f"No identifier could be read from this document, so it is not "
+                f"No certificate ID could be read from this document, so it is not "
                 f"filled in for you. Open {issuer.name} and enter the one printed "
                 "on the certificate."
             )
@@ -357,7 +357,7 @@ def verify_extraction(
             )
 
         notes.append(
-            f"{issuer.name} verifies by an address built from the identifier, and "
+            f"{issuer.name} verifies by an address built from the certificate ID, and "
             "none was read from this document. Read it off the page and look it up "
             f"at {issuer.name} directly."
         )
@@ -380,7 +380,7 @@ def verify_extraction(
         # exactly like a record that does not exist. Confirming the characters
         # first is the difference between a lookup and an insinuation.
         notes.append(
-            f"The identifier was read at {confidence:.0%} confidence. Confirm the "
+            f"The certificate ID was read at {confidence:.0%} confidence. Confirm the "
             "characters against the page before relying on any lookup - a single "
             "wrong character returns nothing whatever the record says."
         )

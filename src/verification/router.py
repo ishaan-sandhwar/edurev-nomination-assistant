@@ -320,7 +320,7 @@ def reads_as_the_record(url: str, issuer: Issuer, candidate_name: str) -> str:
     """
     if not issuer.is_record_address(url):
         return (
-            f"The address is on {issuer.name}'s domain but is not shaped like one of "
+            f"The address is on {issuer.name}'s website but is not shaped like one of "
             f"{issuer.name}'s certificate pages, so a name on it is not read as a record."
         )
     if _address_names_the_holder(url, candidate_name):
@@ -349,7 +349,7 @@ def handle_public_url(
         return _with(
             result,
             CheckOutcome.NOT_ATTEMPTED,
-            "No certificate identifier was read from the document, so there is "
+            "No certificate ID was read from the document, so there is "
             "nothing to look up. The issuer's verification page is linked below.",
             url=issuer.url_for(""),
         )
@@ -379,7 +379,7 @@ def handle_public_url(
             result,
             CheckOutcome.NOT_ATTEMPTED,
             "Live checking is switched off. The link below opens the issuer's own "
-            "record for this identifier.",
+            "record for this certificate ID.",
             url=url,
         )
 
@@ -445,7 +445,7 @@ def handle_public_url(
         return _with(
             result,
             CheckOutcome.CONFIRMED,
-            "The issuer's page for this identifier carries the holder's name.",
+            "The issuer's page for this certificate ID carries the holder's name.",
             url=url,
             evidence={"matched_name": credential.candidate_name},
         )
@@ -587,7 +587,7 @@ def parse_certview_mail(
     # holding thirty shared credentials must not answer about the wrong one.
     matched_on = ""
     if credential.certificate_id and credential.certificate_id.lower() in text.lower():
-        matched_on = "certificate identifier"
+        matched_on = "certificate ID"
     elif credential.candidate_name and _page_names_the_holder(text, credential.candidate_name):
         matched_on = "holder name"
     if not matched_on:
@@ -805,7 +805,7 @@ def handle_web_automation(
             detail
             or (
                 "This issuer publishes a search form and no address that can be "
-                "built. A reviewer opens the form below and types the identifier."
+                "built. A reviewer opens the form below and types the certificate ID."
             ),
             url=url,
             evidence={"identifier_to_type": credential.certificate_id},

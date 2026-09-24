@@ -184,7 +184,7 @@ RECORD_SOURCE_UMS = "ums"
 RECORD_SOURCE: str = RECORD_SOURCE_DEMO
 
 RECORD_LABELS: dict[str, str] = {
-    RECORD_SOURCE_DEMO: "the demo record (UMS link pending)",
+    RECORD_SOURCE_DEMO: "a sample record (UMS not connected yet)",
     RECORD_SOURCE_UMS: "the UMS record",
 }
 

@@ -169,9 +169,9 @@ export function Checks({
         {automatic > 0 && (
           <>
             {" "}
-            {automatic === 1 ? "One line" : `${automatic} lines`} above carried no box:
-            the value was compared against the record rather than looked up by hand.
-            The panel beside this shows both values.
+            {automatic === 1 ? "One line" : `${automatic} lines`} above have no box:
+            they were checked against the record for you. The panel beside this shows
+            both values.
           </>
         )}
       </p>

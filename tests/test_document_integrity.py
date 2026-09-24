@@ -133,7 +133,7 @@ class TestItReportsWhatAFileCarries:
 
     def test_it_says_a_clean_result_is_not_a_clearance(self) -> None:
         flags = scan_active_content(with_active_content(b"/Launch 7 0 R"), "pdf")
-        assert "not a clearance" in flags[0].message
+        assert "finding nothing would not mean there is none" in flags[0].message
 
     def test_it_never_calls_the_document_anything(self) -> None:
         flags = scan_active_content(

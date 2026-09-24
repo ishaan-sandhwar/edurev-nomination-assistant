@@ -11,6 +11,7 @@
 import { useState } from "react";
 import type { ExtractionResult, IssuerCapture } from "../api/types";
 import { IssuerPage } from "./IssuerPage";
+import { documentTypeLabel } from "../plain";
 
 interface IssuerPagesProps {
   captures: IssuerCapture[];
@@ -19,7 +20,9 @@ interface IssuerPagesProps {
 
 export function IssuerPages({ captures, readings }: IssuerPagesProps) {
   const [copied, setCopied] = useState(false);
-  const labels = new Map(readings.map((reading) => [reading.document_id, reading.source_label]));
+  const labels = new Map(
+    readings.map((reading) => [reading.document_id, documentTypeLabel(reading.document_type)]),
+  );
 
   // 1. If external captures exist, display them
   if (captures.length > 0) {
@@ -80,7 +83,7 @@ export function IssuerPages({ captures, readings }: IssuerPagesProps) {
       }}>
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
           <strong style={{ color: "var(--ink)", fontSize: "0.95rem" }}>
-            {secureDoc.source_label}
+            {documentTypeLabel(secureDoc.document_type)}
           </strong>
           <span style={{
             fontSize: "0.72rem",
@@ -97,9 +100,9 @@ export function IssuerPages({ captures, readings }: IssuerPagesProps) {
         </div>
 
         <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--ink-soft)", lineHeight: 1.5 }}>
-          An examination form or admit card prints its own identifiers: a digital fingerprint, an
-          enrollment ID, a zone code. They are shown here so you can compare them with the other
-          documents in this packet. This system has not checked them with the examining body.
+          An examination form or admit card prints its own reference numbers: an enrollment ID,
+          a zone code, a security code. They are shown here so you can compare them with the other
+          documents in this packet. They have not been checked with the examining body.
         </p>
 
         <div style={{
@@ -115,7 +118,7 @@ export function IssuerPages({ captures, readings }: IssuerPagesProps) {
         }}>
           <div style={{ minWidth: 0 }}>
             <span style={{ display: "block", fontSize: "0.68rem", textTransform: "uppercase", color: "#94a3b8", fontWeight: 700, letterSpacing: "0.05em" }}>
-              Digital fingerprint, as printed
+              Security code, as printed
             </span>
             <code style={{ fontFamily: "var(--mono)", fontSize: "0.85rem", color: "#38bdf8", overflowWrap: "anywhere" }}>
               {hash}

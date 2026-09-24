@@ -431,7 +431,7 @@ class TestResearchStatus:
                 begin=lambda request: False,
             )
             fee = next(fact for fact in finding.facts if fact.label == "Exam fee")
-            assert fee.value == "Not found on the pages the lookup read"
+            assert fee.value == "Not found online"
             kind = next(fact for fact in finding.facts if fact.label == "What it is")
             # The catalogue said what it is; the lookup only looked for a price.
             assert kind.source is FactSource.CATALOGUE
@@ -500,9 +500,7 @@ class TestUnnamedCredentials:
         assert not started
         assert "Duration" not in finding.headline
         fee = next(fact for fact in finding.facts if fact.label == "Exam fee")
-        assert (
-            fee.value == "Not printed on the certificate; its issuer and title were not both read"
-        )
+        assert fee.value == "Not printed on the certificate"
 
     def test_a_title_without_an_issuer_is_never_looked_up(self, monkeypatch) -> None:
         monkeypatch.setenv("CREDENTIAL_RESEARCH", "1")

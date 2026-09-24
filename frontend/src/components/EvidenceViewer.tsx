@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, listEvidence, openEvidence } from "../api/client";
 import type { CandidateDossier, EvidenceDocument, ExtractionResult, Identity, VisualAssets } from "../api/types";
+import { documentTypeLabel, fieldValue, fileName } from "../plain";
 import "./EvidenceViewer.css";
 
 /* Words of a name, lower-cased, without punctuation or honorifics. */
@@ -142,9 +143,9 @@ export function EvidenceViewer({
         <div className="evidence-panel__title-group">
           <div className="evidence-panel__icon">📄</div>
           <div>
-            <h2 className="panel__title">Candidate Evidence & Document Intelligence</h2>
+            <h2 className="panel__title">Documents</h2>
             <span className="evidence-panel__subtitle">
-              Embedded image streams, digital fingerprint, and deep document extraction
+              The pages attached, with the photo, signature and details found on them
             </span>
           </div>
         </div>
@@ -171,7 +172,7 @@ export function EvidenceViewer({
                     onClick={() => show(item)}
                     disabled={busy}
                   >
-                    <span className="viewer__tab-label">{item.label}</span>
+                    <span className="viewer__tab-label">{fileName(item.label, readings)}</span>
                     <span className="viewer__tab-size">{readableSize(item.size)}</span>
                   </button>
                 </li>
@@ -224,26 +225,26 @@ export function EvidenceViewer({
               );
 
               return (
-                <div className="dossier-root" aria-label="Candidate intelligence dossier">
+                <div className="dossier-root" aria-label="Details found on this page">
                   {/* Top Intelligence Banner */}
                   <div className="dossier-banner">
                     <div className="dossier-banner__left">
                       <span className="dossier-banner__pulse"></span>
-                      <span className="dossier-banner__tag">DEEP EXTRACTION ENGINE v2.4</span>
+                      <span className="dossier-banner__tag">DETAILS FOUND ON THIS PAGE</span>
                       {activeDocType && (
                         <span className="dossier-banner__doctype">
-                          {activeDocType.replace(/_/g, " ").toUpperCase()}
+                          {documentTypeLabel(activeDocType).toUpperCase()}
                         </span>
                       )}
                     </div>
                     <div className="dossier-banner__right">
                       {dossier.security?.digital_fingerprint ? (
                         <span className="dossier-banner__sec-pill">
-                          Fingerprint printed · not checked
+                          Security code printed · not checked
                         </span>
                       ) : (
                         <span className="dossier-banner__sec-pill">
-                          ⚡ Stream Parsed
+                          ✓ Read
                         </span>
                       )}
                     </div>
@@ -258,7 +259,7 @@ export function EvidenceViewer({
                           <div className="dossier-photo-card">
                             <img
                               src={visuals.candidate_photo}
-                              alt="Extracted Candidate Photograph"
+                              alt="Photo found on the document"
                               className="dossier-photo-img"
                             />
                             <span className="dossier-photo-badge">Photo on this document</span>
@@ -275,12 +276,12 @@ export function EvidenceViewer({
                           <div className="dossier-signature-card">
                             <div className="dossier-signature-header">
                               <span className="dossier-signature-title">Handwritten Signature</span>
-                              <span className="dossier-signature-status">✓ Extracted</span>
+                              <span className="dossier-signature-status">✓ Found</span>
                             </div>
                             <div className="dossier-signature-box">
                               <img
                                 src={visuals.candidate_signature}
-                                alt="Extracted Candidate Signature"
+                                alt="Signature found on the document"
                                 className="dossier-signature-img"
                               />
                             </div>
@@ -399,7 +400,7 @@ export function EvidenceViewer({
                           <div className="dossier-fingerprint-strip">
                             <div className="dossier-fingerprint-info">
                               <span className="dossier-fingerprint-title">
-                                Digital fingerprint as printed (read, not checked)
+                                Security code as printed (read, not checked)
                               </span>
                               <code className="dossier-fingerprint-hash">
                                 {dossier.security.digital_fingerprint}
@@ -409,9 +410,9 @@ export function EvidenceViewer({
                               type="button"
                               className="dossier-copy-btn"
                               onClick={() => copyToClipboard(dossier.security?.digital_fingerprint || "")}
-                              title="Copy hash to clipboard"
+                              title="Copy the code"
                             >
-                              {copiedHash ? "✓ Copied" : "Copy Hash"}
+                              {copiedHash ? "✓ Copied" : "Copy"}
                             </button>
                           </div>
                         )}
@@ -497,11 +498,12 @@ export function EvidenceViewer({
                             </div>
                             {activeFields.find((f) => f.name === "organization_tier")?.value && (
                               <div className="dossier-metric-card">
-                                <span className="dossier-metric-label">Category Tier</span>
+                                <span className="dossier-metric-label">Kind of issuer</span>
                                 <strong className="dossier-metric-val dossier-text-green">
-                                  {String(activeFields.find((f) => f.name === "organization_tier")?.value)
-                                    .replace(/_/g, " ")
-                                    .toUpperCase()}
+                                  {fieldValue(
+                                    "organization_tier",
+                                    activeFields.find((f) => f.name === "organization_tier")?.value,
+                                  ).toUpperCase()}
                                 </strong>
                               </div>
                             )}
@@ -663,7 +665,7 @@ export function EvidenceViewer({
             <figure className={`viewer__frame ${busy ? "viewer__frame--busy" : ""}`}>
               <div className="viewer__frame-toolbar">
                 <span className="viewer__frame-label">
-                  🔍 Raw Document Stream: <b>{selected.label}</b>
+                  🔍 <b>{fileName(selected.label, readings)}</b>
                 </span>
                 <span className="viewer__frame-badge">
                   {selected.media_type === "application/pdf" ? "PDF" : "Image"}
@@ -671,15 +673,15 @@ export function EvidenceViewer({
               </div>
               {selected.media_type === "application/pdf" ? (
                 <iframe
-                  title={selected.label}
+                  title={fileName(selected.label, readings)}
                   src={`${source}#navpanes=0&view=FitH`}
                   className="viewer__page"
                 />
               ) : (
-                <img alt={selected.label} src={source} className="viewer__page viewer__page--img" />
+                <img alt={fileName(selected.label, readings)} src={source} className="viewer__page viewer__page--img" />
               )}
               <figcaption className="viewer__caption">
-                {selected.label}, shown exactly as it was uploaded.
+                {fileName(selected.label, readings)}, shown exactly as it was uploaded.
               </figcaption>
             </figure>
           )}

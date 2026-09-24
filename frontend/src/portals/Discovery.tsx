@@ -49,23 +49,23 @@ const EMPTY_RUN: DiscoveryRunInput = {
 };
 
 function controlLine(run: DiscoveryRun | null): { text: string; tone: "met" | "gap" | "unknown" } {
-  if (!run) return { text: "No control run — the agent stopped before testing.", tone: "unknown" };
-  if (run.error) return { text: `Control run could not finish: ${run.error}.`, tone: "unknown" };
-  if (!run.on_portal_domain) return { text: "Control run ended off the portal's domain.", tone: "gap" };
+  if (!run) return { text: "Not tested - the search stopped first.", tone: "unknown" };
+  if (run.error) return { text: `The test with a made-up ID could not finish: ${run.error}.`, tone: "unknown" };
+  if (!run.on_portal_domain) return { text: "The test ended on a different website.", tone: "gap" };
   if (run.names_holder) {
     return {
-      text: "The page showed the name for a made-up identifier — it repeats what it is given.",
+      text: "The page showed a name even for a made-up ID - it only repeats what it is given.",
       tone: "gap",
     };
   }
-  return { text: "Made-up identifier: no name shown. The page is not an echo.", tone: "met" };
+  return { text: "Made-up ID: no name shown, as it should be.", tone: "met" };
 }
 
 function realLine(run: DiscoveryRun | null): { text: string; tone: "met" | "gap" | "unknown" } {
-  if (!run) return { text: "Real identifier not sent.", tone: "unknown" };
-  if (run.error) return { text: `Real run could not finish: ${run.error}.`, tone: "unknown" };
-  if (run.names_holder) return { text: "Real identifier: the holder's name was read.", tone: "met" };
-  return { text: "Real identifier: the portal answered without the holder's name.", tone: "unknown" };
+  if (!run) return { text: "Not tried with the real ID.", tone: "unknown" };
+  if (run.error) return { text: `The test with the real ID could not finish: ${run.error}.`, tone: "unknown" };
+  if (run.names_holder) return { text: "Real ID: the holder's name was found.", tone: "met" };
+  return { text: "Real ID: the page answered without the holder's name.", tone: "unknown" };
 }
 
 function sourceLabel(source: string): string {
@@ -121,8 +121,7 @@ function RecipeCard({
       {item.recipe && (
         <details className="disc__recipe">
           <summary>
-            {item.recipe.kind === "url" ? "Address recipe" : "Form recipe"} · written by{" "}
-            {item.synthesizer.replace("model:", "")}
+            {item.recipe.kind === "url" ? "How the link is built" : "How the form is filled"}
           </summary>
           <dl>
             {item.recipe.kind === "url" ? (
@@ -134,7 +133,7 @@ function RecipeCard({
               </>
             ) : (
               <>
-                <dt>Identifier field</dt>
+                <dt>ID field</dt>
                 <dd>
                   <code>{item.recipe.input_selector}</code>
                 </dd>
@@ -174,7 +173,7 @@ function RecipeCard({
             type="button"
             className="btn btn--primary btn--small"
             disabled={!approvable}
-            title={approvable ? "" : "Only a recipe whose control run passed can be approved."}
+            title={approvable ? "" : "Only a method that passed the made-up ID test can be approved."}
             onClick={() => onReview(item, true)}
           >
             Approve
@@ -213,7 +212,7 @@ function ConfirmReview({
         <p className="sheet__body">
           {approve
             ? `Approving trusts ${item.portal_domain} to confirm every later certificate from exactly “${item.issuer_name}”.`
-            : "Rejecting keeps the record, and the agent's finding is never used."}
+            : "Rejecting keeps the record, and this finding is never used."}
         </p>
         {approve && (
           <label className="disc__check">
@@ -233,7 +232,7 @@ function ConfirmReview({
             rows={2}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
-            placeholder={approve ? "e.g. linked from the issuer's own homepage" : "e.g. aggregator site"}
+            placeholder={approve ? "e.g. linked from the issuer's own homepage" : "e.g. a site that collects other sites' certificates"}
           />
         </label>
         <div className="form__actions">
@@ -307,8 +306,8 @@ export function DiscoveryPanel() {
             Verification methods
           </h2>
           <p className="disc__sub">
-            For issuers the registry does not know. The agent finds and tests a method; nothing it
-            finds confirms a certificate until it is approved here.
+            For certificate issuers the portal cannot check yet. It looks for the issuer's own
+            checking page and tests it; nothing it finds is used until you approve it here.
           </p>
         </div>
         {list && (
@@ -317,7 +316,7 @@ export function DiscoveryPanel() {
               Web search {list.search_configured ? "on" : "off"}
             </span>
             <span className={`disc__cap disc__cap--${list.model_configured ? "on" : "off"}`}>
-              Model {list.model_configured ? "on" : "off — rules only"}
+              Reading help {list.model_configured ? "on" : "off - basic reading only"}
             </span>
           </div>
         )}
@@ -331,15 +330,15 @@ export function DiscoveryPanel() {
         }}
       >
         <label htmlFor="disc-issuer">
-          Issuer <span className="disc__hint">or give a QR address</span>
+          Issuer <span className="disc__hint">or give the QR code link</span>
           <input id="disc-issuer" value={form.issuer_name} onChange={set("issuer_name")} placeholder="e.g. DeepLearning.AI" />
         </label>
         <label htmlFor="disc-qr">
-          QR code address <span className="disc__hint">skips the search</span>
+          QR code link <span className="disc__hint">no search needed</span>
           <input id="disc-qr" value={form.qr_url} onChange={set("qr_url")} placeholder="https://…" inputMode="url" />
         </label>
         <label htmlFor="disc-id">
-          Certificate identifier <span className="disc__hint">optional</span>
+          Certificate ID <span className="disc__hint">optional</span>
           <input id="disc-id" value={form.certificate_id} onChange={set("certificate_id")} />
         </label>
         <label htmlFor="disc-name">
@@ -347,7 +346,7 @@ export function DiscoveryPanel() {
           <input id="disc-name" value={form.candidate_name} onChange={set("candidate_name")} />
         </label>
         <button type="submit" className="btn btn--primary" disabled={!canRun}>
-          {running ? "Researching…" : "Research this issuer"}
+          {running ? "Looking…" : "Find how to check this issuer"}
         </button>
       </form>
 
@@ -368,7 +367,7 @@ export function DiscoveryPanel() {
       )}
 
       {list && list.recipes.length === 0 && (
-        <p className="admin__empty">No issuer has been researched yet.</p>
+        <p className="admin__empty">No issuer has been looked up yet.</p>
       )}
       {list && list.recipes.length > 0 && (
         <ul className="disc__list">

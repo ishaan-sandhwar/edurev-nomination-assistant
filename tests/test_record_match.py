@@ -166,7 +166,7 @@ def test_json_names_the_demo_record_until_the_seam_reads_ums() -> None:
     """A fixture comparison says so: a badge built on it must not read as UMS."""
     payload = to_json(match_against_record(STATED, STATED_STANDING, RECORD, RECORD_STANDING))
     assert payload["record_source"] == identity.RECORD_SOURCE_DEMO
-    assert "demo record" in payload["source_note"]
+    assert "sample record" in payload["source_note"]
     assert "not against UMS" in payload["source_note"]
 
 
@@ -183,4 +183,4 @@ def test_json_names_ums_once_the_seam_reads_it() -> None:
 def test_the_seam_says_demo_today() -> None:
     """Flipping this is the Division's decision; a test notices if it flips by accident."""
     assert identity.record_source() == identity.RECORD_SOURCE_DEMO
-    assert identity.record_label() == "the demo record (UMS link pending)"
+    assert identity.record_label() == "a sample record (UMS not connected yet)"

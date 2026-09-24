@@ -211,7 +211,10 @@ class TestVerifyOffline:
         assert result.outcome is CheckOutcome.NOT_ATTEMPTED
 
     def test_badge_names_the_issuer(self) -> None:
-        assert verify_extraction(make_extraction()).badge == "Checkable at issuer - Coursera"
+        assert (
+            verify_extraction(make_extraction()).badge
+            == "Can be checked with the issuer - Coursera"
+        )
 
     def test_unknown_issuer_falls_back_to_the_document_type(self) -> None:
         result = verify_extraction(
@@ -228,7 +231,7 @@ class TestVerifyOffline:
             )
         )
         assert result.tier is VerificationTier.ATTESTED_ONLY
-        assert "no external source" in result.tier.committee_note.lower()
+        assert "nothing outside the packet can confirm" in result.tier.committee_note.lower()
 
     def test_a_direct_url_issuer_without_an_identifier_gets_no_link(self) -> None:
         """Coursera's address is built from the identifier, so without one there is none.
@@ -301,7 +304,7 @@ class TestPrintedLinks:
         assert origin is LinkOrigin.UNRECOGNISED_DOMAIN
         assert origin.steer_to_registry_url
         message = origin.message.lower()
-        assert "not on a domain registered" in message
+        assert "not on this issuer's website" in message
         assert not any(word in message for word in FORBIDDEN_VERDICT_WORDS)
 
     def test_a_document_with_no_link_says_so(self) -> None:
@@ -398,9 +401,9 @@ class TestOutcomeFolding:
 
     def test_no_record_names_the_innocent_readings_first(self) -> None:
         message = CheckOutcome.NO_RECORD.message.lower()
-        assert "read wrongly" in message
-        assert "too recent" in message
-        assert "not published" in message
+        assert "misread" in message
+        assert "too new" in message
+        assert "may not be public" in message
 
     def test_unreachable_says_nothing_about_the_document(self) -> None:
         assert "says nothing about the document" in CheckOutcome.UNREACHABLE.message
@@ -482,7 +485,7 @@ class TestHardRules:
         # The strongest thing the system may say is that a lookup returned a
         # record. It must not shade into a claim about the document itself.
         note = VerificationTier.ISSUER_CONFIRMED.committee_note.lower()
-        assert "returned a record" in note
+        assert "found this certificate" in note
 
     def test_a_verification_carries_no_student_identifier(self) -> None:
         result = verify_extraction(make_extraction())
@@ -561,7 +564,7 @@ class TestAStatusCodeIsNotAConfirmation:
 
     def test_the_answered_message_tells_the_reviewer_to_read_the_page(self) -> None:
         message = CheckOutcome.ANSWERED.message.lower()
-        assert "does not read" in message
+        assert "was not read here" in message
         assert "open the link" in message
 
     def test_no_outcome_message_claims_a_document_is_genuine(self) -> None:

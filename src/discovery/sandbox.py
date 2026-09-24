@@ -34,8 +34,8 @@ from src.discovery.search import domain_carries_issuer
 from src.verification.router import _page_names_the_holder as names_the_holder
 
 ECHO_REASON = (
-    "The portal showed the holder's name for an identifier that cannot exist, so it "
-    "repeats what it is given and a name on it proves nothing. The recipe was not trusted."
+    "The portal showed the holder's name for a certificate ID that cannot exist, so it "
+    "repeats what it is given and a name on it proves nothing. The method was not trusted."
 )
 
 
@@ -101,26 +101,26 @@ async def run_sandbox(
     if control["error"]:
         return SandboxOutcome(
             False,
-            f"The recipe could not be run with a control identifier: {control['error']}.",
+            f"The method could not be run with a control certificate ID: {control['error']}.",
             control,
         )
     if not control["on_portal_domain"]:
-        return SandboxOutcome(False, "The control run ended off the portal's own domain.", control)
+        return SandboxOutcome(False, "The control run ended off the portal's own website.", control)
     if control["names_holder"]:
         return SandboxOutcome(False, ECHO_REASON, control)
 
     if not (source == "qr" or domain_carries_issuer(host_of(recipe.portal_url), issuer_name)):
         return SandboxOutcome(
             False,
-            "The control run passed, but the portal's domain does not carry the issuer's "
-            "name and the document did not point to it, so the real identifier was not "
+            "The control run passed, but the portal's website does not carry the issuer's "
+            "name and the document did not point to it, so the real certificate ID was not "
             "sent. A person should confirm the portal is the issuer's first.",
             control,
         )
     if not certificate_id.strip() or not candidate_name.strip():
         return SandboxOutcome(
             False,
-            "The control run passed, but there was no identifier and name to test with.",
+            "The control run passed, but there was no certificate ID and name to test with.",
             control,
         )
 
@@ -133,7 +133,7 @@ async def run_sandbox(
     if positive["error"]:
         return SandboxOutcome(
             False,
-            f"The recipe could not be run: {positive['error']}.",
+            f"The method could not be run: {positive['error']}.",
             control,
             positive,
             screenshot_bytes=shot,
@@ -141,7 +141,7 @@ async def run_sandbox(
     if not positive["on_portal_domain"]:
         return SandboxOutcome(
             False,
-            "The run ended off the portal's own domain.",
+            "The run ended off the portal's own website.",
             control,
             positive,
             screenshot_bytes=shot,
@@ -157,14 +157,14 @@ async def run_sandbox(
     if positive["text_sha256"] == control["text_sha256"]:
         return SandboxOutcome(
             False,
-            "The portal showed the same page for the real and the control identifier.",
+            "The portal showed the same page for the real and the control certificate ID.",
             control,
             positive,
             screenshot_bytes=shot,
         )
     return SandboxOutcome(
         True,
-        "The portal showed the holder's name for the real identifier and not for the control.",
+        "The portal showed the holder's name for the real certificate ID and not for the control.",
         control,
         positive,
         screenshot_bytes=shot,

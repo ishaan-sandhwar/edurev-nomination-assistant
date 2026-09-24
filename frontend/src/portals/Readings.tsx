@@ -19,16 +19,9 @@
 
 import type { ExtractionResult } from "../api/types";
 import { safeHref } from "../api/links";
+import { ROUTE_LABELS, documentTypeLabel, fieldLabel, fieldValue } from "../plain";
 import "./Readings.css";
 
-const ROUTE_LABELS: Record<string, string> = {
-  cache: "already read once",
-  registry: "known certificate layout",
-  text_layer: "PDF text layer",
-  ocr: "scanned, read by OCR",
-  vision_model: "read by a vision model",
-  failed: "could not be read",
-};
 
 export function Readings({ readings }: { readings: ExtractionResult[] }) {
   if (readings.length === 0) return null;
@@ -40,12 +33,14 @@ export function Readings({ readings }: { readings: ExtractionResult[] }) {
         <span className="chip chip--unknown">read, not verified</span>
       </header>
 
-      {readings.map((reading) => {
+      {readings.map((reading, index) => {
         const check = reading.verification;
         return (
           <article className="reading" key={reading.document_id || reading.source_label}>
             <header className="reading__head">
-              <span className="reading__name">{reading.source_label}</span>
+              <span className="reading__name">
+                Document {index + 1}: {documentTypeLabel(reading.document_type)}
+              </span>
               <span className="reading__route">
                 {ROUTE_LABELS[reading.route] ?? reading.route}
               </span>
@@ -59,13 +54,12 @@ export function Readings({ readings }: { readings: ExtractionResult[] }) {
                     key={field.name}
                     data-check={field.needs_review}
                   >
-                    <dt>{field.name.replace(/_/g, " ")}</dt>
+                    <dt>{fieldLabel(field.name)}</dt>
                     <dd>
-                      {field.value}
+                      {fieldValue(field.name, field.value)}
                       {field.needs_review && (
                         <span className="reading__confirm">
-                          read at {Math.round(field.confidence * 100)}% — confirm against
-                          the page
+                          unclear on the page - check it there
                         </span>
                       )}
                     </dd>
@@ -97,8 +91,8 @@ export function Readings({ readings }: { readings: ExtractionResult[] }) {
             ) : (
               <p className="reading__note">
                 {check?.issuer
-                  ? `${check.issuer} publishes no lookup for this credential. It rests on the document itself.`
-                  : "No issuing authority is registered for this document, so there is nothing to open. Read the page above."}
+                  ? `${check.issuer} has no public page for checking this certificate. It rests on the document itself.`
+                  : "There is no issuer website to check this document on. Read the page above."}
               </p>
             )}
 

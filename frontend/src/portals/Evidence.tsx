@@ -16,15 +16,7 @@ import { useState } from "react";
 import { Provenance } from "../components/Provenance";
 import { DocumentIntelligence } from "../components/DocumentIntelligence";
 import type { ExtractionResult, ResearchFinding } from "../api/types";
-
-const ROUTE_LABELS: Record<string, string> = {
-  cache: "already read once — free",
-  registry: "known certificate layout — read here, free",
-  text_layer: "PDF text layer — read here, free",
-  ocr: "scanned, read here by OCR — free",
-  vision_model: "scan sent to a vision model",
-  failed: "could not be read",
-};
+import { ROUTE_LABELS, documentTypeLabel, fieldLabel, fieldValue } from "../plain";
 
 interface EvidenceProps {
   results: ExtractionResult[];
@@ -103,7 +95,7 @@ export function Evidence({
               {result.attached_for && labels[result.attached_for] && (
                 <b className="readout__for">{labels[result.attached_for]}</b>
               )}
-              {result.source_label}
+              {documentTypeLabel(result.document_type)}
             </span>
             <span
               className={`chip ${result.usable ? "chip--met" : "chip--unknown"}`}
@@ -120,13 +112,12 @@ export function Evidence({
                   key={field.name}
                   className={`readout__row ${field.needs_review ? "readout__row--check" : ""}`}
                 >
-                  <dt>{field.name.replace(/_/g, " ")}</dt>
+                  <dt>{fieldLabel(field.name)}</dt>
                   <dd>
-                    {field.value}
-                    <span className="readout__conf">
-                      {Math.round(field.confidence * 100)}%
-                      {field.needs_review ? " · confirm this" : ""}
-                    </span>
+                    {fieldValue(field.name, field.value)}
+                    {field.needs_review && (
+                      <span className="readout__conf">unclear - check this</span>
+                    )}
                   </dd>
                 </div>
               ))}

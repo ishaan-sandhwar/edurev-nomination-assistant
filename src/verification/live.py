@@ -139,7 +139,7 @@ def _fetch(url: str, issuer: Issuer) -> CheckOutcome:
         ) as client:
             response, refused_hop = follow_on_issuer_domains(client.get, url, issuer)
     except Exception as error:  # noqa: BLE001 - any transport failure reads the same
-        logger.info("Verification endpoint unreachable: %s", type(error).__name__)
+        logger.info("Verification website unreachable: %s", type(error).__name__)
         return CheckOutcome.UNREACHABLE
 
     final_url = refused_hop or str(response.url)

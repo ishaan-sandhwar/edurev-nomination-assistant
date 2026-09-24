@@ -68,6 +68,7 @@ import { JourneyStepper } from "../components/JourneyStepper";
 import { EvidenceViewer } from "../components/EvidenceViewer";
 import { CategoryGrid } from "../components/CategoryGrid";
 import { StudentStartHub } from "../components/StudentStartHub";
+import { documentTypeLabel } from "../plain";
 
 const RPL = "recognition_of_prior_learning";
 const GRADE_UP = "grade_upgradation";
@@ -101,7 +102,6 @@ const RESEARCH_POLL_LIMIT = 80;
 interface DetectedGradeUp {
   route: string;
   level: string;
-  sourceLabel: string;
 }
 
 function researchedGradeUp(evidence: ExtractionResult[]): DetectedGradeUp | null {
@@ -111,7 +111,6 @@ function researchedGradeUp(evidence: ExtractionResult[]): DetectedGradeUp | null
       return {
         route: pick.grade_up_route,
         level: pick.grade_up_level,
-        sourceLabel: item.source_label || "your upload",
       };
     }
   }
@@ -416,7 +415,7 @@ export function StudentPortal({
       if (!item.attached_for) continue;
       const held = files.find((entry) => entry.id === item.document_id);
       byRow[item.attached_for] = {
-        name: held?.file.name ?? item.source_label,
+        name: held?.file.name ?? documentTypeLabel(item.document_type),
         readsAs: item.checklist_codes ?? [],
       };
     }
@@ -1077,7 +1076,7 @@ export function StudentPortal({
                       type="button"
                       onClick={() => void payWith(item.document_id, pending.document_id)}
                     >
-                      {item.research?.headline || item.source_label}
+                      {item.research?.headline || documentTypeLabel(item.document_type)}
                     </button>
                   ))}
                   <button
@@ -1261,7 +1260,10 @@ export function StudentPortal({
                   than raised at them afterwards. Knowing a certificate is already
                   carrying a nomination is something to act on; learning it from a
                   return three weeks later is not (design rules §2, rule 7). */}
-              <PriorClaims claims={open.prior_claims} />
+              <PriorClaims
+                claims={open.prior_claims}
+                readings={(open.payload as Partial<PrepareResponse> | undefined)?.evidence ?? []}
+              />
 
               {/* Shown to the student for the same reason, and it is remediation
                   rather than an accusation: the usual cause of a name that does
@@ -1336,9 +1338,9 @@ function GradeUpBranch({
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <span style={{ fontSize: "1.2rem" }}>⚡</span>
-              <h2 className="panel__title" style={{ margin: 0 }}>AI Auto-Detected Achievement</h2>
+              <h2 className="panel__title" style={{ margin: 0 }}>Your achievement</h2>
             </div>
-            <span className="auto-intel-pill">✓ Extracted from Document</span>
+            <span className="auto-intel-pill">✓ Read from your document</span>
           </div>
         </header>
 
@@ -1382,7 +1384,7 @@ function GradeUpBranch({
 
         <div className="auto-intel-footer">
           <span className="auto-intel-source">
-            Read from <strong>{detected.sourceLabel}</strong>
+            Read from <strong>your document</strong>
             {level ? "" : " · pick the level above"}
           </span>
           <button
@@ -1390,14 +1392,14 @@ function GradeUpBranch({
             className="cat-repick-link"
             onClick={() => setPicking(!picking)}
           >
-            {picking ? "Lock Auto-Detection 🔒" : "Manual Override ⚙"}
+            {picking ? "Done ✓" : "Change it ✎"}
           </button>
         </div>
 
         {picking && (
           <div className="manual-override-box">
             <label className="field">
-              <span className="field__label">Override Achievement Type</span>
+              <span className="field__label">Achievement type</span>
               <select
                 className="field__input"
                 value={achievement.grade_up_route ?? ""}
@@ -1419,7 +1421,7 @@ function GradeUpBranch({
 
             {chosen && chosen.levels.length > 0 && (
               <label className="field">
-                <span className="field__label">Override Level</span>
+                <span className="field__label">Level</span>
                 <select
                   className="field__input"
                   value={achievement.grade_up_level ?? ""}
@@ -1447,10 +1449,10 @@ function GradeUpBranch({
       <div className="auto-intel-empty-state">
         <div className="auto-intel-empty-state__icon">⚡</div>
         <div className="auto-intel-empty-state__content">
-          <strong>Deep Document Intelligence Active</strong>
+          <strong>Upload a document to fill this in</strong>
           <p>
-            Upload your certificate, admit card, research publication, or patent in the checklist below.
-            The system will automatically read and classify your achievement type, competition tier, and eligible grade upgrade without manual entry.
+            Upload your certificate, admit card, research publication or patent in the checklist below.
+            We read the type of achievement and its level from it, so you don't have to type them.
           </p>
           <button
             type="button"
@@ -1458,7 +1460,7 @@ function GradeUpBranch({
             style={{ marginTop: "4px", textAlign: "left" }}
             onClick={() => setPicking(!picking)}
           >
-            {picking ? "Hide Manual Form ▴" : "Or specify manually if pre-filling ▾"}
+            {picking ? "Hide ▴" : "Or choose them yourself ▾"}
           </button>
         </div>
       </div>

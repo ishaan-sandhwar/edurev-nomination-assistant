@@ -55,6 +55,12 @@ import "./Admin.css";
 
 const ALL = "__all__";
 
+/* A catalogue row's source as the team reads it. Rows this project transcribed
+   cite its transcription file ("criteria.md §8"); on the page that is the Manual. */
+function plainSource(reference: string): string {
+  return /criteria\.md/i.test(reference) ? "the Manual" : reference;
+}
+
 /* The Internal Team's page, one section at a time, chosen from the bar at the top.
    They were stacked one under another, so reaching routing or the security log
    meant scrolling past the whole catalogue. Every section stays mounted while
@@ -212,7 +218,7 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
                 })
               }
             >
-              Seed from criteria
+              Fill from the Manual
             </button>
             <button
               type="button"
@@ -230,7 +236,7 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
         <p className="admin__scope">
           This catalogue is this system&rsquo;s own record of the scheme. Nothing here is
           written to UMS, and nothing here grants a benefit to any student — whether
-          someone qualifies stays with the rule engine and the committee.
+          someone qualifies stays with the eligibility rules and the committee.
         </p>
 
         {flash && <p className="admin__flash">{flash}</p>}
@@ -328,8 +334,8 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
         {!busy && benefits.length === 0 && !openCategory?.note && (
           <p className="admin__empty">
             Nothing in this category yet. <em>Add benefit</em> puts one here, or{" "}
-            <em>Seed from criteria</em> fills every empty category from the published
-            documents this project transcribes.
+            <em>Fill from the Manual</em> fills every empty category from the published
+            rules.
           </p>
         )}
 
@@ -366,7 +372,7 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
               <div className="benefit__foot">
                 <span className="benefit__meta">
                   {categories.find((c) => c.category === item.category)?.label ?? item.category}
-                  {item.source_reference && <> · {item.source_reference}</>} · updated{" "}
+                  {item.source_reference && <> · {plainSource(item.source_reference)}</>} · updated{" "}
                   {whenDay(item.updated_at)}
                 </span>
                 <div className="benefit__actions">
@@ -590,7 +596,7 @@ function BenefitForm({
           value={form.source_reference}
           maxLength={160}
           onChange={(event) => set("source_reference", event.target.value)}
-          placeholder="criteria.md §3, Manual p.7"
+          placeholder="e.g. Manual, page 7"
         />
       </label>
 

@@ -46,8 +46,8 @@ export function NameCheck({ check }: { check?: NameCheckReport }) {
 
       <div className="card">
         <ul className="names">
-          {check.readings.map((item) => (
-            <li key={`${item.source_label}:${item.printed}`} className="names__row">
+          {check.readings.map((item, index) => (
+            <li key={`${index}:${item.printed}`} className="names__row">
               <span className="names__printed">{item.printed}</span>
               <span className="names__source">{item.source_label}</span>
               {/* A read the extractor was unsure of is shown and kept out of the

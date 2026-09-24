@@ -410,7 +410,7 @@ class TestPromptInjection:
         message = next(
             flag.message for flag in result.flags if flag.code == "INSTRUCTION_PATTERN"
         )
-        assert "marked for confirmation" in message
+        assert "marked for checking against the page" in message
         assert "changed no extracted value" not in message
 
     def test_document_text_is_wrapped_as_data(self) -> None:

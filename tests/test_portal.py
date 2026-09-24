@@ -40,7 +40,7 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 # What a point settled on the fixture says it was checked against, until the seam
 # reads UMS (src/workflow/identity.py, RECORD_SOURCE).
-DEMO_RECORD = "the demo record (UMS link pending)"
+DEMO_RECORD = "a sample record (UMS not connected yet)"
 
 MOOC = {
     "category": "nptel_mooc",
@@ -398,7 +398,8 @@ class TestEvidenceUpload:
         assert suggested["is_confident"], "a recognised certificate should lead firmly"
         assert suggested["suggestions"][0]["category"] == "nptel_mooc"
         assert suggested["suggestions"][0]["label"] == "NPTEL / Proctored MOOC"
-        assert "criteria.md" in suggested["suggestions"][0]["why"]
+        why = suggested["suggestions"][0]["why"]
+        assert "NPTEL" in why and "criteria.md" not in why
 
         # And the finding preselects the same category, with the fee NPTEL itself
         # publishes and the page it was read from.

@@ -118,7 +118,7 @@ from src.verification.capture import capture_enabled, capture_issuer_page, names
 from src.verification.live import check as check_issuer
 from src.verification.router import check_document as route_check
 from src.verification.scanned_page import capture_scanned_record
-from src.verification.schema import CheckOutcome, DocumentVerification
+from src.verification.schema import CheckOutcome, DocumentVerification, VerificationTier
 from src.verification.signed_qr import (
     SignatureOutcome,
     check_signed_credential,
@@ -1407,7 +1407,7 @@ def _settled_points(record) -> dict[str, dict[str, str]]:
     reviewer's checkbox stands exactly as it did.
     """
     settled: dict[str, dict[str, str]] = {}
-    # "checked against the demo record (UMS link pending)" until the seam reads
+    # "checked against a sample record (UMS not connected yet)" until the seam reads
     # UMS - a point settled on a fixture must not read as settled on UMS.
     by_record = identity.record_label()
 
@@ -1691,7 +1691,7 @@ def _assembled_evidence(
             verif = {
                 "document_id": extraction.document_id,
                 "tier": "cross_document",
-                "badge": "Cross-document only",
+                "badge": VerificationTier.CROSS_DOCUMENT.label,
                 "issuer": extraction.value("organization") or "",
                 "identifier": extraction.value("verification_id") or "",
                 "outcome": "not_attempted",

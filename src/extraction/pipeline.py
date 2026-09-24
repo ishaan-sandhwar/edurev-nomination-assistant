@@ -30,6 +30,7 @@ from src.extraction.schema import (
     Extraction,
     ExtractionRoute,
     empty_fields,
+    field_label,
     in_months,
     merge_fields,
     quarantine,
@@ -692,9 +693,8 @@ def extract(
                 kind=FlagKind.MISSING_INPUT,
                 code="NEEDS_MODEL_READ",
                 message=(
-                    "This file carries no text layer and could not be read locally, so it "
-                    "is a scan or photograph that needs the vision model - which is "
-                    "switched off for this run."
+                    "This file is a scan or a photo that could not be read here, and the "
+                    "online reading service is switched off. A person will read it."
                 ),
                 source=label,
             )
@@ -866,8 +866,8 @@ def compare_with_claim(extraction: Extraction, achievement: Achievement) -> list
                 kind=FlagKind.MISSING_INPUT,
                 code="LOW_CONFIDENCE",
                 message=(
-                    f"The {item.name.replace('_', ' ')} field read at "
-                    f"{item.confidence:.0%} confidence on this document. {confirm}"
+                    f"The {field_label(item.name)} on this document was hard to read. "
+                    f"{confirm}"
                 ),
                 source=extraction.source_label,
             )

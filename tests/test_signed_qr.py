@@ -247,7 +247,7 @@ class TestTheStage:
         result = check_signed_credential(_unchecked(), _page(), [payload], springboard)
         assert result.outcome is CheckOutcome.CONFIRMED
         assert result.tier is VerificationTier.ISSUER_CONFIRMED
-        assert result.badge == "Issuer-confirmed - Infosys Springboard"
+        assert result.badge == "Confirmed by the issuer - Infosys Springboard"
         assert result.link is not None and result.link.scans_qr
         assert "signature checks" in _spoken(result)
         assert not result.needs_reviewer_attention
@@ -429,5 +429,5 @@ class TestUploadRoute:
         assert response.status_code == 200, response.text
         verification = response.json()["verification"]
         assert verification["tier"] == "issuer_confirmed"
-        assert verification["badge"] == "Issuer-confirmed - Infosys Springboard"
+        assert verification["badge"] == "Confirmed by the issuer - Infosys Springboard"
         assert verification["link"]["url"] == "https://verify.onwingspan.com"

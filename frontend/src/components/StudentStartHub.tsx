@@ -83,11 +83,11 @@ export function StudentStartHub({
         <div className="start-hub__card start-hub__card--ai">
           <div className="start-hub__card-header">
             <div className="start-hub__badge start-hub__badge--primary">
-              <span>⚡ Fast &amp; Autonomous</span>
+              <span>⚡ Quick start</span>
             </div>
-            <h2 className="start-hub__card-title">Option 1: Drop Document &amp; Let AI Detect</h2>
+            <h2 className="start-hub__card-title">Option 1: Upload a document first</h2>
             <p className="start-hub__card-sub">
-              Upload your evidence first. Our Deep Document Intelligence will suggest the category that fits, read your details, photo &amp; signature, and build your draft.
+              Upload a certificate or other proof. We read it, suggest the category that fits and start your nomination for you.
             </p>
           </div>
 
@@ -117,8 +117,8 @@ export function StudentStartHub({
             {isUploading ? (
               <div className="start-dropzone__loading">
                 <div className="start-spinner" />
-                <strong>Reading &amp; Classifying Document…</strong>
-                <span>Extracting candidate photograph, signature, barcode, and finding category match.</span>
+                <strong>Reading your document…</strong>
+                <span>Finding your name, photo, signature and details, and the category that fits.</span>
               </div>
             ) : (
               <div className="start-dropzone__content">
@@ -133,7 +133,7 @@ export function StudentStartHub({
                   Supports GATE / CAT / UPSC Admit Cards, Scopus Publications, Patents, NPTEL Certs, Hackathon Awards (PDF, JPG, PNG)
                 </span>
                 <div className="start-dropzone__pill">
-                  ✓ Zero manual category searching required
+                  ✓ No need to search for a category
                 </div>
               </div>
             )}

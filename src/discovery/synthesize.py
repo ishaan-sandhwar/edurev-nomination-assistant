@@ -218,7 +218,7 @@ def rule_recipe(dom: str, portal_url: str) -> DiscoveredRecipe | None:
         dropdown_value=dropdown_value,
         submit_selector=submit_selector,
         rationale=(
-            "Read by rule: the field labelled for a certificate identifier, and its "
+            "Read by rule: the field labelled for a certificate ID, and its "
             "form's submit control."
         ),
     )
@@ -232,7 +232,7 @@ class RuleSynthesizer:
         recipe = rule_recipe(dom, portal_url)
         if recipe is None:
             return SynthesisResult(
-                None, "rules", "no form field on the page is labelled for a certificate identifier"
+                None, "rules", "no form field on the page is labelled for a certificate ID"
             )
         return SynthesisResult(recipe, "rules")
 
@@ -273,7 +273,7 @@ class ModelSynthesizer:
             logger.warning("Recipe synthesis failed: %s", type(error).__name__)
             return SynthesisResult(None, label, "the model could not be reached")
         if reply.payload is None:
-            return SynthesisResult(None, label, reply.error or "the model returned no recipe")
+            return SynthesisResult(None, label, reply.error or "the model returned no method")
         payload = reply.payload
         # The instruction's own way of saying the page has no lookup. Not a malformed
         # answer, and not reported as one.

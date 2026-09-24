@@ -49,6 +49,7 @@ import { History, PassedBy, StageBadge, whenMoment } from "./Shared";
 import { JourneyStepper } from "../components/JourneyStepper";
 import { HodProfileEditor } from "./HodProfile";
 import type { RoutingSummary } from "../api/types";
+import { spokenCategory } from "../plain";
 
 /* A queue row's one-line answer to "why is this mine": the student is theirs, or
    the claim is in a domain they cover. Nothing for a nomination in the pool. */
@@ -360,7 +361,8 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
                   <StageBadge stage={open.stage} label={open.stage_label} />
                 </header>
                 <p className="fineprint">
-                  {open.student_id} · {open.category.replace(/_/g, " ")}
+                  {open.identity?.registration_number || "Student"} ·{" "}
+                  {spokenCategory(open.category)}
                 </p>
 
                 {open.passed_by && <PassedBy pass={open.passed_by} />}
@@ -500,7 +502,7 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
                   a nomination. A record, never a rule - the criteria do not say
                   whether one achievement may back two benefits
                   (docs/data_gaps.md §7). */}
-              <PriorClaims claims={open.prior_claims} />
+              <PriorClaims claims={open.prior_claims} readings={payload?.evidence ?? []} />
 
               {/* Beside the pages for the same reason: whose name each of them
                   carries is a fact about the documents. The Committee makes this

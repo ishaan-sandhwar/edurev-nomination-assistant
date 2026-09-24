@@ -26,8 +26,6 @@ from src.extraction.schema import DocumentType, Extraction
 from src.schemas import Category
 from src.suggest.schema import CategorySuggestion, Evidence, Reason, SuggestionSet
 
-CRITERIA: Final[str] = "criteria.md"
-
 # How much each kind of support is worth. A document type is the strongest signal
 # available offline; a field is nearly as good; wording is weakest. The absolute
 # values matter only in ordering, and the gaps are wide on purpose so that no
@@ -50,99 +48,113 @@ DOCUMENT_TYPE_ROUTES: Final[dict[DocumentType, tuple[tuple[Category, float, str]
         (
             Category.NPTEL_MOOC,
             WEIGHT_DOCUMENT_TYPE,
-            f"A completed MOOC or certification is what {CRITERIA} §4 is written for",
+            # criteria.md §4
+            "A completed MOOC or certification is what NPTEL / MOOC is for",
         ),
         (
             Category.RECOGNITION_OF_PRIOR_LEARNING,
             WEIGHT_SECONDARY_TYPE,
-            f"{CRITERIA} §7 lists NPTEL, SWAYAM and industry certifications as sources "
-            "of prior learning",
+            # criteria.md §7
+            "NPTEL, SWAYAM and industry certifications count as prior learning",
         ),
         (
             Category.GRADE_UPGRADATION,
             WEIGHT_CONDITIONED_TYPE,
-            f"{CRITERIA} §8 rows 5 and 6 admit a completed certification, but only as "
-            "the school recommends it, or as a proctored certification with at least "
-            "B+ already held in the mapped course. An ordinary course completion does "
-            "not carry either on its face, so this ranks below prior learning",
+            # criteria.md §8 rows 5 and 6
+            "A certification can upgrade a grade, but only as the school recommends, "
+            "or when it is proctored and you already hold B+ in the mapped course. An "
+            "ordinary course completion shows neither, so this ranks below prior "
+            "learning",
         ),
     ),
     DocumentType.INTERNSHIP_OFFER_LETTER: (
         (
             Category.INTERNSHIP_BEYOND_CURRICULUM,
             WEIGHT_DOCUMENT_TYPE,
-            f"An offer letter is the first document {CRITERIA} §6 asks for",
+            # criteria.md §6
+            "An offer letter is the first document an internship claim needs",
         ),
         (
             Category.RECOGNITION_OF_PRIOR_LEARNING,
             WEIGHT_SECONDARY_TYPE,
-            f"{CRITERIA} §7 admits corporate internships and industrial training",
+            # criteria.md §7
+            "Corporate internships and industrial training count as prior learning",
         ),
     ),
     DocumentType.INTERNSHIP_COMPLETION: (
         (
             Category.INTERNSHIP_BEYOND_CURRICULUM,
             WEIGHT_DOCUMENT_TYPE,
-            f"{CRITERIA} §6 requires the completion certificate for any benefit",
+            # criteria.md §6
+            "Every internship benefit needs the completion certificate",
         ),
         (
             Category.GRADE_UPGRADATION,
             WEIGHT_SECONDARY_TYPE,
-            f"{CRITERIA} §8 row 8 covers a full-term paid internship, through "
-            "Placement Services rather than a nomination",
+            # criteria.md §8 row 8
+            "A full-term paid internship can upgrade a grade, through Placement "
+            "Services rather than a nomination",
         ),
         (
             Category.RECOGNITION_OF_PRIOR_LEARNING,
             WEIGHT_SECONDARY_TYPE,
-            f"{CRITERIA} §7 admits corporate internships as prior learning",
+            # criteria.md §7
+            "Corporate internships count as prior learning",
         ),
     ),
     DocumentType.BANK_STATEMENT: (
         (
             Category.REVENUE_GENERATION,
             WEIGHT_DOCUMENT_TYPE,
-            f"{CRITERIA} §3 names bank statements as proof of revenue",
+            # criteria.md §3
+            "Bank statements are accepted as proof of revenue",
         ),
     ),
     DocumentType.INCOME_TAX_RETURN: (
         (
             Category.REVENUE_GENERATION,
             WEIGHT_DOCUMENT_TYPE,
-            f"{CRITERIA} §3 names the ITR as proof of revenue",
+            # criteria.md §3
+            "An income tax return is accepted as proof of revenue",
         ),
     ),
     DocumentType.NGO_CERTIFICATE: (
         (
             Category.COMMUNITY_SERVICE,
             WEIGHT_DOCUMENT_TYPE,
-            f"{CRITERIA} §9 requires an NGO certificate stating duration and nature "
-            "of service",
+            # criteria.md §9
+            "Community Service needs an NGO certificate stating the duration and "
+            "nature of the service",
         ),
     ),
     DocumentType.GEOTAGGED_PHOTO: (
         (
             Category.COMMUNITY_SERVICE,
             WEIGHT_DOCUMENT_TYPE,
-            f"{CRITERIA} §9 requires geo-tagged photographs of the activity",
+            # criteria.md §9
+            "Community Service needs geo-tagged photographs of the activity",
         ),
         (
             Category.DUTY_LEAVE,
             WEIGHT_SECONDARY_TYPE,
-            f"{CRITERIA} §11 also lists geo-tagged photographs among its documents",
+            # criteria.md §11
+            "Duty Leave also asks for geo-tagged photographs",
         ),
     ),
     DocumentType.PUBLICATION: (
         (
             Category.GRADE_UPGRADATION,
             WEIGHT_DOCUMENT_TYPE,
-            f"{CRITERIA} §8 row 2 grades a Scopus publication by quartile",
+            # criteria.md §8 row 2
+            "A Scopus publication upgrades a grade according to its quartile",
         ),
     ),
     DocumentType.PATENT: (
         (
             Category.GRADE_UPGRADATION,
             WEIGHT_DOCUMENT_TYPE,
-            f"{CRITERIA} §8 row 1 grades a patent by whether it is filed, published "
+            # criteria.md §8 row 1
+            "A patent upgrades a grade according to whether it is filed, published "
             "or granted",
         ),
     ),
@@ -150,44 +162,52 @@ DOCUMENT_TYPE_ROUTES: Final[dict[DocumentType, tuple[tuple[Category, float, str]
         (
             Category.ATTENDANCE_BENEFIT_10_PERCENT,
             WEIGHT_DOCUMENT_TYPE,
-            f"{CRITERIA} §10 requires the admit card for a competitive examination",
+            # criteria.md §10
+            "The 10% Attendance Benefit needs the admit card for a competitive exam",
         ),
         (
             Category.DUTY_LEAVE,
             WEIGHT_DOCUMENT_TYPE,
-            f"{CRITERIA} §11 requires the admit card for exam-day duty leave",
+            # criteria.md §11
+            "Duty leave on an exam day needs the admit card",
         ),
     ),
-    # The exam's application form: §10 and §11 both name it among the exam
-    # documents. It points at the same two categories as the admit card; the admit
+    # The exam's application form: criteria.md §10 and §11 both name it among the
+    # exam documents. It points at the same two categories as the admit card; the admit
     # card and the result card follow once the exam has been taken.
     DocumentType.APPLICATION_FORM: (
         (
             Category.ATTENDANCE_BENEFIT_10_PERCENT,
             WEIGHT_DOCUMENT_TYPE,
-            f"{CRITERIA} §10 names the application form among the exam documents",
+            # criteria.md §10
+            "The 10% Attendance Benefit lists the application form among its exam "
+            "documents",
         ),
         (
             Category.DUTY_LEAVE,
             WEIGHT_DOCUMENT_TYPE,
-            f"{CRITERIA} §11 names the application form among the exam documents",
+            # criteria.md §11
+            "Duty Leave lists the application form among its exam documents",
         ),
     ),
     DocumentType.SCORE_CARD: (
         (
             Category.ATTENDANCE_BENEFIT_10_PERCENT,
             WEIGHT_DOCUMENT_TYPE,
-            f"{CRITERIA} §10 requires the result card for a competitive examination",
+            # criteria.md §10
+            "The 10% Attendance Benefit needs the result card for a competitive exam",
         ),
         (
             Category.DUTY_LEAVE,
             WEIGHT_SECONDARY_TYPE,
-            f"{CRITERIA} §11 lists the result card among its documents",
+            # criteria.md §11
+            "Duty Leave lists the result card among its documents",
         ),
         (
             Category.GRADE_UPGRADATION,
             WEIGHT_SECONDARY_TYPE,
-            f"{CRITERIA} §8 row 7 covers a qualified national recruitment examination",
+            # criteria.md §8 row 7
+            "Qualifying a national recruitment exam can upgrade a grade",
         ),
     ),
     # An undertaking supports a nomination but never identifies one: every
@@ -212,13 +232,15 @@ FIELD_ROUTES: Final[tuple[FieldRoute, ...]] = (
     (
         "stipend_amount_inr",
         Category.INTERNSHIP_BEYOND_CURRICULUM,
-        "The document states a stipend, which is what the §6 benefit matrix is indexed on",
+        # criteria.md §6
+        "The document states a stipend, which decides the internship benefit",
         False,
     ),
     (
         "duration_months",
         Category.INTERNSHIP_BEYOND_CURRICULUM,
-        "The document states a duration, the second axis of the §6 benefit matrix",
+        # criteria.md §6
+        "The document states a duration, which also shapes the internship benefit",
         True,
     ),
 )

@@ -117,7 +117,7 @@ def test_an_issuer_without_a_recipe_is_reported_not_guessed_at(
         BY_KEY["isc2"], "ABC123", "Ishaan Sandhwar", _page_names_the_holder
     )
     assert outcome is CheckOutcome.NOT_ATTEMPTED
-    assert "no recipe" in detail
+    assert "no method" in detail
 
 
 def test_recipe_lookup_is_by_issuer() -> None:

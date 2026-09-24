@@ -40,7 +40,12 @@ from typing import Final
 
 from src.eligibility.constants import MIN_CGPA
 from src.eligibility.matrices import GradeUpCategory, grade_up_benefit
-from src.extraction.schema import DocumentType, Extraction, reads_as_a_label
+from src.extraction.schema import (
+    DOCUMENT_TYPE_LABELS,
+    DocumentType,
+    Extraction,
+    reads_as_a_label,
+)
 from src.research import store
 from src.research.catalogue import Catalogue, CatalogueEntry, load_catalogue, normalise
 from src.research.levels import grade_up_route
@@ -67,9 +72,6 @@ from src.suggest.schema import CategorySuggestion, Evidence, Reason, SuggestionS
 
 logger = logging.getLogger(__name__)
 
-CRITERIA: Final[str] = "criteria.md"
-PRACTICE: Final[str] = "data_gaps.md §5a"
-
 # How much of the page is read for matching. A certificate says what it is in its
 # first few hundred words; a long appendix only adds chances of a false match.
 MAX_TEXT_CHARS = 6_000
@@ -90,77 +92,88 @@ CREDENTIAL_ROUTES: Final[dict[CredentialKind, tuple[Route, ...]]] = {
         (
             Category.NPTEL_MOOC,
             2.0,
-            f"On the University's MOOC list for one of your courses - the case "
-            f"{CRITERIA} §4 is written for",
+            # criteria.md §4
+            "On the University's MOOC list for one of your courses - exactly what "
+            "NPTEL / MOOC is for",
         ),
         (
             Category.RECOGNITION_OF_PRIOR_LEARNING,
             0.55,
-            f"{CRITERIA} §7 also lists NPTEL and SWAYAM as sources of prior learning",
+            # criteria.md §7
+            "NPTEL and SWAYAM courses also count as prior learning",
         ),
         (
             Category.GRADE_UPGRADATION,
             0.40,
-            f"{CRITERIA} §8 row 6 admits a proctored certification once you hold B+ "
-            "in the mapped course",
+            # criteria.md §8 row 6
+            "A proctored certification can upgrade a grade once you hold B+ in the "
+            "mapped course",
         ),
     ),
     CredentialKind.UNIVERSITY_MOOC: (
         (
             Category.NPTEL_MOOC,
             1.0,
-            f"NPTEL and SWAYAM are the platforms {CRITERIA} §4 names; the course it "
-            "maps to is the Head of School's decision",
+            # criteria.md §4
+            "NPTEL and SWAYAM are the platforms this category names; the Head of School "
+            "decides which course it maps to",
         ),
         (
             Category.RECOGNITION_OF_PRIOR_LEARNING,
             0.55,
-            f"{CRITERIA} §7 lists NPTEL and SWAYAM as sources of prior learning",
+            # criteria.md §7
+            "NPTEL and SWAYAM courses also count as prior learning",
         ),
         (
             Category.GRADE_UPGRADATION,
             0.40,
-            f"{CRITERIA} §8 row 6 admits a proctored certification once you hold B+ "
-            "in the mapped course",
+            # criteria.md §8 row 6
+            "A proctored certification can upgrade a grade once you hold B+ in the "
+            "mapped course",
         ),
     ),
     CredentialKind.INDUSTRY_CERTIFICATION: (
         (
             Category.GRADE_UPGRADATION,
             0.60,
-            f"An industry certification is what {CRITERIA} §8 row 5 grades, as the "
-            "school recommends",
+            # criteria.md §8 row 5
+            "An industry certification can upgrade a grade, as the school recommends",
         ),
         (
             Category.RECOGNITION_OF_PRIOR_LEARNING,
             0.80,
-            f"{CRITERIA} §7 names AWS, Azure, GCP, CISSP, CEH, CompTIA, SAP, Cisco and "
-            "Oracle as sources of prior learning",
+            # criteria.md §7
+            "AWS, Azure, GCP, CISSP, CEH, CompTIA, SAP, Cisco and Oracle certifications "
+            "count as prior learning",
         ),
         (
             Category.NPTEL_MOOC,
             0.40,
-            f"{CRITERIA} §4 covers certifications too, when the University has mapped "
-            "one to a course",
+            # criteria.md §4
+            "Certifications count here too, when the University has mapped one to a "
+            "course",
         ),
     ),
     CredentialKind.PLATFORM_COURSE: (
         (
             Category.RECOGNITION_OF_PRIOR_LEARNING,
             1.0,
-            f"A completed online course is prior learning ({CRITERIA} §7, at least "
-            "12 hours where the certificate states a duration)",
+            # criteria.md §7
+            "A completed online course counts as prior learning (at least 12 hours, "
+            "where the certificate states a duration)",
         ),
         (
             Category.NPTEL_MOOC,
             0.55,
-            f"{CRITERIA} §4 applies if the University lists this course against one of yours",
+            # criteria.md §4
+            "Applies if the University lists this course against one of yours",
         ),
         (
             Category.GRADE_UPGRADATION,
             0.40,
-            f"{CRITERIA} §8 grades a certification as the school recommends; a course "
-            "completion rarely carries that on its face",
+            # criteria.md §8
+            "Certifications are graded as the school recommends; a course completion "
+            "rarely qualifies on its own",
         ),
     ),
     # A certificate nothing has placed yet. Read as an ordinary course until the
@@ -170,18 +183,21 @@ CREDENTIAL_ROUTES: Final[dict[CredentialKind, tuple[Route, ...]]] = {
         (
             Category.RECOGNITION_OF_PRIOR_LEARNING,
             1.0,
-            f"A completed course or certification is prior learning ({CRITERIA} §7)",
+            # criteria.md §7
+            "A completed course or certification counts as prior learning",
         ),
         (
             Category.NPTEL_MOOC,
             0.55,
-            f"{CRITERIA} §4 applies if the University lists it against one of your courses",
+            # criteria.md §4
+            "Applies if the University lists it against one of your courses",
         ),
         (
             Category.GRADE_UPGRADATION,
             0.50,
-            f"{CRITERIA} §8 row 5 grades a certification as the school recommends - "
-            "more likely if this turns out to be a paid industry certification",
+            # criteria.md §8 row 5
+            "Certifications are graded as the school recommends - more likely if this "
+            "is a paid industry certification",
         ),
     ),
 }
@@ -226,58 +242,51 @@ PRACTICE_LISTED = (
 PRACTICE_PLATFORM = "An ordinary online course certificate is treated as prior learning."
 
 # One published line per category, for the preselected category's card. Each is
-# criteria.md in fewer words, with the section beside it.
+# docs/criteria.md in fewer words, without its section number: the student reads
+# the benefit, not the layout of this project's transcription.
 CATEGORY_BENEFITS: Final[dict[Category, str]] = {
     Category.REVENUE_GENERATION: (
-        f"From 1 CA equivalence (Rs 5,000) up to complete course equivalence (over "
-        f"Rs 1,25,000), by revenue slab ({CRITERIA} §3)"
+        # criteria.md §3
+        "From 1 CA equivalence (Rs 5,000) up to complete course equivalence (over "
+        "Rs 1,25,000), by how much you earned"
     ),
     Category.INTERNSHIP_BEYOND_CURRICULUM: (
-        f"Set by stipend, duration and organisation - from full CA marks to grade "
-        f"upgradations ({CRITERIA} §6)"
+        # criteria.md §6
+        "Set by stipend, duration and organisation - from full CA marks to grade "
+        "upgradations"
     ),
     Category.PROJECTS: (
-        f"Up to 2 course equivalences, or CA equivalence in up to 3 courses ({CRITERIA} §5)"
+        # criteria.md §5
+        "Up to 2 course equivalences, or CA equivalence in up to 3 courses"
     ),
     Category.COMMUNITY_SERVICE: (
-        f"Course equivalence in CDP in the first year, one grade upgradation in CDP "
-        f"after it ({CRITERIA} §9)"
+        # criteria.md §9
+        "Course equivalence in CDP in the first year, one grade upgradation in CDP "
+        "after it"
     ),
     Category.ATTENDANCE_BENEFIT_10_PERCENT: (
-        f"Up to 10% attendance relaxation, credited at the end of term ({CRITERIA} §10)"
+        # criteria.md §10
+        "Up to 10% attendance relaxation, credited at the end of term"
     ),
     Category.DUTY_LEAVE: (
-        f"Duty leave for the exam days and travel days, up to 3 days for a "
-        f"competitive exam ({CRITERIA} §11)"
+        # criteria.md §11
+        "Duty leave for the exam days and travel days, up to 3 days for a "
+        "competitive exam"
     ),
     Category.RECOGNITION_OF_PRIOR_LEARNING: (
-        f"A complete course waiver, after the RPL exam at B+ or above; the final grade "
-        f"is the best of three evaluations ({CRITERIA} §7)"
+        # criteria.md §7
+        "A complete course waiver, after the RPL exam at B+ or above; the final grade "
+        "is the best of three evaluations"
     ),
-    Category.GRADE_UPGRADATION: f"As the school recommends ({CRITERIA} §8)",
+    Category.GRADE_UPGRADATION: "As the school recommends",  # criteria.md §8
 }
 
 EXAM_DOCUMENTS: Final[frozenset[DocumentType]] = frozenset(
     {DocumentType.ADMIT_CARD, DocumentType.APPLICATION_FORM, DocumentType.SCORE_CARD}
 )
 
-DOCUMENT_LABELS: Final[dict[DocumentType, str]] = {
-    DocumentType.MOOC_CERTIFICATE: "Certificate",
-    DocumentType.SCORE_CARD: "Score card",
-    DocumentType.INTERNSHIP_OFFER_LETTER: "Internship offer letter",
-    DocumentType.INTERNSHIP_COMPLETION: "Internship completion certificate",
-    DocumentType.BANK_STATEMENT: "Bank statement",
-    DocumentType.INCOME_TAX_RETURN: "Income tax return",
-    DocumentType.NGO_CERTIFICATE: "NGO certificate",
-    DocumentType.UNDERTAKING: "Undertaking form",
-    DocumentType.ADMIT_CARD: "Admit card",
-    DocumentType.APPLICATION_FORM: "Exam application form",
-    DocumentType.PUBLICATION: "Research publication",
-    DocumentType.PATENT: "Patent document",
-    DocumentType.GEOTAGGED_PHOTO: "Geo-tagged photograph",
-    DocumentType.PAYMENT_RECEIPT: "Payment receipt",
-    DocumentType.UNRECOGNISED: "Document",
-}
+# One name per type, kept with the type itself (src/extraction/schema.py).
+DOCUMENT_LABELS: Final[dict[DocumentType, str]] = DOCUMENT_TYPE_LABELS
 
 
 def _cgpa(standing: Mapping[str, object] | None) -> float | None:
@@ -516,7 +525,7 @@ def credential_ranking(
         collected[Category.GRADE_UPGRADATION].append(
             Reason(
                 evidence=Evidence.RESEARCH,
-                detail=f"{fee_line} - {practice} (reported practice, {PRACTICE})",
+                detail=f"{fee_line} - {practice} (from past decisions, not in the Manual)",
                 weight=bonus,
             )
         )
@@ -557,13 +566,13 @@ def with_standing(
         target = Category.ATTENDANCE_BENEFIT_10_PERCENT
         detail = (
             f"Your CGPA of {cgpa:g} meets the {bar:.1f} the 10% Attendance Benefit "
-            f"asks for ({CRITERIA} §10)"
+            "asks for"
         )
     else:
         target = Category.DUTY_LEAVE
         detail = (
-            f"The 10% Attendance Benefit asks for a CGPA of {bar:.1f} by the end of term "
-            f"({CRITERIA} §10); Duty Leave sets no CGPA bar ({CRITERIA} §11)"
+            f"The 10% Attendance Benefit asks for a CGPA of {bar:.1f} by the end of term; "
+            "Duty Leave sets no CGPA bar"
         )
     reason = Reason(evidence=Evidence.STUDENT_RECORD, detail=detail, weight=0.2)
     merged = [
@@ -593,7 +602,7 @@ def _grade_up_benefit(route: str, level: str) -> str:
         except ValueError:
             row = None
         if row is not None:
-            return f"{row.benefit} ({CRITERIA} §8)"
+            return row.benefit
     return CATEGORY_BENEFITS[Category.GRADE_UPGRADATION]
 
 
@@ -619,11 +628,11 @@ def certificate_pick(
         benefit = (
             f"Complete course equivalence in {course} - exemption from its classes and "
             f"evaluation; needs CGPA {bar:.1f}, the undertaking and the exam registration "
-            f"proof ({CRITERIA} §4)"
+            "proof"
             if full
             else (
                 f"Partial equivalence in {course}: CA / MTE / ETE / ETP "
-                f"({CRITERIA} §4, no CGPA bar)"
+                "(no CGPA bar)"
             )
         )
         return Pick(
@@ -692,12 +701,12 @@ def _missing_fee(resolved: Resolved) -> str:
     if resolved.status is ResearchStatus.RESEARCHING:
         return "Being looked up now"
     if resolved.searched:
-        return "Not found on the pages the lookup read"
+        return "Not found online"
     if resolved.unnamed:
-        return "Not printed on the certificate; its issuer and title were not both read"
+        return "Not printed on the certificate"
     if resolved.status is ResearchStatus.OFF:
-        return "Not printed on the certificate; research is switched off"
-    return "Not printed on the certificate and not yet researched"
+        return "Not printed on the certificate"
+    return "Not printed on the certificate, and not looked up yet"
 
 
 def _certificate_facts(

@@ -33,10 +33,13 @@ from tests.sealing import sealed_body
 from tests.test_portal import MOOC, sign_in
 
 
-def reading(label: str, printed: str, confidence: float = 0.9) -> dict:
+def reading(
+    label: str, printed: str, confidence: float = 0.9, document_type: str = "mooc_certificate"
+) -> dict:
     """One stored extraction result carrying a holder name, as the payload holds it."""
     return {
         "source_label": label,
+        "document_type": document_type,
         "fields": [
             {"name": "organization", "value": "Somewhere", "confidence": 0.9},
             {"name": "holder_name", "value": printed, "confidence": confidence},
@@ -133,7 +136,8 @@ class TestReadNames:
     def test_a_name_is_read_off_each_stored_reading(self):
         found = read_names([reading("certificate.pdf", "Ishaan Sandhwar")])
         assert [item.printed for item in found] == ["Ishaan Sandhwar"]
-        assert found[0].source_label == "certificate.pdf"
+        # Named by what the document is, never by the file name it is stored under.
+        assert found[0].source_label == "Certificate"
 
     def test_a_document_carrying_no_name_is_skipped_not_reported_as_a_gap(self):
         blank = {

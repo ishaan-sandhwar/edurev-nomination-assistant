@@ -28,13 +28,13 @@ const KIND_LABELS: Record<string, string> = {
   account_locked: "Login ID locked everywhere",
   address_throttled: "One device trying many login IDs",
   staff_signed_in: "Staff sign-in",
-  session_refused: "Token that opens no session",
-  role_refused: "Route of another desk asked for",
-  draft_tampered: "Draft changed in the browser",
+  session_refused: "Expired or invalid sign-in",
+  role_refused: "Tried to open another desk's page",
+  draft_tampered: "Draft altered before it was sent",
   rate_limited: "Too many requests",
-  body_too_large: "Oversized request",
-  host_refused: "Unknown host name",
-  nomination_not_found: "Nomination id not found",
+  body_too_large: "Upload or request too large",
+  host_refused: "Came through an unknown web address",
+  nomination_not_found: "Asked for a nomination that does not exist",
 };
 
 function label(kind: string): string {
@@ -76,8 +76,8 @@ export function SecurityPanel() {
             Security log
           </h2>
           <p className="security__sub">
-            Requests this server refused on its own, newest first, refreshed every 15
-            seconds. Repeats from one address within a minute are counted on one row.
+            Staff sign-ins and everything the portal refused, newest first, refreshed
+            every 15 seconds. Repeats from one address within a minute share one row.
           </p>
         </div>
         <button type="button" className="btn" onClick={() => void load()}>
@@ -90,7 +90,7 @@ export function SecurityPanel() {
       {data && (
         <div className="security__summary" aria-label="The last 24 hours">
           <p className="security__total">
-            <b>{data.summary.by_kind.reduce((sum, row) => sum + row.total, 0)}</b> refused in
+            <b>{data.summary.by_kind.reduce((sum, row) => sum + row.total, 0)}</b> events in
             the last {data.summary.hours} hours
             {critical > 0 && (
               <span className="security__alarm">
@@ -119,7 +119,7 @@ export function SecurityPanel() {
       )}
 
       {data && events.length === 0 && (
-        <p className="security__empty">Nothing refused yet.</p>
+        <p className="security__empty">Nothing logged yet.</p>
       )}
 
       <ol className="security__list">
@@ -140,7 +140,6 @@ function Row({ event }: { event: SecurityEvent }) {
         {event.repeats > 1 && <b className="security__repeats">×{event.repeats}</b>}
       </span>
       <span className="security__client">{event.client || "—"}</span>
-      {event.subject && <span className="security__subject">{event.subject}</span>}
       <span className="security__detail">{event.detail}</span>
     </li>
   );
