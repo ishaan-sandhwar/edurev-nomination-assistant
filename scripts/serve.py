@@ -3,6 +3,7 @@
     npm --prefix frontend run build     # once, after any frontend change
     python scripts/serve.py             # http on port 8000, every interface
     python scripts/serve.py --tls       # https on port 8443 (scripts/make_tls_cert.py first)
+    python scripts/serve.py --tls --red-team   # and no published demo account signs in
 
 What it does differently from ``uvicorn src.api.main:app --reload``:
 
@@ -59,7 +60,29 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--api-only", action="store_true", help="start even with no built frontend"
     )
+    parser.add_argument(
+        "--red-team",
+        action="store_true",
+        help="published demo accounts off for this run, whatever .env says",
+    )
     return parser.parse_args(argv)
+
+
+def configure(args: argparse.Namespace) -> None:
+    """Put what the command line says into the environment the app reads."""
+    if args.forwarded_header:
+        os.environ["PORTAL_FORWARDED_HEADER"] = args.forwarded_header
+    if args.allowed_host:
+        existing = os.environ.get("PORTAL_ALLOWED_HOSTS", "")
+        os.environ["PORTAL_ALLOWED_HOSTS"] = ",".join(
+            item for item in [existing, *args.allowed_host] if item
+        )
+    if args.red_team:
+        # With demo accounts on, the sign-in page lists every published demo desk
+        # with its code, the Internal Team's included. On a day people are trying
+        # to break in, only issued codes sign in (scripts/issue_access_code.py).
+        # Set after .env is read, so the file keeps its everyday setting.
+        os.environ["PORTAL_DEMO_ACCOUNTS"] = "0"
 
 
 def _on(name: str) -> bool:
@@ -87,7 +110,9 @@ def preflight(args: argparse.Namespace) -> list[str]:
         )
 
     mode = demo_mode()
-    if mode == DEMO_ALL:
+    if args.red_team:
+        print("Red team: published demo accounts are off. Only issued codes sign in.")
+    elif mode == DEMO_ALL:
         print(
             "WARNING: PORTAL_DEMO_ACCOUNTS is on for every desk. The Internal Team and "
             "Committee demo codes are published in the README - anyone can sign in as "
@@ -115,13 +140,7 @@ def main(argv: list[str] | None = None) -> int:
 
     load_env()
     args = parse_args(argv)
-    if args.forwarded_header:
-        os.environ["PORTAL_FORWARDED_HEADER"] = args.forwarded_header
-    if args.allowed_host:
-        existing = os.environ.get("PORTAL_ALLOWED_HOSTS", "")
-        os.environ["PORTAL_ALLOWED_HOSTS"] = ",".join(
-            item for item in [existing, *args.allowed_host] if item
-        )
+    configure(args)
 
     problems = preflight(args)
     if problems:

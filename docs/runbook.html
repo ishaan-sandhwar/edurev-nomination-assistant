@@ -505,7 +505,7 @@
     </p>
     <div class="stamp">
       <span><b>Updated</b> 24 September 2026</span>
-      <span><b>Tests</b> 1,870 passing</span>
+      <span><b>Tests</b> 1,872 passing</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
       <span><b>Issuers</b> 21 of 21 routed, 1 checked by signature</span>
     </div>
@@ -576,7 +576,9 @@
         to start with the developer door open. Demo accounts are <b>off</b> unless the
         server is started with <code>PORTAL_DEMO_ACCOUNTS=1</code> (every desk) or
         <code>=students</code> (student desks only &mdash; the setting for letting people in
-        while every staff desk needs a real code). Everything it defends, and what an
+        while every staff desk needs a real code). <code>--red-team</code> switches them all
+        off for that run, whatever <code>.env</code> says, so the red team signs in with the
+        student code you issue them and nothing else. Everything it defends, and what an
         attacker gets back, is in <code>docs/security.md</code>.
       </p>
 
@@ -588,8 +590,9 @@
           <tbody>
             <tr><td>Build the portal</td><td><code>npm --prefix frontend run build</code></td></tr>
             <tr><td>Real staff codes</td><td><code>python scripts/issue_access_code.py create --role admin --login-id team.lead --name "Internal Team"</code>, and <code>reissue --login-id hod.cse</code> for each demo desk you keep</td></tr>
+            <tr><td>The red team&rsquo;s login</td><td><code>python scripts/issue_access_code.py create --role student --login-id redteam --name "Red Team"</code> &mdash; the code prints once</td></tr>
             <tr><td>A certificate</td><td><code>python scripts/make_tls_cert.py</code> &mdash; compare the SHA-256 it prints on each phone before accepting the warning</td></tr>
-            <tr><td>Serve</td><td><code>python scripts/serve.py --tls</code> &rarr; <code>https://&lt;laptop-ip&gt;:8443</code></td></tr>
+            <tr><td>Serve</td><td><code>python scripts/serve.py --tls --red-team</code> &rarr; <code>https://&lt;laptop-ip&gt;:8443</code></td></tr>
             <tr><td>Watch</td><td>Sign in as the Internal Team: the <b>Security log</b> at the bottom shows every refused attempt as it happens</td></tr>
           </tbody>
         </table>

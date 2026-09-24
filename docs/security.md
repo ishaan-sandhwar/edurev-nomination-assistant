@@ -174,11 +174,14 @@ python scripts/issue_access_code.py reissue --login-id hod.cse    # a demo accou
 python scripts/issue_access_code.py list
 
 python scripts/make_tls_cert.py                          # note the fingerprint it prints
-python scripts/serve.py --tls                            # https://<laptop-ip>:8443
+python scripts/serve.py --tls --red-team                 # https://<laptop-ip>:8443
 ```
 
-* Give the red team student access only: issue each a student code, or start with
-  `PORTAL_DEMO_ACCOUNTS=students` so the student demo accounts work and no staff one does.
+* Give the red team student access only: issue a student code (`create --role student`)
+  and hand that out. `--red-team` switches every published demo account off for that run,
+  whatever `.env` says, so the sign-in page lists none of their codes and the everyday
+  `.env` needs no edit. (`PORTAL_DEMO_ACCOUNTS=students` also works, but it hands out the
+  demo students' own desks.)
 * **Do not** run the Vite dev server on the network, set `PORTAL_OPEN_SIGN_IN`, or set
   `PORTAL_API_DOCS`. `serve.py` refuses the first and warns about the others.
 * Keep the Internal Team's page open: the Security log shows the attempts as they happen.
