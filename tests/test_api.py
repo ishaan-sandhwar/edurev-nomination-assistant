@@ -549,21 +549,35 @@ class TestExtractionCarriesItsChecklistCodes:
         asking for patent proof while holding it. That category could reach 20% of
         its checklist before this, and 60% after.
 
-        UNRECOGNISED is the one exemption, and mapping to nothing is what it means.
+        The exemptions are named in one place, ``ANSWERS_NO_REQUIREMENT``:
+        UNRECOGNISED, where mapping to nothing is what it means, and a payment
+        receipt, which no published list asks for.
         """
-        from src.extraction.pipeline import DOCUMENT_TYPE_TO_CHECKLIST_CODES
+        from src.extraction.pipeline import (
+            ANSWERS_NO_REQUIREMENT,
+            DOCUMENT_TYPE_TO_CHECKLIST_CODES,
+        )
         from src.extraction.schema import DocumentType
 
         unmapped = {
             document_type
             for document_type in DocumentType
-            if document_type is not DocumentType.UNRECOGNISED
+            if document_type not in ANSWERS_NO_REQUIREMENT
             and document_type not in DOCUMENT_TYPE_TO_CHECKLIST_CODES
         }
         assert not unmapped, (
             f"{sorted(t.value for t in unmapped)} can be returned by the endpoint "
             "and satisfies no requirement, so uploading one moves the meter by nothing"
         )
+
+    def test_an_exempt_type_is_not_also_mapped(self) -> None:
+        """Exempt and mapped at once would leave the exemption stating something false."""
+        from src.extraction.pipeline import (
+            ANSWERS_NO_REQUIREMENT,
+            DOCUMENT_TYPE_TO_CHECKLIST_CODES,
+        )
+
+        assert not ANSWERS_NO_REQUIREMENT & DOCUMENT_TYPE_TO_CHECKLIST_CODES.keys()
 
     def test_a_patent_answers_the_patent_requirement(self) -> None:
         """Named separately because this is the pairing Grade Upgradation runs on."""

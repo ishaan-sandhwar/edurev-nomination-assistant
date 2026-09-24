@@ -26,6 +26,7 @@ from collections.abc import Sequence
 
 from src.extraction.pipeline import TYPE_MARKERS, classify
 from src.extraction.schema import DocumentType
+from src.models.doctype.dataset import CLASSES
 
 
 class KeywordBaseline:
@@ -63,11 +64,16 @@ class KeywordBaseline:
 
     @property
     def unreachable_classes(self) -> tuple[str, ...]:
-        """Classes no marker can produce. These are automatic misses."""
+        """Classes no marker can produce. These are automatic misses.
+
+        Only the classes the classifier is measured on count. A payment receipt is
+        typed after the table (``pipeline.is_payment_receipt``) and is no class in
+        the generated set, so it is no miss either.
+        """
         covered = set(self.classes_)
         return tuple(
             item.value
-            for item in DocumentType
+            for item in CLASSES
             if item.value not in covered and item is not DocumentType.UNRECOGNISED
         )
 

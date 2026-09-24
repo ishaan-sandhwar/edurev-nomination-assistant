@@ -464,6 +464,9 @@ FALLBACK_TIER: dict[DocumentType, VerificationTier] = {
     DocumentType.NGO_CERTIFICATE: VerificationTier.ATTESTED_ONLY,
     DocumentType.UNDERTAKING: VerificationTier.ATTESTED_ONLY,
     DocumentType.GEOTAGGED_PHOTO: VerificationTier.ATTESTED_ONLY,
+    # Proves a payment, which no register holds; the certificate it paid for is in
+    # the same packet (src/verification/verify.py).
+    DocumentType.PAYMENT_RECEIPT: VerificationTier.CROSS_DOCUMENT,
     DocumentType.UNRECOGNISED: VerificationTier.CROSS_DOCUMENT,
 }
 

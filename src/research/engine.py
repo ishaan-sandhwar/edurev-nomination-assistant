@@ -46,6 +46,7 @@ from src.research.catalogue import Catalogue, CatalogueEntry, load_catalogue, no
 from src.research.levels import grade_up_route
 from src.research.lookup import LookupRequest, research_enabled, start
 from src.research.mooc_list import MoocList, load_mooc_list
+from src.research.receipt import amount_paid
 from src.research.schema import (
     FEE_PAID_MIN_INR,
     FEE_PREMIUM_MIN_INR,
@@ -199,6 +200,17 @@ FEE_BONUS: Final[dict[CredentialKind, dict[FeeTier, float]]] = {
     CredentialKind.PLATFORM_COURSE: {FeeTier.PAID: 0.3, FeeTier.PREMIUM: 1.0},
 }
 
+# The kinds whose fee a finding shows, and so the kinds a receipt is offered to. A
+# MOOC on the University's list, or NPTEL's, is placed by the list and its proctored
+# exam, never by what it cost.
+FEE_SHOWN: Final[frozenset[CredentialKind]] = frozenset(
+    {
+        CredentialKind.INDUSTRY_CERTIFICATION,
+        CredentialKind.PLATFORM_COURSE,
+        CredentialKind.UNKNOWN,
+    }
+)
+
 PRACTICE_PAID = (
     f"Paid industry certifications from Rs {FEE_PAID_MIN_INR:,} carry real weight "
     "toward a grade upgradation."
@@ -263,6 +275,7 @@ DOCUMENT_LABELS: Final[dict[DocumentType, str]] = {
     DocumentType.PUBLICATION: "Research publication",
     DocumentType.PATENT: "Patent document",
     DocumentType.GEOTAGGED_PHOTO: "Geo-tagged photograph",
+    DocumentType.PAYMENT_RECEIPT: "Payment receipt",
     DocumentType.UNRECOGNISED: "Document",
 }
 
@@ -751,11 +764,7 @@ def _certificate_facts(
     if profile is not None and profile.fee is not None:
         facts.append(_fee_fact(profile.fee, catalogue))
         facts.append(Fact("Fee tier", profile.fee.tier.label, FactSource.PRACTICE))
-    elif kind in (
-        CredentialKind.INDUSTRY_CERTIFICATION,
-        CredentialKind.PLATFORM_COURSE,
-        CredentialKind.UNKNOWN,
-    ):
+    elif kind in FEE_SHOWN:
         looked = resolved.status is ResearchStatus.RESEARCHING or resolved.searched
         facts.append(
             Fact(
@@ -796,6 +805,61 @@ def _name_fact(
     if not role or reads_as_a_label(role):
         return None
     return Fact("Credential", role, FactSource.DOCUMENT)
+
+
+def _with_paid_fee(
+    profile: CredentialProfile | None, paid: Fee, extraction: Extraction
+) -> CredentialProfile:
+    """The profile with a receipt's amount as its fee.
+
+    A credential nothing had placed keeps its unknown kind: what was paid says what
+    it cost, not what it is, so the kind still decides the ranking and the fee only
+    moves Grade Upgradation within it (``FEE_BONUS``).
+    """
+    if profile is not None:
+        return replace(profile, fee=paid)
+    return CredentialProfile(
+        issuer=extraction.value("organization") or "",
+        credential=extraction.value("role") or "",
+        kind=CredentialKind.UNKNOWN,
+        fee=paid,
+        source=FactSource.DOCUMENT,
+    )
+
+
+def _receipt_finding(
+    extraction: Extraction, text: str, base: SuggestionSet, catalogue: Catalogue
+) -> Finding:
+    """What a payment receipt shows: the amount paid, and whom it was paid to."""
+    paid = amount_paid(text, catalogue.usd_to_inr)
+    facts = [Fact("What it is", "Payment receipt", FactSource.DOCUMENT)]
+    if paid is not None:
+        facts.append(Fact("Amount paid", paid.display(), FactSource.DOCUMENT))
+    payee = extraction.value("organization")
+    if payee:
+        facts.append(Fact("Paid to", payee, FactSource.DOCUMENT))
+    raises = (
+        ()
+        if paid is not None
+        else (
+            "The amount paid could not be read off this receipt; a clearer copy, or the "
+            "one with the total on it, shows it.",
+        )
+    )
+    return Finding(
+        document_id=extraction.document_id,
+        headline=f"Payment receipt - {paid.display()}" if paid is not None else "Payment receipt",
+        kind=DocumentType.PAYMENT_RECEIPT.value,
+        kind_label="Payment receipt",
+        facts=tuple(facts),
+        # Nothing to claim from: a receipt says what a certificate cost. The wording
+        # ranking would otherwise offer whatever category its words resemble.
+        ranking=SuggestionSet(document_id=extraction.document_id, method=base.method),
+        pick=None,
+        raises=raises,
+        status=ResearchStatus.COMPLETE,
+        note=NOTE,
+    )
 
 
 def _raises(
@@ -851,11 +915,14 @@ def research(
     names: tuple[str, ...] = (),
     learned: Callable[[str], store.LearnedCredential | None] = _learned,
     begin: Callable[[LookupRequest], bool] = start,
+    paid: Fee | None = None,
 ) -> Finding:
     """Everything the engine can work out about one uploaded document.
 
     ``names`` are the student's own names from the session: they are taken out of
-    anything searched for or kept, whatever a layout pattern read.
+    anything searched for or kept, whatever a layout pattern read. ``paid`` is
+    what a receipt in the same packet says was paid for this certificate; it is
+    the fee only where nothing else knows one.
     """
     catalogue = catalogue if catalogue is not None else load_catalogue()
     mooc_list = mooc_list if mooc_list is not None else load_mooc_list()
@@ -864,6 +931,9 @@ def research(
     page = _page(extraction, text, signed_issuer, signed_course)
     normalised = normalise(page)
     document_type = extraction.document_type
+
+    if document_type is DocumentType.PAYMENT_RECEIPT:
+        return _receipt_finding(extraction, text, base, catalogue)
 
     is_certificate = document_type is DocumentType.MOOC_CERTIFICATE or (
         document_type is DocumentType.UNRECOGNISED and catalogue.match(page) is not None
@@ -881,6 +951,8 @@ def research(
             learned=learned,
             begin=begin,
         )
+        if paid is not None and (resolved.profile is None or resolved.profile.fee is None):
+            resolved = replace(resolved, profile=_with_paid_fee(resolved.profile, paid, extraction))
         profile, status = resolved.profile, resolved.status
         kind = (
             CredentialKind.LISTED_MOOC
@@ -912,6 +984,7 @@ def research(
             raises=tuple(_raises(pick, kind, profile, cgpa)),
             status=status,
             note=NOTE,
+            needs_fee=kind in FEE_SHOWN and (profile is None or profile.fee is None),
         )
 
     ranking = with_standing(base, document_type, cgpa)

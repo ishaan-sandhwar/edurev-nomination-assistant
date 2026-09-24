@@ -168,6 +168,11 @@ class DocumentType(str, Enum):
     PUBLICATION = "publication"
     PATENT = "patent"
     GEOTAGGED_PHOTO = "geotagged_photo"
+    # A receipt for a fee the student paid - an exam voucher, a course or programme
+    # fee. Never a stipend, which is paid to the student. No published list asks
+    # for one; it is read for the amount, which sets a certification's fee tier
+    # when nothing else knows it (src/research/receipt.py).
+    PAYMENT_RECEIPT = "payment_receipt"
     UNRECOGNISED = "unrecognised"  # read successfully, but the layout is unfamiliar
 
 

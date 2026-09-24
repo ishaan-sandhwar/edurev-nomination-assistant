@@ -242,6 +242,7 @@ def research_to_json(finding: Finding) -> dict[str, Any]:
         ),
         "raises": list(finding.raises),
         "note": finding.note,
+        "needs_fee": finding.needs_fee,
     }
 
 

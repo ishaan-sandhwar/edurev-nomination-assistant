@@ -73,6 +73,10 @@ async def check_with_approved_recipe(
         return verification
     if verification.tier.is_source_backed or verification.outcome is CheckOutcome.NO_RECORD:
         return verification
+    # A receipt's payee is not the issuer of anything it proves, and its order
+    # number is no certificate's (src/verification/verify.py).
+    if extraction.document_type is DocumentType.PAYMENT_RECEIPT:
+        return verification
 
     stored = store.approved_for(extraction.value("organization") or "")
     recipe = stored.parsed_recipe if stored else None
@@ -199,6 +203,7 @@ def should_discover(verification: DocumentVerification, extraction: Extraction) 
         DocumentType.BANK_STATEMENT,
         DocumentType.INCOME_TAX_RETURN,
         DocumentType.GEOTAGGED_PHOTO,
+        DocumentType.PAYMENT_RECEIPT,
     }
     if extraction.document_type in non_discovery_types:
         return False

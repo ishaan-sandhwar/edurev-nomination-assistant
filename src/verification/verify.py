@@ -191,6 +191,22 @@ def verify_extraction(
     organization = extraction.value("organization")
     identifier = (extraction.value("verification_id") or "").strip()
     document_type = extraction.document_type
+    if document_type is DocumentType.PAYMENT_RECEIPT:
+        # A receipt names whom a fee was paid to, and that is often an issuer the
+        # registry knows - Oracle, Coursera, Simplilearn. Resolved like a
+        # certificate, its order number would be looked up as a credential and its
+        # packet counted as checkable at the issuer. It proves a payment, which no
+        # issuer's register holds; what it can be compared with is the certificate
+        # it paid for, in the same packet.
+        return DocumentVerification(
+            document_id=extraction.document_id,
+            tier=FALLBACK_TIER[DocumentType.PAYMENT_RECEIPT],
+            notes=(
+                "A payment receipt shows what was paid, not what was earned, so no "
+                "issuer is asked about it. Its amount and payee can be compared with "
+                "the certificate it paid for.",
+            ),
+        )
     printed_links = find_printed_links(document_text)
     # The printed name first, then the addresses. A QR code pointing at a registered
     # issuer's domain names that issuer as surely as the text does, and more surely

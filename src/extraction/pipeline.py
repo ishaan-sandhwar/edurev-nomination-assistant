@@ -274,6 +274,38 @@ APPLICATION_FORM_MARKERS: tuple[str, ...] = (
 )
 ADMIT_CARD_TITLES: tuple[str, ...] = ("admit card", "hall ticket")
 
+# What a receipt for a fee the student paid calls itself - the page's own title,
+# not a line any payment prints. "Amount paid" and "payment successful" are left
+# out: a stipend slip prints them too, and a stipend is paid to the student.
+#
+# Kept out of TYPE_MARKERS on purpose. That table is the measured baseline
+# (src/models/doctype/baseline.py), and the generated pages it was scored on label
+# a university fee receipt unrecognised, so adding these there would change the
+# numbers the model card reports. They are consulted after it instead
+# (`is_payment_receipt`).
+RECEIPT_MARKERS: tuple[str, ...] = (
+    "payment receipt",
+    "fee receipt",
+    "order receipt",
+    "purchase receipt",
+    "receipt for your purchase",
+    "tax invoice",
+)
+
+
+def is_payment_receipt(text: str) -> bool:
+    """Whether a page calls itself a receipt and the keyword table types it as nothing.
+
+    The second half is what keeps a page's own markers first. A certificate merged
+    with its order details, an exam form printing its fee and a bank statement
+    listing a payment each keep the type their markers give them; only a page no
+    marker claims becomes a receipt.
+    """
+    lowered = text.lower()
+    if not any(marker in lowered for marker in RECEIPT_MARKERS):
+        return False
+    return classify(text) is DocumentType.UNRECOGNISED
+
 
 def _first_position(text: str, markers: tuple[str, ...]) -> int:
     """Where the earliest of these markers starts in the text, or -1 if none does."""
@@ -445,6 +477,8 @@ def classify_page(text: str):
     from src.models.doctype.infer import ROUTE_ABSTAINED, ROUTE_KEYWORD, TypeDecision
 
     document_type = classify(text)
+    if is_payment_receipt(text):
+        document_type = DocumentType.PAYMENT_RECEIPT
     route = ROUTE_ABSTAINED if document_type is DocumentType.UNRECOGNISED else ROUTE_KEYWORD
     return TypeDecision(document_type, route, 1.0 if route == ROUTE_KEYWORD else 0.0)
 
@@ -886,6 +920,15 @@ DOCUMENT_TYPE_TO_CHECKLIST_CODES: dict[DocumentType, set[str]] = {
     DocumentType.PUBLICATION: {"PUBLICATION_PROOF"},
     DocumentType.PATENT: {"PATENT_PROOF"},
 }
+
+# The types that answer no requirement, on purpose rather than by omission.
+# UNRECOGNISED because nothing is known about the page. A payment receipt because
+# no published list asks for one: it is read for the amount, which sets a
+# certification's fee tier (src/research/receipt.py). Every other type needs an
+# entry in the map above, and tests/test_api.py holds both halves of that.
+ANSWERS_NO_REQUIREMENT: frozenset[DocumentType] = frozenset(
+    {DocumentType.UNRECOGNISED, DocumentType.PAYMENT_RECEIPT}
+)
 
 
 def supplied_document_codes(extractions: list[Extraction]) -> set[str]:

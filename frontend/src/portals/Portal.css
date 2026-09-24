@@ -746,6 +746,26 @@
   margin: 0;
 }
 
+/* The receipt upload on a certificate whose fee nothing knows. */
+.readout__receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 0 0;
+}
+
+.readout__receipt .doc__attach {
+  margin: 0;
+}
+
+.readout__receipt p {
+  flex: 1 1 16rem;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--ink-faint);
+}
+
 @media (min-width: 40rem) {
   .readout__row {
     grid-template-columns: 12rem 1fr;

@@ -235,8 +235,17 @@ export function fetchGradeUpRoutes(signal?: AbortSignal): Promise<GradeUpRoutesR
 /* The finding for a file this student uploaded, worked out again - asked while a
    lookup on the server's machine is still running. 404 once the server no longer
    holds the reading (a restart); the portal then keeps the finding it has. */
-export function researchAgain(documentId: string, signal?: AbortSignal): Promise<ResearchAgain> {
-  return request<ResearchAgain>(`/api/research/${encodeURIComponent(documentId)}`, { signal });
+/* `receipt` names a payment receipt uploaded in this session; the server reads the
+   amount off that receipt itself and sets it as the certificate's fee. */
+export function researchAgain(
+  documentId: string,
+  signal?: AbortSignal,
+  receipt?: string,
+): Promise<ResearchAgain> {
+  const query = receipt ? `?receipt=${encodeURIComponent(receipt)}` : "";
+  return request<ResearchAgain>(`/api/research/${encodeURIComponent(documentId)}${query}`, {
+    signal,
+  });
 }
 
 export function fetchChecklist(

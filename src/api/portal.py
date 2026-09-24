@@ -102,8 +102,10 @@ from src.extraction.qr import read_codes as read_qr_codes
 from src.extraction.schema import DocumentType, Extraction
 from src.extraction.security import MAX_IMAGE_PIXELS, validate_upload
 from src.extraction.visual import extract_visual_assets
+from src.research.catalogue import load_catalogue
 from src.research.engine import research as research_document
-from src.research.schema import Finding
+from src.research.receipt import amount_paid
+from src.research.schema import Fee, Finding
 from src.routing.assign import capacity as routing_capacity
 from src.routing.assign import rebalance as rebalance_routing
 from src.routing.assign import route as route_nomination
@@ -274,7 +276,7 @@ def _hold_reading(subject_id: str, reading: _HeldReading) -> None:
             _held_readings.popitem(last=False)
 
 
-def _find_out(subject_id: str, reading: _HeldReading) -> Finding | None:
+def _find_out(subject_id: str, reading: _HeldReading, paid: Fee | None = None) -> Finding | None:
     """The research engine's finding for one reading, or None if it could not run.
 
     None rather than an error: a student who uploaded a certificate must never see
@@ -290,6 +292,7 @@ def _find_out(subject_id: str, reading: _HeldReading) -> Finding | None:
             # Taken out of anything the engine searches for or keeps, whatever a
             # layout pattern happened to read into a credential's title.
             names=(identity.example_for(subject_id).full_name,),
+            paid=paid,
         )
     except Exception as error:  # noqa: BLE001 - any failure degrades to the plain ranking
         logger.warning("Research could not run on %s: %s", reading.extraction.document_id, error)
@@ -592,6 +595,7 @@ def _accepts_badge_link(
         DocumentType.NGO_CERTIFICATE,
         DocumentType.PUBLICATION,
         DocumentType.PATENT,
+        DocumentType.PAYMENT_RECEIPT,
     }
     if extraction.document_type in non_badge_types:
         return False
@@ -837,22 +841,42 @@ async def extract_document(
 
 
 @router.get("/api/research/{document_id}")
-def research_again(session: StudentSession, document_id: str) -> dict[str, Any]:
+def research_again(
+    session: StudentSession, document_id: str, receipt: str | None = None
+) -> dict[str, Any]:
     """The finding for a file this student uploaded, worked out again now.
 
     Asked by the portal while a lookup on this laptop is running: once the lookup
     has learned what the credential is and what it costs, the same reading ranks
     differently and the form can move to the category that now fits. Scoped to the
     student who uploaded the file - another student's document id finds nothing.
+
+    ``receipt`` names a payment receipt the same student uploaded. The amount is
+    read here off that receipt's own page, never taken from the request, and
+    becomes the certificate's fee where nothing else knows one.
     """
     with _held_readings_lock:
         held = _held_readings.get((session.subject_id, document_id))
+        paid_by = _held_readings.get((session.subject_id, receipt)) if receipt else None
     if held is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="That file is not held for this session. Upload it again to research it.",
         )
-    finding = _find_out(session.subject_id, held)
+    paid = None
+    if receipt:
+        if paid_by is None or paid_by.extraction.document_type is not DocumentType.PAYMENT_RECEIPT:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="That receipt is not held for this session. Upload it again.",
+            )
+        paid = amount_paid(paid_by.text, load_catalogue().usd_to_inr)
+        if paid is None:
+            raise HTTPException(
+                status_code=422,
+                detail="The amount paid could not be read off that receipt.",
+            )
+    finding = _find_out(session.subject_id, held, paid=paid)
     if finding is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

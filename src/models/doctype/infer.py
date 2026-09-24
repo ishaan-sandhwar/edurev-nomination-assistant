@@ -37,7 +37,7 @@ from dataclasses import dataclass
 
 from config import DocTypeConfig
 from src.extraction.pipeline import classify as classify_by_keyword
-from src.extraction.pipeline import exam_form_type
+from src.extraction.pipeline import exam_form_type, is_payment_receipt
 from src.extraction.schema import DocumentType
 
 logger = logging.getLogger(__name__)
@@ -198,6 +198,11 @@ def classify_document(text: str) -> TypeDecision:
                     # first: GATE's application form is not its admit card.
                     exam_type = exam_form_type(lowered) or DocumentType.ADMIT_CARD
                     return TypeDecision(exam_type, ROUTE_KEYWORD, 1.0)
+                if is_payment_receipt(text):
+                    # A class the checkpoint was never trained on, so its guess
+                    # here means nothing: a receipt it calls a bank statement
+                    # would answer the stipend requirement and never set a fee.
+                    return TypeDecision(DocumentType.PAYMENT_RECEIPT, ROUTE_KEYWORD, 1.0)
 
                 if confidence >= 0.70:
                     return TypeDecision(DocumentType(predicted), ROUTE_MODEL, confidence)
@@ -210,6 +215,8 @@ def classify_document(text: str) -> TypeDecision:
     by_keyword = classify_by_keyword(text)
     if by_keyword is not DocumentType.UNRECOGNISED:
         return TypeDecision(by_keyword, ROUTE_KEYWORD, 1.0)
+    if is_payment_receipt(text):
+        return TypeDecision(DocumentType.PAYMENT_RECEIPT, ROUTE_KEYWORD, 1.0)
 
     return TypeDecision(DocumentType.UNRECOGNISED, ROUTE_ABSTAINED, 0.0)
 

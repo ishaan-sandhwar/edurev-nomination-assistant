@@ -47,6 +47,7 @@ import type {
   NominationSummary,
   PrepareResponse,
   ProfileIn,
+  ResearchAgain,
   ResearchFinding,
   SuggestionSet,
 } from "../api/types";
@@ -136,6 +137,26 @@ function startingClaim(
       ? {}
       : { seeks_full_course_equivalence: pick.seeks_full_course_equivalence }),
   };
+}
+
+/* One fact's value off a finding, or "" when the finding does not carry it. */
+function factOf(research: ResearchFinding | null | undefined, label: string): string {
+  return research?.facts.find((fact) => fact.label === label)?.value ?? "";
+}
+
+/* Whether a receipt's payee and a certificate's issuer name one organisation: every
+   word of the shorter name is in the longer - "Oracle" in "Oracle University",
+   "Coursera" in "Coursera Inc.". Anything less is asked about, never assumed. */
+function sameOrganisation(payee: string, issuer: string): boolean {
+  const words = (name: string) => name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const [shorter, longer] = [words(payee), words(issuer)].sort((a, b) => a.length - b.length);
+  return shorter.length > 0 && shorter.every((word) => longer.includes(word));
+}
+
+function withoutKeys(record: Record<string, string>, keys: string[]): Record<string, string> {
+  const kept = { ...record };
+  for (const key of keys) delete kept[key];
+  return kept;
 }
 
 type Tab = "prepare" | "mine";
@@ -426,6 +447,7 @@ export function StudentPortal({
     );
     setEvidence((prior) => prior.filter((item) => item.attached_for !== code));
     setFiles((prior) => prior.filter((held) => !ids.has(held.id)));
+    unpair(ids);
   }
 
   /* A badge or share link for a file already read: the same file goes back with
@@ -479,6 +501,11 @@ export function StudentPortal({
      in, and the form moves to the category that now fits - unless the student has
      chosen a category of their own since, which always wins. */
   const achievementNow = useLatest(achievement);
+  /* Which receipt pays for which certificate (certificate id to receipt id), and the
+     receipts the student said paid for none of them. Read below. */
+  const [feeFrom, setFeeFrom] = useState<Record<string, string>>({});
+  const [unpaired, setUnpaired] = useState<string[]>([]);
+  const feeFromNow = useLatest(feeFrom);
   const researchingKey = evidence
     .filter((item) => item.research?.status === "researching")
     .map((item) => item.document_id)
@@ -492,7 +519,8 @@ export function StudentPortal({
       for (const documentId of researchingKey.split("|")) {
         let settled: { research: ResearchFinding; ranking?: SuggestionSet } | null = null;
         try {
-          const again = await researchAgain(documentId);
+          // With the receipt paying for it, or the answer would drop the fee it set.
+          const again = await researchAgain(documentId, undefined, feeFromNow.current[documentId]);
           if (again.research.status !== "researching") {
             settled = { research: again.research, ranking: again.suggested_categories };
           } else if (ticks < RESEARCH_POLL_LIMIT) {
@@ -535,7 +563,147 @@ export function StudentPortal({
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [researchingKey, achievementNow]);
+  }, [researchingKey, achievementNow, feeFromNow]);
+
+  /* A receipt in the packet sets the fee of the certificate it paid for, where
+     nothing else knows that fee (src/research/receipt.py). The pairing is made
+     without asking only when it is plain: one certificate waiting for a fee, and
+     the receipt's payee is that certificate's issuer. Anything else is asked, with
+     "None of these" - a semester fee receipt pays for no certificate, and its
+     amount must not become one's fee. A receipt pays for one certificate at most. */
+  const receipts = evidence.filter(
+    (item) => item.document_type === "payment_receipt" && factOf(item.research, "Amount paid"),
+  );
+  const awaitingFee = evidence.filter(
+    (item) => item.research?.needs_fee && !feeFrom[item.document_id],
+  );
+  const decided = new Set([...Object.values(feeFrom), ...unpaired]);
+  const pending = receipts.filter((item) => !decided.has(item.document_id)).pop() ?? null;
+  const pendingId = pending?.document_id ?? "";
+  const plainly =
+    pending !== null &&
+    awaitingFee.length === 1 &&
+    sameOrganisation(factOf(pending.research, "Paid to"), factOf(awaitingFee[0].research, "Issuer"))
+      ? awaitingFee[0].document_id
+      : "";
+
+  /* A certificate's new finding in place of the old one, and the form moved with it
+     unless the student has chosen a category since. */
+  const showFinding = useCallback(
+    (certificateId: string, again: ResearchAgain) => {
+      setEvidence((prior) =>
+        prior.map((item) =>
+          item.document_id === certificateId
+            ? {
+                ...item,
+                research: again.research,
+                suggested_categories: again.suggested_categories ?? item.suggested_categories,
+              }
+            : item,
+        ),
+      );
+      const auto = autoPick.current;
+      if (
+        auto &&
+        auto.documentId === certificateId &&
+        achievementNow.current.category === auto.category
+      ) {
+        const next = startingClaim(again.research, again.suggested_categories);
+        if (next.category) {
+          autoPick.current = { documentId: certificateId, category: next.category };
+          setAchievement((prior) => ({ ...prior, ...next }));
+        }
+      }
+    },
+    [achievementNow],
+  );
+
+  /* The plain pairing, made as soon as it exists. Recorded only once the server has
+     answered, and an answer that arrives after the packet changed is dropped. */
+  useEffect(() => {
+    if (!plainly || !pendingId) return;
+    let dropped = false;
+    researchAgain(plainly, undefined, pendingId)
+      .then((again) => {
+        if (dropped) return;
+        setFeeFrom((prior) => ({ ...prior, [plainly]: pendingId }));
+        showFinding(plainly, again);
+      })
+      .catch((cause: unknown) => {
+        if (dropped) return;
+        // Not offered again by itself: a request that failed once would only repeat.
+        setUnpaired((prior) => [...prior, pendingId]);
+        setError(
+          cause instanceof ApiError ? cause.message : "That receipt could not be read just now.",
+        );
+      });
+    return () => {
+      dropped = true;
+    };
+  }, [plainly, pendingId, showFinding]);
+
+  /* The student's answer to "which certificate did this receipt pay for?". */
+  async function payWith(certificateId: string, receiptId: string): Promise<void> {
+    // Recorded at once, so a second click while the server answers cannot pair the
+    // same receipt twice.
+    setFeeFrom((prior) => ({ ...prior, [certificateId]: receiptId }));
+    try {
+      showFinding(certificateId, await researchAgain(certificateId, undefined, receiptId));
+    } catch (cause) {
+      setFeeFrom((prior) => withoutKeys(prior, [certificateId]));
+      setError(
+        cause instanceof ApiError ? cause.message : "That receipt could not be read just now.",
+      );
+    }
+  }
+
+  /* A pairing ends with either file. A removed receipt takes its amount with it, so
+     the certificate it paid for is worked out again without it; a removed
+     certificate frees its receipt for the next one. */
+  function unpair(removed: Set<string>): void {
+    const ended = Object.entries(feeFrom).filter(
+      ([certificateId, receiptId]) => removed.has(certificateId) || removed.has(receiptId),
+    );
+    if (ended.length === 0) return;
+    setFeeFrom((prior) => withoutKeys(prior, ended.map(([certificateId]) => certificateId)));
+    for (const [certificateId] of ended) {
+      if (removed.has(certificateId)) continue;
+      researchAgain(certificateId)
+        .then((again) => showFinding(certificateId, again))
+        .catch(() => {
+          /* 404 after a restart: the finding keeps the fee until the file is read again. */
+        });
+    }
+  }
+
+  /* A receipt uploaded on the card of the certificate it paid for. Read like any
+     file and held with the packet; the student has said which certificate it is
+     for, so nothing is asked. A file that is not a receipt with an amount on it is
+     not held: it was uploaded for its amount, and it has none to give. */
+  async function addReceipt(certificateId: string, file: File): Promise<void> {
+    try {
+      const read = await extractDocument(file);
+      if (read.document_type !== "payment_receipt" || !factOf(read.research, "Amount paid")) {
+        setError(
+          read.document_type === "payment_receipt" && read.research?.raises[0]
+            ? read.research.raises[0]
+            : "That file does not read as a payment receipt, so no fee was taken from it.",
+        );
+        return;
+      }
+      holdEvidence(read, file);
+      setError(null);
+      await payWith(certificateId, read.document_id);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "That file could not be read.");
+    }
+  }
+
+  /* Every pairing forgotten, for a packet replaced as a whole. */
+  function forgetPairings(): void {
+    setFeeFrom({});
+    setUnpaired([]);
+  }
 
   const run = useCallback(
     async (body: {
@@ -677,6 +845,7 @@ export function StudentPortal({
     const first = held.find((item) => item.research?.pick);
     setEvidence(held);
     setFiles([]);
+    forgetPairings();
     setAchievement({
       ...INITIAL_ACHIEVEMENT,
       ...startingClaim(first?.research, first?.suggested_categories),
@@ -711,6 +880,7 @@ export function StudentPortal({
       setEditingId(null);
       setEvidence([]);
       setFiles([]);
+      forgetPairings();
       setAchievement({
         ...INITIAL_ACHIEVEMENT,
         category: cat,
@@ -723,6 +893,7 @@ export function StudentPortal({
     setEditingId(null);
     setEvidence([]);
     setFiles([]);
+    forgetPairings();
     setAchievement(INITIAL_ACHIEVEMENT);
     setResult(null);
   }
@@ -887,6 +1058,38 @@ export function StudentPortal({
                 onChange={setAchievement}
               />
             )}
+            {pending && awaitingFee.length > 0 && !plainly && (
+              <section className="panel">
+                <header className="panel__head">
+                  <h2 className="panel__title">Which certificate did this receipt pay for?</h2>
+                </header>
+                <p className="fineprint">
+                  {factOf(pending.research, "Paid to")
+                    ? `Your receipt shows ${factOf(pending.research, "Amount paid")} paid to ${factOf(pending.research, "Paid to")}. `
+                    : `Your receipt shows ${factOf(pending.research, "Amount paid")} paid. `}
+                  The amount becomes that certificate&rsquo;s exam fee.
+                </p>
+                <div className="actions">
+                  {awaitingFee.map((item) => (
+                    <button
+                      key={item.document_id}
+                      className="button"
+                      type="button"
+                      onClick={() => void payWith(item.document_id, pending.document_id)}
+                    >
+                      {item.research?.headline || item.source_label}
+                    </button>
+                  ))}
+                  <button
+                    className="button button--quiet"
+                    type="button"
+                    onClick={() => setUnpaired((prior) => [...prior, pending.document_id])}
+                  >
+                    None of these
+                  </button>
+                </div>
+              </section>
+            )}
             {result && (
               <Evidence
                 results={evidence}
@@ -903,8 +1106,10 @@ export function StudentPortal({
                 onCleared={() => {
                   setEvidence([]);
                   setFiles([]);
+                  forgetPairings();
                 }}
                 onLink={giveLink}
+                onReceipt={addReceipt}
               />
             )}
             {/* The criteria ledger is not here, and that is deliberate. The

@@ -71,6 +71,11 @@ DOCUMENT_LABELS: dict[str, str] = {
     "geotagged_photo": "geo-tagged photograph",
 }
 
+# Read for what was paid, never for what was achieved. The payee on a receipt is
+# often the certificate's own issuer, so a draft made from one would present the
+# receipt as the achievement, "issued by" whoever took the fee.
+NOT_AN_ACHIEVEMENT: frozenset[str] = frozenset({"payment_receipt"})
+
 SYSTEM = """You write the title and description of a student's academic benefit claim, \
 using only facts read from the documents they uploaded.
 
@@ -196,6 +201,12 @@ def _field(reading: Reading, name: str) -> str:
     return (reading.stated().get(name) or "").strip()
 
 
+def _drafted_from(readings: list[Reading]) -> list[Reading]:
+    """The readings a claim can be drafted from, in order, at most ``MAX_READINGS``."""
+    kept = [reading for reading in readings if reading.document_type not in NOT_AN_ACHIEVEMENT]
+    return kept[:MAX_READINGS]
+
+
 def facts(readings: list[Reading]) -> str:
     """The prompt's fact lines: one per document, fields in a fixed order.
 
@@ -207,7 +218,7 @@ def facts(readings: list[Reading]) -> str:
     better. Only documents carrying a signed course are affected.
     """
     lines = []
-    for reading in readings[:MAX_READINGS]:
+    for reading in _drafted_from(readings):
         parts = [f"document: {DOCUMENT_LABELS.get(reading.document_type, 'document')}"]
         for name in FACT_FIELDS:
             value = _field(reading, name)
@@ -221,7 +232,7 @@ def facts(readings: list[Reading]) -> str:
 
 def template(category: Category, readings: list[Reading]) -> ClaimDraft:
     """The plain draft: the first document that names an achievement, no model."""
-    for reading in readings[:MAX_READINGS]:
+    for reading in _drafted_from(readings):
         subject = _field(reading, "role")
         issuer = _field(reading, "issuing_authority") or _field(reading, "organization")
         if not subject and not issuer:

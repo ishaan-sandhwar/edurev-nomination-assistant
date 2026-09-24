@@ -57,7 +57,8 @@ DEFAULT_CACHE_DIR = Path(os.environ.get("EXTRACTION_CACHE_DIR", ".cache/extracti
 # 8 - an exam's application form is typed application_form, not admit_card.
 # 9 - OCR text re-spaced, names read by layout, an enlarged pass for a missing name.
 # 10 - a role is never a field's label: "Course Duration: 40 hours" read "Duration".
-READING_REVISION = 10
+# 11 - a payment receipt is typed payment_receipt rather than unrecognised.
+READING_REVISION = 11
 SCHEMA_DIGEST = hashlib.sha256(
     ("\x1f".join(SCHEMA_FIELDS) + f"\x1e{READING_REVISION}").encode("utf-8")
 ).hexdigest()[:8]

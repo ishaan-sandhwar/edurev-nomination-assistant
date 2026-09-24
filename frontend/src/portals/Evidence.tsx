@@ -1,8 +1,9 @@
 /* What was read out of the files a student uploaded, one card per file.
  *
- * Files are uploaded on the checklist rows themselves; this panel no longer takes
- * any. It used to be a drop zone for one merged PDF of the whole packet, which is
- * work no student should have to do when every row can take its own file.
+ * Files are uploaded on the checklist rows themselves. The one file this panel
+ * takes is a payment receipt, on the card of the certificate it paid for. It used
+ * to be a drop zone for one merged PDF of the whole packet, which is work no
+ * student should have to do when every row can take its own file.
  *
  * Two things it is careful to say plainly. The route each file took is shown,
  * because it is the honest answer to "where did my certificate go": a PDF with a
@@ -11,6 +12,7 @@
  * a problem with the document (design rules §2, rule 2).
  */
 
+import { useState } from "react";
 import { Provenance } from "../components/Provenance";
 import { DocumentIntelligence } from "../components/DocumentIntelligence";
 import type { ExtractionResult, ResearchFinding } from "../api/types";
@@ -38,6 +40,40 @@ interface EvidenceProps {
   onCleared: () => void;
   /* Sends a file again with a badge or share link the student gave for it. */
   onLink?: (documentId: string, url: string) => Promise<void>;
+  /* Reads a payment receipt uploaded on a certificate's card and sets that
+     certificate's fee from it. */
+  onReceipt?: (certificateId: string, file: File) => Promise<void>;
+}
+
+/* The receipt for one certificate's fee, uploaded on that certificate's card, so
+   which certificate it paid for is never a guess (src/research/receipt.py). There
+   is no checklist row for it: no published list asks for a receipt. */
+function ReceiptUpload({ onFile }: { onFile: (file: File) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="readout__receipt">
+      <p>Paid a fee for this exam or course? The amount on your receipt becomes its fee.</p>
+      <label className="doc__attach" data-busy={busy}>
+        <input
+          type="file"
+          accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+          disabled={busy}
+          onChange={async (event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (!file) return;
+            setBusy(true);
+            try {
+              await onFile(file);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+        <span>{busy ? "Reading…" : "Upload the receipt"}</span>
+      </label>
+    </div>
+  );
 }
 
 export function Evidence({
@@ -47,6 +83,7 @@ export function Evidence({
   onCategoryChosen,
   onCleared,
   onLink,
+  onReceipt,
 }: EvidenceProps) {
   if (results.length === 0) return null;
 
@@ -114,6 +151,10 @@ export function Evidence({
               current={currentCategory}
               onChoose={onCategoryChosen}
             />
+          )}
+
+          {onReceipt && result.research?.needs_fee && (
+            <ReceiptUpload onFile={(file) => onReceipt(result.document_id, file)} />
           )}
 
           {result.verification && (

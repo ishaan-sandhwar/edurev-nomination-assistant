@@ -814,6 +814,9 @@ export interface ResearchFinding {
   pick: ResearchPick | null;
   raises: string[];
   note: string;
+  /* A certificate whose fee nothing knows yet: a receipt in the packet can set it.
+     Absent from a finding served by an older build. */
+  needs_fee?: boolean;
 }
 
 export interface ResearchAgain {

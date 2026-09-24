@@ -193,6 +193,8 @@ DOCUMENT_TYPE_ROUTES: Final[dict[DocumentType, tuple[tuple[Category, float, str]
     # An undertaking supports a nomination but never identifies one: every
     # category asks for the same form. Returning nothing here is the honest answer.
     DocumentType.UNDERTAKING: (),
+    # The same for a receipt: it says what a certificate cost, not what to claim.
+    DocumentType.PAYMENT_RECEIPT: (),
     DocumentType.UNRECOGNISED: (),
 }
 

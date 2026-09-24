@@ -10,6 +10,7 @@ check passing it, and shows this one refusing.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -36,7 +37,7 @@ from src.discovery.use import (
     should_discover,
 )
 from src.extraction.providers import ProviderReply
-from src.extraction.schema import ExtractedField, Extraction, ExtractionRoute
+from src.extraction.schema import DocumentType, ExtractedField, Extraction, ExtractionRoute
 from src.verification.router import _page_names_the_holder as names_the_holder
 from src.verification.schema import (
     FORBIDDEN_VERDICT_WORDS,
@@ -468,6 +469,13 @@ class TestApprovedRecipeAtUpload:
         out = asyncio.run(check_with_approved_recipe(verification, extraction, FakePortal()))
         assert out.outcome is CheckOutcome.CONFIRMED
         assert out.badge == "Issuer-confirmed - Approved Skills"
+
+        # The same issuer's receipt: its order number is no certificate's.
+        receipt = replace(extraction, document_type=DocumentType.PAYMENT_RECEIPT)
+        portal = FakePortal()
+        assert asyncio.run(check_with_approved_recipe(verification, receipt, portal)) == (
+            verification
+        )
         spoken = " ".join(out.lines()).lower()
         assert not any(word in spoken for word in FORBIDDEN_VERDICT_WORDS)
 
@@ -596,6 +604,16 @@ class TestAutonomousFeatures:
     def test_should_discover_is_off_when_its_variable_is_unset(self) -> None:
         verification, extraction = _unknown_certificate("Fresh Unknown Issuer")
         assert should_discover(verification, extraction) is False
+
+    def test_a_receipt_sends_nobody_to_look_for_its_payee(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A payee is not the issuer of anything a receipt proves."""
+        monkeypatch.setenv("VERIFICATION_DISCOVERY", "1")
+        verification, certificate = _unknown_certificate("Fresh Payee Academy")
+        assert should_discover(verification, certificate) is True
+        receipt = replace(certificate, document_type=DocumentType.PAYMENT_RECEIPT)
+        assert should_discover(verification, receipt) is False
 
     def test_domain_prober_probes_endpoints(self, monkeypatch: pytest.MonkeyPatch) -> None:
         prober = DomainProberSearch(endpoints=("/verify",))

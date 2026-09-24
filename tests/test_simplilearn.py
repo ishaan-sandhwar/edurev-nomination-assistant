@@ -9,10 +9,11 @@ the portal the control run exists to catch.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 import pytest
 
-from src.extraction.schema import ExtractedField, Extraction, ExtractionRoute
+from src.extraction.schema import DocumentType, ExtractedField, Extraction, ExtractionRoute
 from src.verification import simplilearn
 from src.verification.schema import (
     FORBIDDEN_VERDICT_WORDS,
@@ -224,4 +225,15 @@ class TestPipelineStage:
         assert (
             run(check_simplilearn(before, _simplilearn_certificate("Coursera"), portal)) is before
         )
+        assert portal.rendered == []
+
+    def test_a_simplilearn_receipt_is_never_looked_up(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Simplilearn's fee invoice names Simplilearn too; its order number is no credential."""
+        monkeypatch.setenv("VERIFICATION_BROWSER_CHECK", "1")
+        receipt = replace(_simplilearn_certificate(), document_type=DocumentType.PAYMENT_RECEIPT)
+        before = _unchecked()
+        portal = FakeAccredible()
+        assert run(check_simplilearn(before, receipt, portal)) is before
         assert portal.rendered == []

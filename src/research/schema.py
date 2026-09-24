@@ -256,3 +256,6 @@ class Finding:
     raises: tuple[str, ...]
     status: ResearchStatus
     note: str = ""
+    # True for a certificate whose fee counts (engine.FEE_SHOWN) and nothing knows
+    # yet, so a receipt in the same packet can be offered to it.
+    needs_fee: bool = False

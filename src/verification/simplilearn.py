@@ -46,7 +46,7 @@ from typing import Any, Protocol
 from src.browser_loop import with_a_browser_loop
 from src.discovery.safety import host_of, on_domain, registrable_domain
 from src.discovery.sandbox import control_identifier
-from src.extraction.schema import Extraction
+from src.extraction.schema import DocumentType, Extraction
 from src.verification.router import _page_names_the_holder as names_the_holder
 from src.verification.schema import (
     CheckOutcome,
@@ -302,6 +302,10 @@ async def check_simplilearn(
     if os.environ.get(BROWSER_CHECK_ENV, "").strip().lower() not in SWITCHED_ON:
         return verification
     if verification.outcome in (CheckOutcome.CONFIRMED, CheckOutcome.NO_RECORD):
+        return verification
+    # Simplilearn's own fee invoice names Simplilearn too, and its order number is
+    # no credential (src/verification/verify.py).
+    if extraction.document_type is DocumentType.PAYMENT_RECEIPT:
         return verification
     organisation = (extraction.value("organization") or "").lower()
     credential_id = (extraction.value("verification_id") or "").strip()

@@ -133,6 +133,22 @@ it is worth, rank the categories it supports, and preselect the best one. Built 
   and never in `src/eligibility/constants.py`. They move Grade Upgradation up a ranking; no
   category leaves it. Every practice line is shown labelled "reported practice, not in the
   Manual - the school decides".
+- **A payment receipt sets a fee nothing else knows.** Built 24 September 2026. A page that
+  calls itself a receipt ("payment receipt", "fee receipt", "order receipt", "tax invoice")
+  and that no keyword marker types as anything else becomes `payment_receipt`. This check runs
+  after the keyword table, never inside it: that table is the baseline the model card
+  reports, and its generated pages label a fee receipt unrecognised. The amount is read off
+  the page on this machine (`src/research/receipt.py`): the total's line, or the one amount
+  a page prints; several amounts and no total settle nothing. It becomes a certificate's fee
+  only where the catalogue and the lookup know none, and only for the kinds whose fee counts
+  (industry certification, platform course, unknown). Such a certificate offers "Upload the
+  receipt" on its own card, so the student says which certificate a receipt paid for. A
+  receipt that arrives another way is paired without asking only when one certificate waits
+  for a fee and the receipt's payee is that certificate's issuer. Otherwise the portal asks,
+  with "None of these": a semester fee receipt pays for no certificate. A receipt answers no
+  checklist requirement and suggests no category, no issuer is asked about it, the claim
+  drafter skips it, and routing reads it as administrative.
+  The engine takes only the amount from it; the upload itself is held like any other page.
 
 ### Stage B — eligibility determination
 

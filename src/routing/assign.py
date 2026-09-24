@@ -59,7 +59,8 @@ ADMIN_CATEGORIES = frozenset(
         Category.SEMESTER_ABROAD.value,
     }
 )
-# Documents that say who a student is or what they sat, not what they know.
+# Documents that say who a student is, what they sat or what they paid - not what
+# they know.
 ADMIN_DOCUMENTS = frozenset(
     {
         "admit_card",
@@ -70,6 +71,7 @@ ADMIN_DOCUMENTS = frozenset(
         "income_tax_return",
         "geotagged_photo",
         "ngo_certificate",
+        "payment_receipt",
     }
 )
 # What kind of achievement each document is, for matching a Head of Department's
