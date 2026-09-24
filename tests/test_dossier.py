@@ -84,6 +84,20 @@ class TestTheGateConfirmationPage:
         assert extract_dossier(text)["identity"]["full_name"] == "ISHAAN SANDHWAR"
 
 
+class TestAnAmountKeepsItsGrouping:
+    @pytest.mark.parametrize(
+        ("line", "expected"),
+        [
+            ("Amount Paid: Rs 12,500", "₹12,500"),
+            ("Fee: INR 1,800.00, paid online", "₹1,800.00"),
+            ("Paid 425", "₹425"),
+        ],
+    )
+    def test_the_whole_amount_is_read(self, line: str, expected: str) -> None:
+        """ "Rs 12,500" was read as "12" beside a receipt reading Rs 12,500."""
+        assert extract_dossier(line)["payment"]["fee_amount"] == expected
+
+
 class TestNothingIsInventedOffAnotherPage:
     def test_a_certificate_yields_no_identity_and_no_token(self) -> None:
         dossier = extract_dossier(CERTIFICATE)

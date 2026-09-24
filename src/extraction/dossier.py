@@ -277,11 +277,14 @@ def extract_dossier(text: str) -> dict[str, Any]:
         )
         if ref_single:
             dossier["payment"]["transaction_ref"] = ref_single.group(1).strip()
+        # Digits with their grouping: "Rs 12,500" was read as "₹12".
         amt_single = re.search(
-            r"(?:Amount|Fee|Paid)\s*[:\-]?\s*(?:₹|INR|Rs\.?)?\s*([0-9]+(?:\.[0-9]{2})?)", text, re.I
+            r"(?:Amount|Fee|Paid)\s*[:\-]?\s*(?:₹|INR|Rs\.?)?\s*([0-9][0-9,]*(?:\.[0-9]{2})?)",
+            text,
+            re.I,
         )
         if amt_single:
-            dossier["payment"]["fee_amount"] = f"₹{amt_single.group(1).strip()}"
+            dossier["payment"]["fee_amount"] = f"₹{amt_single.group(1).strip().rstrip(',')}"
 
     # 6. Generic Attribute extraction
     for line in text.splitlines():
