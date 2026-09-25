@@ -1,0 +1,38 @@
+{
+  "name": "assistant",
+  "seed": 0,
+  "data_provenance": "synthetic_fixture",
+  "config": {
+    "model": "Qwen/Qwen2.5-3B-Instruct",
+    "questions": 30,
+    "fixture": "assistant_questions.json"
+  },
+  "metrics": {
+    "served_exact": 1.0,
+    "model_exact": 0.26666666666666666,
+    "model_then_keywords_exact": 0.4,
+    "model_median_seconds": 4.39
+  },
+  "baselines": {
+    "keywords": {
+      "exact": 1.0
+    }
+  },
+  "artefacts": {},
+  "notes": "Hand-written staff questions. The keyword rules were written against this same set, so their score is optimistic; the model was not tuned on it. Model answers replayed from a saved GPU run.",
+  "run_id": "20260925T135218_assistant",
+  "started_at": "2026-09-25T13:52:18+00:00",
+  "duration_seconds": 10.26801180000075,
+  "git_sha": "5ba7563",
+  "git_dirty": true,
+  "device": "cpu",
+  "libraries": {
+    "python": "3.13.7",
+    "numpy": "2.5.2",
+    "torch": "2.13.0+cu130",
+    "sentence_transformers": "6.0.0",
+    "transformers": "5.15.1"
+  },
+  "reportable": false,
+  "caveat": "Measured on synthetic_fixture data, so these figures describe the generator, not the scheme. Not reportable until real data lands (docs/data_gaps.md)."
+}
