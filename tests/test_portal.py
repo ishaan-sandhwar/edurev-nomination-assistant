@@ -254,7 +254,18 @@ class TestNoAutomaticDecision:
             Action.APPROVE,
             Action.RETURN,
             Action.REJECT,
+            Action.HOLD,
         ]
+        # A held nomination: the Committee can move the deadline, return or reject
+        # it, and the student can send it back - never the Incharge.
+        assert available_actions(Role.COMMITTEE, Stage.ON_HOLD) == [
+            Action.EXTEND,
+            Action.RETURN,
+            Action.REJECT,
+        ]
+        assert available_actions(Role.STUDENT, Stage.ON_HOLD) == [Action.SUBMIT]
+        assert available_actions(Role.INCHARGE, Stage.ON_HOLD) == []
+        assert Action.HOLD not in available_actions(Role.INCHARGE, Stage.INCHARGE_REVIEW)
         assert available_actions(Role.INCHARGE, Stage.COMMITTEE_REVIEW) == []
         assert available_actions(Role.STUDENT, Stage.INCHARGE_REVIEW) == []
 

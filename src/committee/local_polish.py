@@ -452,6 +452,31 @@ class LocalPolisher:
             pass
 
 
+# How long a request a person is waiting on - the analytics assistant, a
+# reviewer's note, a summary - waits for the card before it is answered without the
+# model. The card generates one answer at a time; a hundred reviewers pressing the
+# same button together would otherwise queue for minutes behind each other.
+INTERACTIVE_WAIT_SECONDS = 15.0
+BUSY = "the local model is busy with other requests"
+
+
+def respond_within(model, seconds: float, system: str, prompt: str, schema: dict, name: str,
+                   instruction: str | None = None) -> ProviderReply:
+    """Ask the model, waiting at most ``seconds`` for the card; a busy card is an answer.
+
+    A stand-in that is not this module's model (a test's) is simply asked.
+    """
+    if not isinstance(model, LocalPolisher):
+        return model.respond(system, prompt, schema, name, instruction=instruction)
+    if not _GENERATE.acquire(timeout=max(0.0, seconds)):
+        logger.info("An interactive request found the model busy for %.0fs.", seconds)
+        return ProviderReply(error=BUSY)
+    try:
+        return model._respond(system, prompt, instruction or SCHEMA_INSTRUCTION)
+    finally:
+        _GENERATE.release()
+
+
 # One instance, so loaded weights survive across notes rather than being paged in
 # per request.
 _POLISHER: LocalPolisher | None = None
@@ -476,7 +501,9 @@ def reset() -> None:
 
 
 __all__ = [
+    "BUSY",
     "DEFAULT_LOCAL_MODEL",
+    "INTERACTIVE_WAIT_SECONDS",
     "LocalPolisher",
     "MAX_POLISH_TOKENS",
     "SCHEMA_INSTRUCTION",
@@ -484,6 +511,7 @@ __all__ = [
     "enabled",
     "local_polisher",
     "reset",
+    "respond_within",
     "warm",
     "warm_at_startup",
 ]

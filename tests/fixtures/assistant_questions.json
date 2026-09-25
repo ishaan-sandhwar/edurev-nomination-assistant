@@ -1,0 +1,339 @@
+{
+  "note": "Questions staff ask the analytics assistant, with what each asks for. Written by hand, in the English and Hinglish the author's faculty type. Used by tests/test_analytics.py (the keyword reader must stay at or above its measured score) and scripts/benchmark_assistant.py (the model, the keywords and the merge, compared on the same set).",
+  "today": "2026-09-25",
+  "departments": [
+    "Mittal School of Business",
+    "Not allocated to a department",
+    "School of Computer Science and Engineering",
+    "School of Electronics and Electrical Engineering",
+    "School of Mechanical Engineering"
+  ],
+  "questions": [
+    {
+      "q": "mujhe CSE ke rejected NPTEL ka designed excel chahiye",
+      "topic": "nominations",
+      "categories": [
+        "nptel_mooc"
+      ],
+      "outcomes": [
+        "rejected"
+      ],
+      "departments": [
+        "School of Computer Science and Engineering"
+      ],
+      "period": "all",
+      "output": "xlsx"
+    },
+    {
+      "q": "which teacher decided the most last month?",
+      "topic": "staff",
+      "categories": [],
+      "outcomes": [],
+      "departments": [],
+      "period": "last_month",
+      "output": "screen"
+    },
+    {
+      "q": "internship kyun reject ho rahe hai",
+      "topic": "reasons",
+      "categories": [
+        "internship_beyond_curriculum"
+      ],
+      "outcomes": [
+        "rejected"
+      ],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "top 5 students who applied most in mechanical",
+      "topic": "applicants",
+      "categories": [],
+      "outcomes": [],
+      "departments": [
+        "School of Mechanical Engineering"
+      ],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "give me the full master report as plain excel",
+      "topic": "master",
+      "categories": [],
+      "outcomes": [],
+      "departments": [],
+      "period": "all",
+      "output": "xlsx"
+    },
+    {
+      "q": "department wise acceptance rate",
+      "topic": "departments",
+      "categories": [],
+      "outcomes": [],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "how many grade upgradation are on hold",
+      "topic": "overview",
+      "categories": [
+        "grade_upgradation"
+      ],
+      "outcomes": [
+        "on_hold"
+      ],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "timeline of submissions this year as csv",
+      "topic": "timeline",
+      "categories": [],
+      "outcomes": [],
+      "departments": [],
+      "period": "this_year",
+      "output": "csv"
+    },
+    {
+      "q": "what gets accepted most in community service",
+      "topic": "accepted",
+      "categories": [
+        "community_service"
+      ],
+      "outcomes": [],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "why are nominations being returned",
+      "topic": "reasons",
+      "categories": [],
+      "outcomes": [
+        "returned"
+      ],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "kaun sa HoD sabse slow hai",
+      "topic": "staff",
+      "categories": [],
+      "outcomes": [],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "list of accepted RPL nominations in electronics",
+      "topic": "nominations",
+      "categories": [
+        "recognition_of_prior_learning"
+      ],
+      "outcomes": [
+        "accepted"
+      ],
+      "departments": [
+        "School of Electronics and Electrical Engineering"
+      ],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "which nominations are stuck for the longest",
+      "topic": "attention",
+      "categories": [],
+      "outcomes": [],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "category wise report download karo",
+      "topic": "categories",
+      "categories": [],
+      "outcomes": [],
+      "departments": [],
+      "period": "all",
+      "output": "xlsx"
+    },
+    {
+      "q": "students list of mittal school as excel",
+      "topic": "students",
+      "categories": [],
+      "outcomes": [],
+      "departments": [
+        "Mittal School of Business"
+      ],
+      "period": "all",
+      "output": "xlsx"
+    },
+    {
+      "q": "how many nominations came in the last 7 days",
+      "topic": "overview",
+      "categories": [],
+      "outcomes": [],
+      "departments": [],
+      "period": "last_7_days",
+      "output": "screen"
+    },
+    {
+      "q": "is mahine kitne duty leave aaye",
+      "topic": "overview",
+      "categories": [
+        "duty_leave"
+      ],
+      "outcomes": [],
+      "departments": [],
+      "period": "this_month",
+      "output": "screen"
+    },
+    {
+      "q": "which courses are claimed most for equivalence",
+      "topic": "courses",
+      "categories": [],
+      "outcomes": [],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "revenue generation pending ones",
+      "topic": "nominations",
+      "categories": [
+        "revenue_generation"
+      ],
+      "outcomes": [
+        "in_review"
+      ],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "trend of rejections month by month",
+      "topic": "timeline",
+      "categories": [],
+      "outcomes": [
+        "rejected"
+      ],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "which companies get accepted most for internships",
+      "topic": "accepted",
+      "categories": [
+        "internship_beyond_curriculum"
+      ],
+      "outcomes": [],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "full report of everything for CSE in excel",
+      "topic": "master",
+      "categories": [],
+      "outcomes": [],
+      "departments": [
+        "School of Computer Science and Engineering"
+      ],
+      "period": "all",
+      "output": "xlsx"
+    },
+    {
+      "q": "how many students applied in september",
+      "topic": "overview",
+      "categories": [],
+      "outcomes": [],
+      "departments": [],
+      "period": "custom",
+      "output": "screen"
+    },
+    {
+      "q": "NPTEL ka acceptance rate kya hai",
+      "topic": "overview",
+      "categories": [
+        "nptel_mooc"
+      ],
+      "outcomes": [],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "reviewers workload as csv",
+      "topic": "staff",
+      "categories": [],
+      "outcomes": [],
+      "departments": [],
+      "period": "all",
+      "output": "csv"
+    },
+    {
+      "q": "why were patents rejected",
+      "topic": "reasons",
+      "categories": [
+        "grade_upgradation"
+      ],
+      "outcomes": [
+        "rejected"
+      ],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "semester abroad nominations",
+      "topic": "nominations",
+      "categories": [
+        "semester_abroad"
+      ],
+      "outcomes": [],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "mechanical department ke returned nominations",
+      "topic": "nominations",
+      "categories": [],
+      "outcomes": [
+        "returned"
+      ],
+      "departments": [
+        "School of Mechanical Engineering"
+      ],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "top 10 students",
+      "topic": "applicants",
+      "categories": [],
+      "outcomes": [],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    },
+    {
+      "q": "which hackathon claims got accepted",
+      "topic": "nominations",
+      "categories": [
+        "grade_upgradation"
+      ],
+      "outcomes": [
+        "accepted"
+      ],
+      "departments": [],
+      "period": "all",
+      "output": "screen"
+    }
+  ]
+}

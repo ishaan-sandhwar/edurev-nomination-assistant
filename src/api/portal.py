@@ -34,6 +34,7 @@ import re
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Annotated, Any
 
 from fastapi import (
@@ -159,11 +160,12 @@ from src.workflow.models import (
 from src.workflow.record_match import match_against_record
 from src.workflow.record_match import to_json as matches_to_json
 from src.workflow.store import (
-    NOT_A_DRAFT,
     LimitReached,
     Nomination,
     Session,
     Store,
+    check_editable,
+    deadline_label,
     get_store,
 )
 
@@ -1070,6 +1072,29 @@ async def upload_photo(
 # ---------------------------------------------------------------------------
 
 
+def _hold_json(record: Nomination) -> dict[str, Any] | None:
+    """A hold as both desks read it: what was asked, by when, and whether time is up."""
+    if record.stage is not Stage.ON_HOLD or not record.hold_until:
+        return None
+    until = datetime.fromisoformat(record.hold_until)
+    left = (until - datetime.now(UTC)).total_seconds() / 86_400
+    return {
+        "until": record.hold_until,
+        "until_label": deadline_label(record.hold_until),
+        "ended": record.hold_has_ended(),
+        "days_left": round(max(0.0, left), 1),
+        "asked": record.reason,
+    }
+
+
+def _moves(record: Nomination, role: Role) -> list[str]:
+    """The moves this role may make now. A student's hold, once its time is up, has none."""
+    moves = available_actions(role, record.stage)
+    if role is Role.STUDENT and record.hold_has_ended():
+        moves = [item for item in moves if item is not Action.SUBMIT]
+    return [item.value for item in moves]
+
+
 def _serialise(record: Nomination, role: Role) -> dict[str, Any]:
     """One nomination as the portal sees it, with the moves this role may make."""
     return {
@@ -1082,7 +1107,9 @@ def _serialise(record: Nomination, role: Role) -> dict[str, Any]:
         "reason": record.reason,
         "created_at": record.created_at,
         "updated_at": record.updated_at,
-        "available_actions": [item.value for item in available_actions(role, record.stage)],
+        "available_actions": _moves(record, role),
+        # While on hold: what the reviewer asked for and the deadline. Null otherwise.
+        "hold": _hold_json(record),
         # Stated by the student, on the queue row as well as the detail, so a
         # reviewer can tell one nomination from another without opening each.
         "identity": record.identity.to_json(),
@@ -1933,9 +1960,12 @@ def update_nomination(
     # Stage before content. Editing a nomination that has already gone to a
     # reviewer is refused because of where it is, not because of what is in it,
     # and telling that student to check their English would answer a question
-    # they did not ask.
-    if record.stage is not Stage.DRAFT:
-        raise HTTPException(status_code=409, detail=NOT_A_DRAFT)
+    # they did not ask. A nomination on hold is the exception, until its deadline:
+    # the student is adding what the reviewer asked for.
+    try:
+        check_editable(record)
+    except TransitionError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
 
     # The same note rule as on create. An edit replaces the whole payload, so
     # without this a draft saved with a confirmed English note could be re-saved
@@ -2093,6 +2123,10 @@ def act_on_nomination(
                 },
             )
 
+    deadline = _deadline_from(request.hold_until) if request.hold_until.strip() else None
+    before = store.get(nomination_id)
+    from_hold = before is not None and before.stage is Stage.ON_HOLD
+
     reason = request.reason
     if declared and request.action is Action.SUBMIT:
         # Recorded on the transition, so it is in the append-only history the
@@ -2109,6 +2143,7 @@ def act_on_nomination(
             actor_id=session.subject_id,
             action=request.action,
             reason=reason,
+            hold_until=deadline,
         )
     except TransitionError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
@@ -2119,8 +2154,9 @@ def act_on_nomination(
 
     # A submission is routed to one Head of Department (src/routing). A Committee
     # decision closes a form, which is room for one that was waiting. Either way the
-    # queue is moved now, not on some later request.
-    if request.action is Action.SUBMIT:
+    # queue is moved now, not on some later request. A held nomination sent back is
+    # not routed again: it returns to the desk that held it.
+    if request.action is Action.SUBMIT and not from_hold:
         route_nomination(store, nomination_id)
     if request.action is Action.SUBMIT or session.role is Role.COMMITTEE:
         rebalance_routing(store)
@@ -2128,12 +2164,40 @@ def act_on_nomination(
 
     return {
         **_serialise(updated, session.role),
-        "outcome": _outcome_note(request.action, updated.stage),
+        "outcome": _outcome_note(request.action, updated, from_hold=from_hold),
     }
 
 
-def _outcome_note(action: Action, stage: Stage) -> str:
+# A hold's deadline given as a date means the end of that day where the University
+# is, not midnight UTC - which would be half past five in the morning in India.
+_IST = timezone(timedelta(hours=5, minutes=30))
+_DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _deadline_from(raw: str) -> datetime:
+    """The deadline a reviewer chose, as a moment, or a 422 saying what to send."""
+    text = raw.strip()
+    try:
+        if _DATE_ONLY.fullmatch(text):
+            day = date.fromisoformat(text)
+            return datetime.combine(day, time(23, 59, 59), tzinfo=_IST)
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail="A deadline is a date, like 2026-10-02.",
+        ) from None
+    return moment if moment.tzinfo else moment.replace(tzinfo=_IST)
+
+
+def _outcome_note(action: Action, record: Nomination, *, from_hold: bool = False) -> str:
     """What just happened, in the words the person on the screen needs."""
+    stage = record.stage
+    if action is Action.SUBMIT and from_hold:
+        return (
+            "Sent back to the reviewer who asked for more. It is with them again, "
+            "with what you added."
+        )
     if action is Action.SUBMIT:
         return (
             "Submitted to the Standing Committee. Nothing has been decided, and "
@@ -2148,6 +2212,15 @@ def _outcome_note(action: Action, stage: Stage) -> str:
             "Returned to the student with the reason recorded. It does not go "
             "further up the chain until it is resubmitted."
         )
+    if action is Action.REJECT:
+        return "Rejected, with the reason recorded. The student is shown it."
+    if action is Action.HOLD:
+        return (
+            "On hold. The student has been asked to add what you listed by "
+            f"{deadline_label(record.hold_until)}, and it stays in your queue meanwhile."
+        )
+    if action is Action.EXTEND:
+        return f"The deadline is now {deadline_label(record.hold_until)}."
     return "Reopened as a draft. It can be edited and submitted again."
 
 
@@ -2252,8 +2325,10 @@ async def attach_evidence(
     record = store.get(nomination_id)
     if record is None or record.student_id != session.subject_id:
         raise HTTPException(status_code=404, detail="No such nomination.")
-    if record.stage is not Stage.DRAFT:
-        raise HTTPException(status_code=409, detail=NOT_A_DRAFT)
+    try:
+        check_editable(record)
+    except TransitionError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
 
     data = await file.read()
     if len(data) > EVIDENCE_MAX_BYTES:

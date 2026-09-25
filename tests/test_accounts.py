@@ -506,6 +506,37 @@ class TestSettingAPasswordWithACode:
         assert activate(device, "committee", "pw.hod6", code).status_code == 429
 
 
+class TestCoordinatorOfSchool:
+    """Beside the Head of School: the same analytics, a door of its own, and no reviewing."""
+
+    def test_the_internal_team_adds_a_coordinator(self, client: TestClient) -> None:
+        admin = open_account(client, "team.admin")
+        created = client.post(
+            "/api/admin/accounts",
+            headers=admin,
+            json={"role": "cos", "login_id": "cos.test", "display_name": "Dr. Test Coordinator"},
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["account"]["designation"] == "Coordinator of School"
+        assert created.json()["account"]["role_label"] == "Coordinator of School"
+
+    def test_a_coordinator_signs_in_on_their_own_tab(self) -> None:
+        device = from_address("10.34.0.1")
+        code = new_account(Role.COS, "cos.test2")
+        assert activate(device, "hos", "cos.test2", code).status_code == 409
+        response = activate(device, "cos", "cos.test2", code)
+        assert response.status_code == 201
+        assert response.json()["role"] == "cos"
+
+    def test_a_coordinator_reads_analytics_and_reviews_nothing(self) -> None:
+        device = from_address("10.34.0.2")
+        code = new_account(Role.COS, "cos.test3")
+        headers = headers_of(activate(device, "cos", "cos.test3", code))
+        assert device.get("/api/analytics/overview", headers=headers).status_code == 200
+        for path in ("/api/nominations", "/api/workflow", "/api/admin/accounts"):
+            assert device.get(path, headers=headers).status_code in {403, 404}, path
+
+
 class TestHeadOfSchool:
     """Above every desk, with a door of its own, and no reviewer."""
 

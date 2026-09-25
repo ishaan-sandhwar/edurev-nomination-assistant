@@ -243,10 +243,11 @@ FIXED_DESIGNATIONS: dict[Role, str] = {
     Role.INCHARGE: "Category Incharge",
     Role.ADMIN: "Internal Team",
     Role.HOS: "Head of School",
+    Role.COS: "Coordinator of School",
 }
 # Roles whose names another desk may be shown. A student's name reaches reviewers
 # through the nomination's stated identity, not through here.
-STAFF_ROLES = frozenset({Role.COMMITTEE, Role.INCHARGE, Role.ADMIN, Role.HOS})
+STAFF_ROLES = frozenset({Role.COMMITTEE, Role.INCHARGE, Role.ADMIN, Role.HOS, Role.COS})
 # What each desk's tab on the sign-in page is called. The Committee's tab is named
 # for the Head of Department, who does its work (src/routing/).
 DESK_NAMES: dict[Role, str] = {
@@ -254,6 +255,7 @@ DESK_NAMES: dict[Role, str] = {
     Role.COMMITTEE: "Head of Department",
     Role.INCHARGE: "Category Incharge",
     Role.HOS: "Head of School",
+    Role.COS: "Coordinator of School",
     Role.ADMIN: "Internal Team",
 }
 
@@ -843,6 +845,17 @@ DEMO_ACCOUNTS: tuple[DemoAccount, ...] = (
         "team.admin", Role.ADMIN, "team-01", "Internal Team", "Internal Team",
         "Division of Academic Affairs", "EDU-DEMO-TEAM",
     ),
+    # The two oversight desks, for the analytics demonstration (src/analytics/).
+    # hos.cse above predates the Head of School's own desk and stays a Committee
+    # account, because the seeded precedents were decided under it.
+    DemoAccount(
+        "head.school", Role.HOS, "hos-01", "Dr. Kavita Sharma", "Head of School",
+        CSE, "EDU-DEMO-HOS2",
+    ),
+    DemoAccount(
+        "coord.school", Role.COS, "cos-01", "Dr. Sandeep Gill", "Coordinator of School",
+        CSE, "EDU-DEMO-COS1",
+    ),
 )
 
 # The start of a new account's handle, by desk. The rest is random.
@@ -852,8 +865,16 @@ HANDLE_PREFIXES = {
     Role.INCHARGE: "incharge",
     Role.ADMIN: "team",
     Role.HOS: "hos",
+    Role.COS: "cos",
 }
-_ROLE_ORDER = {Role.STUDENT: 0, Role.COMMITTEE: 1, Role.INCHARGE: 2, Role.HOS: 3, Role.ADMIN: 4}
+_ROLE_ORDER = {
+    Role.STUDENT: 0,
+    Role.COMMITTEE: 1,
+    Role.INCHARGE: 2,
+    Role.HOS: 3,
+    Role.COS: 4,
+    Role.ADMIN: 5,
+}
 
 
 # ---------------------------------------------------------------------------

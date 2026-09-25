@@ -1,0 +1,160 @@
+"""A reviewer's few words written out for the student, and everything that may not happen to them.
+
+The writing assistant saves a desk working through a hundred forms from typing each
+message out. What it may never do is add a fact, judge a document, or send anything:
+the reviewer's own words come back whenever the written version fails a check, and
+the decision is still confirmed through the action route (design rules §2, rules 2
+and 6).
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from src.api.hardening import bucket_for
+from src.api.main import app
+from src.committee.decision_note import tidy, write_note
+from src.extraction.providers import ProviderReply
+from src.workflow.models import Action
+from src.workflow.store import get_store
+from tests.sealing import sealed_body
+
+
+class _Model:
+    def __init__(self, message: object) -> None:
+        self.message = message
+        self.prompts: list[str] = []
+
+    def fast_model(self) -> str:
+        return "stand-in"
+
+    def respond(self, system, prompt, schema, model, instruction=None) -> ProviderReply:
+        self.prompts.append(prompt)
+        if self.message is None:
+            return ProviderReply(error="no reply")
+        return ProviderReply(payload={"message": self.message})
+
+
+class TestWriting:
+    def test_a_few_words_become_a_message(self) -> None:
+        model = _Model(
+            "Your nomination was rejected because no valid proof of the achievement was submitted."
+        )
+        written = write_note(
+            "reject no proof", Action.REJECT, "NPTEL / Proctored MOOC", model=model
+        )
+        assert written.method == "assistant" and written.changed
+        assert "no valid proof" in written.message
+        assert "rejected" in model.prompts[0] and "NPTEL" in model.prompts[0]
+
+    def test_a_number_the_reviewer_wrote_must_survive(self) -> None:
+        model = _Model("Your CGPA is below the minimum.")
+        written = write_note("cgpa 7.2 below 7.5", Action.REJECT, model=model)
+        assert written.method == "kept" and written.message == "Cgpa 7.2 below 7.5."
+
+    def test_no_new_number_may_appear(self) -> None:
+        written = write_note("stipend too low", Action.REJECT,
+                             model=_Model("Your stipend of Rs 5000 is below the minimum."))
+        assert written.method == "kept"
+
+    def test_the_writer_may_not_judge_a_document(self) -> None:
+        written = write_note("no record at issuer", Action.REJECT,
+                             model=_Model("The certificate appears to be fake."))
+        assert written.method == "kept" and "judged a document" in written.note
+
+    def test_a_reviewer_who_writes_a_verdict_is_told_the_portal_does_not(self) -> None:
+        written = write_note("forged certificate", Action.REJECT,
+                             model=_Model("Your certificate is forged."))
+        assert written.method == "kept" and "could not be accepted as proof" in written.note
+
+    def test_with_the_model_off_the_words_are_kept_and_tidied(self, monkeypatch) -> None:
+        monkeypatch.setenv("POLISH_LOCAL", "0")
+        written = write_note("undertaking form missing", Action.HOLD)
+        assert written.method == "kept" and written.message == "Undertaking form missing."
+
+    def test_no_answer_keeps_the_words(self) -> None:
+        assert write_note("add receipt", Action.HOLD, model=_Model(None)).method == "kept"
+
+    def test_a_busy_card_answers_at_once_with_the_words_kept(self, monkeypatch) -> None:
+        from src.committee import local_polish
+
+        busy = ProviderReply(error=local_polish.BUSY)
+        monkeypatch.setattr(local_polish, "respond_within", lambda *args, **kwargs: busy)
+        written = write_note("no proof", Action.REJECT, model=_Model("unused"))
+        assert written.method == "kept" and "busy" in written.note
+
+    def test_the_card_is_waited_for_only_so_long(self) -> None:
+        from src.committee import local_polish
+
+        polisher = local_polish.LocalPolisher.__new__(local_polish.LocalPolisher)
+        with local_polish._GENERATE:
+            reply = local_polish.respond_within(polisher, 0.05, "system", "prompt", {}, "model")
+        assert reply.error == local_polish.BUSY
+
+    def test_tidy(self) -> None:
+        assert tidy("  add   the receipt ") == "Add the receipt."
+        assert tidy("Done!") == "Done!"
+
+
+class TestTheRoute:
+    @pytest.fixture(autouse=True)
+    def no_local_model(self, monkeypatch) -> None:
+        monkeypatch.setenv("POLISH_LOCAL", "0")
+
+    def _submitted(self, client: TestClient) -> str:
+        student = client.post(
+            "/api/session", json={"role": "student", "subject_id": "anon-note"}
+        ).json()
+        headers = {"X-Session-Token": student["token"]}
+        note = "I finished the course in January 2026 and scored 78 percent."
+        body = sealed_body(client, headers, {
+            "category": "nptel_mooc", "title": "ML", "payload": {"eligibility": [], "packet": {}},
+            "student_note": note, "student_note_english": note, "note_confirmed": True,
+        })
+        nomination = client.post("/api/nominations", json=body, headers=headers).json()["id"]
+        client.post(f"/api/nominations/{nomination}/actions",
+                    json={"action": "submit", "confirm": True}, headers=headers)
+        get_store().set_route(nomination, "pool", "", {})
+        return nomination
+
+    def test_a_reviewer_gets_text_back_and_nothing_moves(self) -> None:
+        client = TestClient(app)
+        nomination = self._submitted(client)
+        committee = client.post(
+            "/api/session", json={"role": "committee", "subject_id": "sc-note"}
+        ).json()
+        response = client.post(
+            "/api/review/note",
+            json={"nomination_id": nomination, "action": "reject", "text": "no proof"},
+            headers={"X-Session-Token": committee["token"]},
+        )
+        assert response.status_code == 200
+        assert response.json()["message"] == "No proof."
+        assert get_store().get(nomination).stage.value == "committee_review"
+
+    def test_a_student_is_refused_and_an_unseen_nomination_is_not_found(self) -> None:
+        client = TestClient(app)
+        nomination = self._submitted(client)
+        student = client.post(
+            "/api/session", json={"role": "student", "subject_id": "anon-other"}
+        ).json()
+        refused = client.post(
+            "/api/review/note",
+            json={"nomination_id": nomination, "action": "reject", "text": "no proof"},
+            headers={"X-Session-Token": student["token"]},
+        )
+        assert refused.status_code == 403
+        incharge = client.post(
+            "/api/session",
+            json={"role": "incharge", "subject_id": "incharge-x", "category": "nptel_mooc"},
+        ).json()
+        unseen = client.post(
+            "/api/review/note",
+            json={"nomination_id": nomination, "action": "reject", "text": "no proof"},
+            headers={"X-Session-Token": incharge["token"]},
+        )
+        assert unseen.status_code == 404
+
+    def test_it_draws_from_the_model_bucket(self) -> None:
+        assert bucket_for("POST", "/api/review/note").name == "model"

@@ -40,7 +40,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from src.api import admin, portal, routing
+from src.api import admin, analytics, decision_notes, portal, routing
 from src.api.hardening import (
     BodyLimitMiddleware,
     RateLimitMiddleware,
@@ -191,7 +191,7 @@ app.add_middleware(
     # a generic filename and the screen reports a count of zero for a file that
     # is not empty. Nothing sensitive is exposed: one is the filename, the other
     # is a row count the page could have derived from its own queue.
-    expose_headers=["Content-Disposition", "X-Decision-Count"],
+    expose_headers=["Content-Disposition", "X-Decision-Count", "X-Report-Rows"],
 )
 # Added innermost first: each wraps everything added before it, so a request meets
 # them in the reverse order - headers on every answer, then the host check, the
@@ -210,6 +210,13 @@ app.include_router(admin.router)
 
 # Heads of Department's routing profiles, and students' allocations (src/routing).
 app.include_router(routing.router)
+
+# The analytics desks: a Head of Department, the Head of School and the
+# Coordinator of School (src/analytics). Each route settles the caller's reach.
+app.include_router(analytics.router)
+
+# A reviewer's short note written out in clear English, for them to check.
+app.include_router(decision_notes.router)
 
 
 def mount_built_frontend() -> bool:

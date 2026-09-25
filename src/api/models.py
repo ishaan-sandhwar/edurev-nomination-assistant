@@ -330,6 +330,10 @@ class ActionRequest(BaseModel):
     action: Action
     reason: str = Field(default="", max_length=2000)
     confirm: bool = False
+    # The deadline a hold gives the student, or the new one an extension sets: a
+    # date (2026-10-02, meaning the end of that day in India) or a full timestamp.
+    # Refused on every other action by the store.
+    hold_until: str = Field(default="", max_length=40)
     # Why a document that already backed an accepted nomination is being claimed
     # again. Empty is the normal case. A submission carrying such a document is
     # refused until this is filled in, and what is written here goes to the

@@ -345,6 +345,16 @@ class TestHardRules:
         # A student's own Head of Department, set by the Internal Team with an
         # explicit confirmation. It routes their administrative documents.
         ("put", "/api/admin/accounts/{login_id}/allocation"),
+        # The analytics desks (src/analytics/). Both read and write nothing: the
+        # assistant turns a question into a report from fixed lists and holds the
+        # file in memory for the desk that asked; the summary writes the reasons
+        # out. POST only because a question or a set of filters is a body.
+        ("post", "/api/analytics/ask"),
+        ("post", "/api/analytics/reasons/summary"),
+        # A reviewer's few words written out for them to check. It returns text
+        # and changes nothing; the decision is still the action route's, with its
+        # confirmation (rule 6).
+        ("post", "/api/review/note"),
     }
 
     def test_every_write_route_is_on_this_system_s_own_resources(

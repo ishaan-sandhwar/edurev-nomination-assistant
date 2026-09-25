@@ -327,12 +327,20 @@ BUCKETS: tuple[tuple[frozenset[str], re.Pattern[str], Bucket], ...] = (
         frozenset({"POST"}),
         re.compile(
             r"^/api/(note/polish|claim/draft|admin/discovery/run"
-            r"|hod/profile/statements(/preview)?|admin/hods/[^/]+/statements(/preview)?)$"
+            r"|hod/profile/statements(/preview)?|admin/hods/[^/]+/statements(/preview)?"
+            r"|analytics/ask|analytics/reasons/summary|review/note)$"
         ),
         Bucket("model", 20, 60),
     ),
     (frozenset({"POST"}), re.compile(r"^/api/prepare$"), Bucket("prepare", 120, 60)),
     (frozenset({"GET"}), re.compile(r"^/api/research/"), Bucket("research", 120, 60)),
+    # A report is built in memory from every nomination in reach; a few a minute is
+    # a person downloading, hundreds is somebody copying the database out.
+    (
+        frozenset({"GET"}),
+        re.compile(r"^/api/analytics/(report|files/[^/]+)$"),
+        Bucket("report", 30, 60),
+    ),
     (
         frozenset({"POST", "PUT", "PATCH", "DELETE"}),
         re.compile(r"^/api/"),

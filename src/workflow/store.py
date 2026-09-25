@@ -31,7 +31,7 @@ import sqlite3
 import threading
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -77,6 +77,67 @@ NOT_A_DRAFT = (
     "A returned nomination can be reopened and edited."
 )
 
+# How long a hold may give a student, and what they are told once it has ended.
+# The deadline is the reviewer's; the store only keeps to it.
+MAX_HOLD_DAYS = 30
+HOLD_ENDED = (
+    "The time to add to this nomination ended on {until}. Your Head of Department "
+    "will decide what happens next."
+)
+NO_DEADLINE = "A hold needs a deadline: the date the student has to add what was asked by."
+DEADLINE_PASSED = "The deadline has to be later than now."
+DEADLINE_TOO_FAR = f"A hold lasts at most {MAX_HOLD_DAYS} days."
+
+# India Standard Time, for the deadline as a person reads it. India keeps no
+# daylight saving, so a fixed offset is exact.
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def deadline_label(stamp: str) -> str:
+    """A stored deadline as a person reads it: "2 Oct 2026, 11:59 pm"."""
+    try:
+        moment = datetime.fromisoformat(stamp)
+    except (TypeError, ValueError):
+        return stamp
+    local = moment.astimezone(_IST)
+    clock = local.strftime("%I:%M").lstrip("0")
+    return f"{local.day} {local.strftime('%b %Y')}, {clock} {'am' if local.hour < 12 else 'pm'}"
+
+
+def hold_ended_message(record: Nomination) -> str:
+    """What a student is told when the time a hold gave them is over."""
+    return HOLD_ENDED.format(until=deadline_label(record.hold_until))
+
+
+def _checked_deadline(until: datetime | None, now: datetime) -> str:
+    """A hold's deadline as stored, or a TransitionError saying what is wrong with it."""
+    if until is None:
+        raise TransitionError(NO_DEADLINE)
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=UTC)
+    if until <= now:
+        raise TransitionError(DEADLINE_PASSED)
+    # A day's slack, so "30 days from today" chosen late in the evening still fits.
+    if until > now + timedelta(days=MAX_HOLD_DAYS + 1):
+        raise TransitionError(DEADLINE_TOO_FAR)
+    return until.astimezone(UTC).isoformat(timespec="seconds")
+
+
+def check_editable(record: Nomination, now: datetime | None = None) -> None:
+    """Refuse, with the sentence the student needs, a change this nomination cannot take.
+
+    A draft takes changes. So does a nomination on hold, until its deadline: the
+    student is adding what the reviewer asked for. Anything else is with a
+    reviewer, or settled.
+    """
+    if record.stage is Stage.DRAFT:
+        return
+    if record.stage is Stage.ON_HOLD:
+        if record.hold_has_ended(now):
+            raise TransitionError(hold_ended_message(record))
+        return
+    raise TransitionError(NOT_A_DRAFT)
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS nominations (
     id          TEXT PRIMARY KEY,
@@ -98,7 +159,10 @@ CREATE TABLE IF NOT EXISTS nominations (
     --   waiting  every Head of Department in its domain is full: it moves on its own
     assigned_to TEXT NOT NULL DEFAULT '',
     route_state TEXT NOT NULL DEFAULT 'pool',
-    routing     TEXT NOT NULL DEFAULT '{}'
+    routing     TEXT NOT NULL DEFAULT '{}',
+    -- While on hold: the moment the student's time to add what was asked ends,
+    -- UTC. Empty at every other stage.
+    hold_until  TEXT NOT NULL DEFAULT ''
 );
 
 -- Evidence held only while a nomination is live.
@@ -387,7 +451,14 @@ class Nomination:
     assigned_to: str = ""
     route_state: str = "pool"
     routing: dict[str, Any] = field(default_factory=dict)
+    # While on hold, when the student's time ends (UTC, ISO). Empty otherwise.
+    hold_until: str = ""
 
+    def hold_has_ended(self, now: datetime | None = None) -> bool:
+        """Whether this nomination is on hold and its deadline has passed."""
+        if self.stage is not Stage.ON_HOLD or not self.hold_until:
+            return False
+        return (now or datetime.now(UTC)).isoformat(timespec="seconds") > self.hold_until
 
 
 @dataclass(frozen=True)
@@ -494,6 +565,7 @@ class Store:
             ("assigned_to", "''"),
             ("route_state", "'pool'"),
             ("routing", "'{}'"),
+            ("hold_until", "''"),
         ):
             if column not in present:
                 logger.info("Adding the %s column to an existing nominations table.", column)
@@ -831,28 +903,34 @@ class Store:
         title: str,
         identity: StudentIdentity | None = None,
     ) -> Nomination:
-        """Replace a draft's prepared content. Only a draft may be edited."""
+        """Replace a draft's prepared content: a draft, or one on hold before its deadline."""
         record = self.get(nomination_id)
         if record is None:
             raise KeyError(nomination_id)
-        if record.stage is not Stage.DRAFT:
-            raise TransitionError(NOT_A_DRAFT)
+        check_editable(record)
         with self._connection as connection:
-            # Still a draft at the moment of writing, not only when it was read: a
-            # submission landing between the two must not be followed by an edit.
+            # Still at that stage at the moment of writing, not only when it was
+            # read: a submission landing between the two must not be followed by an
+            # edit. A hold's deadline is checked in the same statement for the same
+            # reason.
             changed = connection.execute(
                 "UPDATE nominations SET payload = ?, title = ?, identity = ?, updated_at = ?"
-                " WHERE id = ? AND stage = ?",
+                " WHERE id = ? AND stage = ? AND (stage != ? OR hold_until >= ?)",
                 (
                     json.dumps(payload),
                     title,
                     json.dumps(asdict(identity if identity is not None else record.identity)),
                     _now(),
                     nomination_id,
-                    Stage.DRAFT.value,
+                    record.stage.value,
+                    Stage.ON_HOLD.value,
+                    _now(),
                 ),
             )
             if changed.rowcount != 1:
+                current = self.get(nomination_id)
+                if current is not None and current.hold_has_ended():
+                    raise TransitionError(hold_ended_message(current))
                 raise TransitionError(NOT_A_DRAFT)
         return self.get(nomination_id)  # type: ignore[return-value]
 
@@ -889,18 +967,22 @@ class Store:
             # which is everything when no profiles are set up - is everyone's, as
             # the Committee always was. One being routed, or waiting for a Head of
             # Department in its domain to have room, is nobody's until it lands.
+            # A nomination on hold stays where it was: with the Head of Department
+            # who held it, or in the pool - it waits for the student on the same
+            # desk, and the student sending it back returns it there.
             settled = (
                 Stage.INCHARGE_REVIEW.value,
                 Stage.ACCEPTED.value,
                 Stage.RETURNED.value,
                 Stage.REJECTED.value,
+                Stage.ON_HOLD.value,
             )
             rows = self._connection.execute(
                 "SELECT n.* FROM nominations n WHERE"
-                " (n.stage IN (?, ?, ?, ?, ?) AND n.route_state = 'pool')"
-                " OR (n.stage IN (?, ?, ?, ?, ?) AND n.route_state = 'assigned'"
+                " (n.stage IN (?, ?, ?, ?, ?, ?) AND n.route_state = 'pool')"
+                " OR (n.stage IN (?, ?, ?, ?, ?, ?) AND n.route_state = 'assigned'"
                 "     AND n.assigned_to = ?)"
-                " OR (n.stage IN (?, ?, ?, ?) AND EXISTS (SELECT 1 FROM events e"
+                " OR (n.stage IN (?, ?, ?, ?, ?) AND EXISTS (SELECT 1 FROM events e"
                 "     WHERE e.nomination_id = n.id AND e.actor_role = ? AND e.actor_id = ?))"
                 " ORDER BY n.updated_at DESC",
                 (
@@ -976,11 +1058,17 @@ class Store:
         actor_id: str,
         action: Action,
         reason: str = "",
+        hold_until: datetime | None = None,
     ) -> Nomination:
         """Move a nomination, recording who moved it in the same transaction.
 
         The legality check happens in ``models.next_stage`` before anything is
         written, so an illegal move leaves no trace and changes nothing.
+
+        ``hold_until`` is the deadline a hold gives the student, and the new one an
+        extension sets. Nothing else takes one. A held nomination the student sends
+        back after its deadline is refused here: the reviewer set the time, and the
+        reviewer decides what happens after it (design rules §2, rule 1).
         """
         record = self.get(nomination_id)
         if record is None:
@@ -989,7 +1077,18 @@ class Store:
         if role is Role.STUDENT and record.student_id != actor_id:
             raise PermissionError("A student may only act on their own nomination.")
         destination = next_stage(role, action, record.stage, reason)
-        stamp = _now()
+        now = datetime.now(UTC)
+        stamp = now.isoformat(timespec="seconds")
+        deadline = ""
+        if action in (Action.HOLD, Action.EXTEND):
+            deadline = _checked_deadline(hold_until, now)
+        elif hold_until is not None:
+            raise TransitionError(
+                "Only putting a nomination on hold, or extending a hold, sets a deadline."
+            )
+        if role is Role.STUDENT and record.hold_has_ended(now):
+            raise TransitionError(hold_ended_message(record))
+        from_hold = record.stage is Stage.ON_HOLD
 
         # Read before the transaction below deletes them. This is the only moment
         # the page and the decision about it exist together: a minute later the
@@ -1005,27 +1104,62 @@ class Store:
             if self._connection.in_transaction:  # pragma: no cover - nothing leaves one open
                 self._connection.commit()
             self._connection.execute("BEGIN IMMEDIATE")
-            if action is Action.SUBMIT:
+            # A held nomination already holds its place with the reviewer, so
+            # sending it back is not a new claim on the limit.
+            if action is Action.SUBMIT and not from_hold:
                 under_review = self._connection.execute(
-                    "SELECT count(*) FROM nominations WHERE student_id = ? AND stage IN (?, ?)",
-                    (record.student_id, Stage.COMMITTEE_REVIEW.value, Stage.INCHARGE_REVIEW.value),
+                    "SELECT count(*) FROM nominations WHERE student_id = ? AND stage IN (?, ?, ?)",
+                    (
+                        record.student_id,
+                        Stage.COMMITTEE_REVIEW.value,
+                        Stage.INCHARGE_REVIEW.value,
+                        Stage.ON_HOLD.value,
+                    ),
                 ).fetchone()[0]
                 if under_review >= MAX_UNDER_REVIEW:
                     raise LimitReached(
                         f"You already have {under_review} nominations with reviewers. Wait for "
                         "one of them to be decided before submitting another."
                     )
+            event_reason = reason.strip()
             # Compare-and-set on the stage this move was checked against. Two
             # reviewers pressing different buttons on one nomination at the same
             # moment would otherwise both pass the check above, both write, and
             # leave a history holding two decisions of which only the last stuck.
             # The second one now changes nothing and is told why.
-            moved = self._connection.execute(
-                "UPDATE nominations SET stage = ?, reason = ?, updated_at = ?"
-                " WHERE id = ? AND stage = ?",
-                (destination.value, reason.strip(), stamp, nomination_id, record.stage.value),
-            )
-            if action is Action.SUBMIT and moved.rowcount == 1:
+            if action is Action.EXTEND:
+                # The stage and the list of what to add stay as they are; only the
+                # deadline moves, and the history says to when.
+                moved = self._connection.execute(
+                    "UPDATE nominations SET hold_until = ?, updated_at = ?"
+                    " WHERE id = ? AND stage = ?",
+                    (deadline, stamp, nomination_id, record.stage.value),
+                )
+                event_reason = f"Deadline moved to {deadline_label(deadline)}." + (
+                    f" {event_reason}" if event_reason else ""
+                )
+            else:
+                # A student's send-back must still be inside the deadline at the
+                # moment it is written, not only when it was read.
+                moved = self._connection.execute(
+                    "UPDATE nominations SET stage = ?, reason = ?, updated_at = ?, hold_until = ?"
+                    " WHERE id = ? AND stage = ? AND (stage != ? OR ? != ? OR hold_until >= ?)",
+                    (
+                        destination.value,
+                        reason.strip(),
+                        stamp,
+                        deadline,
+                        nomination_id,
+                        record.stage.value,
+                        Stage.ON_HOLD.value,
+                        role.value,
+                        Role.STUDENT.value,
+                        stamp,
+                    ),
+                )
+                if action is Action.HOLD:
+                    event_reason = f"{event_reason}\n\nTo be added by {deadline_label(deadline)}."
+            if action is Action.SUBMIT and moved.rowcount == 1 and not from_hold:
                 # Out of sight until routing has decided whose it is, so nobody on
                 # the Committee sees - or takes - a nomination on its way to someone.
                 self._connection.execute(
@@ -1034,6 +1168,10 @@ class Store:
                     (nomination_id,),
                 )
             if moved.rowcount != 1:
+                # The deadline passing between the read above and this write is the
+                # one change a student can meet here that is not somebody else's move.
+                if from_hold and role is Role.STUDENT and record.hold_until < stamp:
+                    raise TransitionError(hold_ended_message(record))
                 raise TransitionError(CHANGED_UNDERNEATH)
             self._connection.execute(
                 "INSERT INTO events (nomination_id, actor_role, actor_id, action, source,"
@@ -1045,7 +1183,7 @@ class Store:
                     action.value,
                     record.stage.value,
                     destination.value,
-                    reason.strip(),
+                    event_reason,
                     stamp,
                 ),
             )
@@ -1168,18 +1306,19 @@ class Store:
         folded here so every row stores the comparable form and no caller has to
         remember to.
 
-        Only a draft takes a page. Once a nomination is submitted its packet is
-        what the Standing Committee reviewed, and a page that arrived after the
-        Committee passed it would reach the Category Incharge looking as though the
-        Committee had seen it. A returned nomination is reopened into a draft
-        first, which is where a missing page is added.
+        Only a draft takes a page, and a nomination on hold until its deadline. Once
+        a nomination is submitted its packet is what the Standing Committee
+        reviewed, and a page that arrived after the Committee passed it would reach
+        the Category Incharge looking as though the Committee had seen it. A
+        returned nomination is reopened into a draft first, which is where a missing
+        page is added; a held one takes the page where it is, and goes back to the
+        Committee - never past it - when the student sends it.
         """
         record = self.get(nomination_id)
         if record is None:
             raise KeyError(nomination_id)
         with self._connection as connection:
-            if record.stage is not Stage.DRAFT:
-                raise TransitionError(NOT_A_DRAFT)
+            check_editable(record)
             held = connection.execute(
                 "SELECT count(*) FROM evidence WHERE nomination_id = ? AND document_id != ?",
                 (nomination_id, document_id),
@@ -1291,13 +1430,18 @@ class Store:
     def release_evidence(self, nomination_id: str, document_ids: set[str]) -> int:
         """Delete pages the student took off their own draft. Returns how many went.
 
-        Only while the nomination is a draft, checked in the same statement as the
-        delete: a page cannot leave a claim a reviewer is already reading.
+        Only while the nomination is a draft or on hold before its deadline, checked
+        in the same statement as the delete: a page cannot leave a claim a reviewer
+        is already deciding.
         """
         if not document_ids:
             return 0
         record = self.get(nomination_id)
-        if record is None or record.stage is not Stage.DRAFT:
+        if record is None:
+            return 0
+        try:
+            check_editable(record)
+        except TransitionError:
             return 0
         marks = ", ".join("?" for _ in document_ids)
         chosen = sorted(document_ids)
@@ -1314,9 +1458,17 @@ class Store:
                 f"""
                 DELETE FROM evidence
                 WHERE nomination_id = ? AND document_id IN ({marks})
-                  AND EXISTS (SELECT 1 FROM nominations WHERE id = ? AND stage = ?)
+                  AND EXISTS (SELECT 1 FROM nominations WHERE id = ?
+                              AND (stage = ? OR (stage = ? AND hold_until >= ?)))
                 """,
-                (nomination_id, *chosen, nomination_id, Stage.DRAFT.value),
+                (
+                    nomination_id,
+                    *chosen,
+                    nomination_id,
+                    Stage.DRAFT.value,
+                    Stage.ON_HOLD.value,
+                    _now(),
+                ),
             )
             return cursor.rowcount
 
@@ -1790,6 +1942,53 @@ class Store:
         ).fetchall()
         return {row["nomination_id"]: _to_event(row) for row in rows}
 
+    # ----------------------------------------------------------------------
+    # The analytics read (src/analytics/)
+    # ----------------------------------------------------------------------
+
+    def analytics_read(self) -> tuple[list[Nomination], list[Event], list[dict[str, str]]]:
+        """Every nomination, every event and the claim ledger, read together.
+
+        For counting, never for opening. What a desk may *open* is still decided by
+        ``visible_to``, and nothing here changes that: the analytics routes serve
+        totals and, to the Head of School and the Coordinator of School, lists -
+        never a nomination's pages or the readings of them. ``src/analytics/scope.py``
+        narrows this read to what each desk may count.
+
+        One read transaction, so the three agree: a decision landing between two
+        separate reads would count a nomination settled in one and open in another.
+        """
+        connection = self._connection
+        if connection.in_transaction:  # pragma: no cover - nothing leaves one open
+            connection.commit()
+        connection.execute("BEGIN")
+        try:
+            nominations = [
+                _to_nomination(row)
+                for row in connection.execute(
+                    "SELECT * FROM nominations ORDER BY created_at, id"
+                ).fetchall()
+            ]
+            events = [
+                _to_event(row)
+                for row in connection.execute("SELECT * FROM events ORDER BY id").fetchall()
+            ]
+            ledger = [
+                {
+                    "content_hash": row["content_hash"],
+                    "credential_id": row["credential_id"],
+                    "nomination_id": row["nomination_id"],
+                    "student_id": row["student_id"],
+                }
+                for row in connection.execute(
+                    "SELECT content_hash, credential_id, nomination_id, student_id"
+                    " FROM claim_ledger ORDER BY entry_id"
+                ).fetchall()
+            ]
+        finally:
+            connection.commit()
+        return nominations, events, ledger
+
 
 def _to_event(row: sqlite3.Row) -> Event:
     """One events row as an Event."""
@@ -1821,6 +2020,7 @@ def _to_nomination(row: sqlite3.Row) -> Nomination:
         assigned_to=row["assigned_to"],
         route_state=row["route_state"],
         routing=json.loads(row["routing"] or "{}"),
+        hold_until=row["hold_until"] or "",
     )
 
 

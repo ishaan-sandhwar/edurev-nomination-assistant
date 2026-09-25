@@ -6,12 +6,13 @@ Incharge. A nomination the Committee returns stops there and never enters an
 Incharge queue - that is not an optimisation, it is how the process works, and the
 portal would misrepresent it by showing rejected work to the Incharge.
 
-There is no separate Head of School desk. Heads - of School, of Department - sit
-*on* the Standing Committee rather than after it, so the software models one
+Heads of Department do the Standing Committee's work, so the software models one
 committee whose membership this system does not enumerate. The desk after it is
 the Category Incharge, and there is one per nomination category: the person who
 holds Revenue Generation is not the person who holds Grade Upgradation. Which
-category an Incharge is acting for is carried by their session, not inferred.
+category an Incharge is acting for is carried by their session, not inferred. The
+Head of School and the Coordinator of School read the analytics across every
+department (src/analytics/) and hold no transition: they review nothing.
 
 Three things this module is careful about:
 
@@ -49,10 +50,14 @@ class Role(str, Enum):
     # TRANSITIONS for this role, so it cannot submit, approve or return anything.
     ADMIN = "admin"
     # The Head of School. Above every other desk, and not a reviewer: the Head of
-    # School gets a portal of their own for oversight (recorded 25 September 2026).
-    # Like ADMIN there is no transition for this role, so it can open a session
-    # and nothing else until that portal is built.
+    # School's portal is for oversight - the analytics across every department
+    # (src/analytics/, recorded 25 September 2026). Like ADMIN there is no
+    # transition for this role, so it can read that and move nothing.
     HOS = "hos"
+    # The Coordinator of School. Sits beside the Head of School with the same
+    # analytics, reports and assistant across every department, and like the Head
+    # of School reviews nothing and holds no transition (25 September 2026).
+    COS = "cos"
 
 
 ROLE_LABELS: dict[Role, str] = {
@@ -61,6 +66,7 @@ ROLE_LABELS: dict[Role, str] = {
     Role.INCHARGE: "Category Incharge",
     Role.ADMIN: "Internal Team",
     Role.HOS: "Head of School",
+    Role.COS: "Coordinator of School",
 }
 
 
@@ -79,6 +85,13 @@ class Stage(str, Enum):
     # this and send it again", a rejection says this claim is finished. The
     # student may still prepare a fresh nomination - nothing here bars that.
     REJECTED = "rejected"
+    # Incomplete, held by the Committee until a deadline (asked for on 25 September
+    # 2026). Unlike a return it stays on the same desk: the student adds what was
+    # asked and sends it back before the deadline, and it lands with the same Head
+    # of Department without being routed again. After the deadline the student can
+    # no longer send it, and the Committee decides - extend, return or reject.
+    # Nothing moves on its own when the deadline passes (design rules §2, rule 1).
+    ON_HOLD = "on_hold"
 
 
 STAGE_LABELS: dict[Stage, str] = {
@@ -88,10 +101,13 @@ STAGE_LABELS: dict[Stage, str] = {
     Stage.ACCEPTED: "Accepted",
     Stage.RETURNED: "Returned for changes",
     Stage.REJECTED: "Rejected",
+    Stage.ON_HOLD: "On hold - waiting for the student",
 }
 
 # Stages a nomination can still move out of. Anything else is settled.
-OPEN_STAGES = frozenset({Stage.DRAFT, Stage.COMMITTEE_REVIEW, Stage.INCHARGE_REVIEW})
+OPEN_STAGES = frozenset(
+    {Stage.DRAFT, Stage.COMMITTEE_REVIEW, Stage.INCHARGE_REVIEW, Stage.ON_HOLD}
+)
 
 
 class Action(str, Enum):
@@ -102,6 +118,8 @@ class Action(str, Enum):
     RETURN = "return"  # this reviewer sends it back, with a reason
     REJECT = "reject"  # this reviewer settles it against the claim, with a reason
     REOPEN = "reopen"  # student takes a returned nomination back into draft
+    HOLD = "hold"  # this reviewer asks for what is missing, by a deadline
+    EXTEND = "extend"  # this reviewer moves a hold's deadline
 
 
 @dataclass(frozen=True)
@@ -162,6 +180,33 @@ ALLOWED: tuple[Transition, ...] = (
         Stage.REJECTED,
         requires_reason=True,
     ),
+    # The hold. Only the Committee holds: a hold at the Category Incharge would let
+    # a page added afterwards reach the Incharge without the Committee having seen
+    # it. The student sends a held nomination back with SUBMIT, and it returns to
+    # the Committee; the deadline is checked by the store, which holds it.
+    Transition(
+        Role.COMMITTEE,
+        Action.HOLD,
+        Stage.COMMITTEE_REVIEW,
+        Stage.ON_HOLD,
+        requires_reason=True,
+    ),
+    Transition(Role.STUDENT, Action.SUBMIT, Stage.ON_HOLD, Stage.COMMITTEE_REVIEW),
+    Transition(Role.COMMITTEE, Action.EXTEND, Stage.ON_HOLD, Stage.ON_HOLD),
+    Transition(
+        Role.COMMITTEE,
+        Action.RETURN,
+        Stage.ON_HOLD,
+        Stage.RETURNED,
+        requires_reason=True,
+    ),
+    Transition(
+        Role.COMMITTEE,
+        Action.REJECT,
+        Stage.ON_HOLD,
+        Stage.REJECTED,
+        requires_reason=True,
+    ),
 )
 
 
@@ -207,6 +252,11 @@ def next_stage(role: Role, action: Action, source: Stage, reason: str = "") -> S
     """Where this move lands, refusing a return that does not say why."""
     transition = find_transition(role, action, source)
     if transition.requires_reason and not reason.strip():
+        if action is Action.HOLD:
+            raise TransitionError(
+                "Putting a nomination on hold needs a list of what to add. The student "
+                "sees it as what to do before the deadline."
+            )
         raise TransitionError(
             "Returning a nomination needs a reason. The student sees it as the list "
             "of what to change, so an empty one leaves them with nothing to act on."
