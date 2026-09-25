@@ -290,9 +290,9 @@
   display: none;
 }
 
-/* The five full names need about 330px; below that the tabs use the short
+/* The six full names need about 400px; below that the tabs use the short
    ones, and the line under the tabs still spells the desk out. */
-@container (max-width: 360px) {
+@container (max-width: 420px) {
   .auth__desk-long {
     display: none;
   }

@@ -312,7 +312,7 @@ export interface PrepareRequest {
 
 /* ------------------------------------------------------------------ portals */
 
-export type Role = "student" | "committee" | "incharge" | "admin" | "hos";
+export type Role = "student" | "committee" | "incharge" | "admin" | "hos" | "cos";
 
 /* ------------------------------------------------------- admin: the catalogue */
 
@@ -397,9 +397,28 @@ export type Stage =
   | "incharge_review"
   | "accepted"
   | "returned"
-  | "rejected";
+  | "rejected"
+  | "on_hold";
 
-export type WorkflowAction = "submit" | "approve" | "return" | "reject" | "reopen";
+export type WorkflowAction =
+  | "submit"
+  | "approve"
+  | "return"
+  | "reject"
+  | "reopen"
+  | "hold"
+  | "extend";
+
+/* A nomination the Committee put on hold: what it asked the student to add, and
+   the deadline. After the deadline the student can no longer send it back, and the
+   reviewer decides - nothing moves on its own. */
+export interface HoldInfo {
+  until: string;
+  until_label: string;
+  ended: boolean;
+  days_left: number;
+  asked: string;
+}
 
 /* What another desk may be shown about a person: who they are and what they hold.
    Looked up from the account at read time; the event log itself keeps handles. */
@@ -497,6 +516,8 @@ export interface NominationSummary {
   /* Which Head of Department has it and why (reviewers), or where it is (the
      student - never who). Null for a nomination nobody routed. */
   routing?: RoutingSummary | null;
+  /* While on hold: what was asked and by when. Null at every other stage. */
+  hold?: HoldInfo | null;
 }
 
 export interface HistoryEntry {
@@ -1205,4 +1226,302 @@ export interface RoutingOverview {
   waiting: { domain: string; domain_label: string; since: string }[];
   pool: number;
   allocations: { student_login_id: string; hod_login_id: string; hod_name: string }[];
+}
+
+/* ------------------------------------------------------ reviewer: notes */
+
+/* A reviewer's few words written out for the student, or their own words back
+   with the reason the written version was not used. Nothing is sent by writing
+   it: the reviewer still confirms the decision. */
+export interface WrittenNote {
+  original: string;
+  message: string;
+  changed: boolean;
+  method: "assistant" | "kept";
+  note: string;
+}
+
+/* ------------------------------------------------------ analytics */
+
+export type Reach = "department" | "school";
+export type Outcome = "accepted" | "rejected" | "returned" | "on_hold" | "in_review";
+
+export interface AnalyticsViewer {
+  role: Role;
+  role_label: string;
+  reach: Reach;
+  name: string;
+  designation: string;
+  department: string;
+  scope_label: string;
+  /* Whether names may sit beside outcomes: the Head of School and the Coordinator. */
+  sees_names: boolean;
+}
+
+export interface OutcomeCounts {
+  accepted: number;
+  rejected: number;
+  returned: number;
+  on_hold: number;
+  in_review: number;
+}
+
+export interface Headline extends OutcomeCounts {
+  school_registered: number;
+  registered: number;
+  applied: number;
+  submitted: number;
+  decided: number;
+  acceptance_rate: number | null;
+  median_days_to_decision: number | null;
+  waiting_over_a_week: number;
+  drafts: number;
+  samples: number;
+}
+
+export interface BreakdownRow extends OutcomeCounts {
+  submitted: number;
+  acceptance_rate: number | null;
+  median_days: number | null;
+}
+
+export interface CategoryRow extends BreakdownRow {
+  category: string;
+  label: string;
+}
+
+export interface DepartmentRow extends BreakdownRow {
+  department: string;
+  registered: number;
+  applied: number;
+}
+
+export interface TimelineBucket {
+  start: string;
+  label: string;
+  submitted: number;
+  accepted: number;
+  rejected: number;
+  returned: number;
+  held: number;
+  resubmitted: number;
+}
+
+export interface Timeline {
+  unit: "day" | "week" | "month";
+  series: string[];
+  buckets: TimelineBucket[];
+}
+
+export interface TurnaroundRow {
+  stage: string;
+  decisions: number;
+  median_days: number | null;
+  p90_days: number | null;
+}
+
+export interface Aging {
+  open: number;
+  bands: { band: string; count: number }[];
+  where: { where: string; count: number }[];
+  on_hold: number;
+  hold_ended: number;
+}
+
+export interface RankedRow extends OutcomeCounts {
+  name: string;
+  submitted: number;
+  acceptance_rate: number | null;
+}
+
+export interface AcceptedCategory {
+  category: string;
+  label: string;
+  submitted: number;
+  accepted: number;
+  issuers: RankedRow[];
+  kinds: RankedRow[];
+}
+
+export interface Theme {
+  label: string;
+  count: number;
+  rejected: number;
+  returned: number;
+  examples: string[];
+}
+
+export interface ReasonsView {
+  rejected: number;
+  returned: number;
+  on_hold: number;
+  themes: Theme[];
+  by_category: { label: string; count: number; themes: Theme[] }[];
+  rejected_at: { desk: string; count: number }[];
+  resubmitted_then_accepted: number;
+}
+
+export interface Applicant {
+  name: string;
+  registration_number: string;
+  programme: string;
+  submitted: number;
+  categories: number;
+  /* Present only for the Head of School and the Coordinator. */
+  department?: string;
+  accepted?: number;
+  rejected?: number;
+  returned?: number;
+  on_hold?: number;
+  in_review?: number;
+}
+
+export interface StaffRow {
+  name: string;
+  desk: string;
+  department: string;
+  open_now: number;
+  oldest_open_days: number | null;
+  passed_on: number;
+  accepted: number;
+  returned: number;
+  rejected: number;
+  held: number;
+  decided: number;
+  median_days: number | null;
+  capacity: number | null;
+}
+
+export interface OwnDesk {
+  open_now?: number;
+  oldest_open_days?: number | null;
+  passed_on?: number;
+  returned?: number;
+  rejected?: number;
+  median_days?: number | null;
+}
+
+export interface CheckShare {
+  documents: number;
+  confirmed_by_issuer: number;
+  confirmed_share: number | null;
+  nominations_fully_confirmed: number;
+  documents_used_before: number;
+}
+
+export interface AttentionRow {
+  category: string;
+  where_now: string;
+  days_waiting: number;
+  student?: string;
+  registration_number?: string;
+  title?: string;
+  desk?: string;
+}
+
+export interface Attention {
+  holds_past_deadline: number;
+  over_a_week: number;
+  waiting_for_a_head: number;
+  oldest: AttentionRow[];
+  full_desks: { name: string; open_now: number; capacity: number }[];
+}
+
+export interface ReportKindInfo {
+  key: string;
+  title: string;
+  description: string;
+}
+
+export interface Summary {
+  text: string;
+  points: string[];
+  advice: string[];
+  method: "assistant" | "rules";
+  based_on: number;
+  dropped: number;
+  note: string;
+}
+
+export interface AnalyticsOptions {
+  periods: { key: string; label: string }[];
+  categories: { value: string; label: string }[];
+  outcomes: { value: Outcome; label: string }[];
+  departments: string[];
+}
+
+export interface AnalyticsOverview {
+  viewer: AnalyticsViewer;
+  filters: string;
+  generated_at: string;
+  departments: string[];
+  headline: Headline;
+  funnel: { step: string; students: number }[];
+  by_category: CategoryRow[];
+  by_department: DepartmentRow[];
+  timeline: Timeline;
+  turnaround: TurnaroundRow[];
+  aging: Aging;
+  accepted_most: { overall_issuers: RankedRow[]; categories: AcceptedCategory[] };
+  reasons: ReasonsView;
+  applicants: Applicant[];
+  staff: StaffRow[];
+  own_desk: OwnDesk;
+  courses: { course: string; submitted: number; accepted: number }[];
+  checks: CheckShare;
+  attention: Attention;
+  reports: ReportKindInfo[];
+  options: AnalyticsOptions;
+  summary: Summary | null;
+  assistant_on: boolean;
+}
+
+export interface AnalyticsFilters {
+  period: string;
+  from?: string;
+  to?: string;
+  categories: string[];
+  departments: string[];
+  outcomes: Outcome[];
+}
+
+export interface StudentRow extends OutcomeCounts {
+  registration_number: string;
+  name: string;
+  programme: string;
+  department: string;
+  allocated_hod: string;
+  registered: boolean;
+  submitted: number;
+  categories: string[];
+  last_activity: string | null;
+}
+
+export interface StudentRecord {
+  registration_number: string;
+  name: string;
+  programme: string;
+  department: string;
+  allocated_hod: string;
+  registered: boolean;
+  nominations: {
+    title: string;
+    category: string;
+    outcome: string;
+    where_now: string;
+    submitted_at: string | null;
+    decided_at: string | null;
+    reason: string;
+    documents: { kind: string; issuer: string }[];
+  }[];
+}
+
+export interface AssistantAnswer {
+  text: string;
+  understood: string;
+  method: "assistant" | "keywords";
+  notes: string[];
+  table: { title: string; columns: string[]; rows: string[][]; total: number } | null;
+  file: { token: string; filename: string; rows: number } | null;
+  summary: Summary | null;
 }

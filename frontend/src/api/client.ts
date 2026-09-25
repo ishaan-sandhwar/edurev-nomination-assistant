@@ -53,7 +53,14 @@ import type {
   StatementReading,
   SessionResponse,
   WorkflowAction,
+  WrittenNote,
   WrongDeskDetail,
+  AnalyticsFilters,
+  AnalyticsOverview,
+  AssistantAnswer,
+  StudentRecord,
+  StudentRow,
+  Summary,
 } from "./types";
 
 /* Where the API is.
@@ -494,10 +501,33 @@ export function actOnNomination(
      recorded on the transition rather than in an editable field. Empty on every
      other submission, which is the case the server checks. */
   reuseNote = "",
+  /* The deadline a hold gives the student, or the new one an extension sets, as a
+     date (2026-10-02 - the end of that day in India). Empty for every other move. */
+  holdUntil = "",
 ): Promise<NominationSummary & { outcome: string }> {
   return request(`/api/nominations/${id}/actions`, {
     method: "POST",
-    body: JSON.stringify({ action, reason, confirm: true, reuse_note: reuseNote }),
+    body: JSON.stringify({
+      action,
+      reason,
+      confirm: true,
+      reuse_note: reuseNote,
+      hold_until: holdUntil,
+    }),
+  });
+}
+
+/* A reviewer's few words written out for the student by the local model, checked
+   on the server. Returns text only: the decision is still confirmed through
+   actOnNomination. */
+export function writeReviewNote(
+  nominationId: string,
+  action: WorkflowAction,
+  text: string,
+): Promise<WrittenNote> {
+  return request<WrittenNote>("/api/review/note", {
+    method: "POST",
+    body: JSON.stringify({ nomination_id: nominationId, action, text }),
   });
 }
 
@@ -892,4 +922,109 @@ export function setAllocation(
     method: "PUT",
     body: JSON.stringify({ hod_login_id: hodLoginId, confirm: true }),
   });
+}
+
+/* ---------------------------------------------------------------- analytics */
+
+/* The analytics desks: a Head of Department, the Head of School and the
+   Coordinator of School. The server decides each caller's reach from the session;
+   nothing sent from here can widen it. */
+
+function filterQuery(filters: AnalyticsFilters, extra: Record<string, string> = {}): string {
+  const query = new URLSearchParams();
+  query.set("period", filters.period);
+  if (filters.period === "custom") {
+    if (filters.from) query.set("from", filters.from);
+    if (filters.to) query.set("to", filters.to);
+  }
+  for (const value of filters.categories) query.append("category", value);
+  for (const value of filters.departments) query.append("department", value);
+  for (const value of filters.outcomes) query.append("outcome", value);
+  for (const [key, value] of Object.entries(extra)) if (value) query.set(key, value);
+  return query.toString();
+}
+
+export function fetchAnalytics(
+  filters: AnalyticsFilters,
+  signal?: AbortSignal,
+): Promise<AnalyticsOverview> {
+  return request<AnalyticsOverview>(`/api/analytics/overview?${filterQuery(filters)}`, { signal });
+}
+
+export function fetchAnalyticsStudents(
+  filters: AnalyticsFilters,
+  search: string,
+  signal?: AbortSignal,
+): Promise<{ students: StudentRow[]; total: number }> {
+  return request(`/api/analytics/students?${filterQuery(filters, { query: search })}`, { signal });
+}
+
+export function fetchStudentRecord(registration: string): Promise<StudentRecord> {
+  return request<StudentRecord>(`/api/analytics/students/${encodeURIComponent(registration)}`);
+}
+
+export function writeAnalyticsSummary(filters: AnalyticsFilters): Promise<Summary> {
+  return request<Summary>("/api/analytics/reasons/summary", {
+    method: "POST",
+    body: JSON.stringify({
+      period: filters.period,
+      from: filters.period === "custom" ? filters.from || null : null,
+      to: filters.period === "custom" ? filters.to || null : null,
+      categories: filters.categories,
+      departments: filters.departments,
+      outcomes: filters.outcomes,
+    }),
+  });
+}
+
+export function askAnalytics(question: string): Promise<AssistantAnswer> {
+  return request<AssistantAnswer>("/api/analytics/ask", {
+    method: "POST",
+    body: JSON.stringify({ question }),
+  });
+}
+
+/* A report as a file. Fetched with the session header and handed over as a blob,
+   the way the decision sheet is, because a bare link sends no header. The caller
+   saves it and must revoke the URL. */
+async function fetchFile(
+  path: string,
+  fallback: string,
+): Promise<{ url: string; filename: string; rows: number }> {
+  const response = await fetch(`${BASE}${path}`, { headers: authHeaders() });
+  if (!response.ok) throw await toError(response, path);
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = /filename="([^"]+)"/.exec(disposition);
+  return {
+    url: URL.createObjectURL(await response.blob()),
+    filename: match ? match[1] : fallback,
+    rows: Number(response.headers.get("X-Report-Rows") ?? 0),
+  };
+}
+
+export function downloadReport(
+  kind: string,
+  format: "xlsx" | "csv",
+  style: "designed" | "plain",
+  filters: AnalyticsFilters,
+): Promise<{ url: string; filename: string; rows: number }> {
+  const query = filterQuery(filters, { kind, format, style });
+  return fetchFile(`/api/analytics/report?${query}`, `edurev-${kind}.${format}`);
+}
+
+export function downloadAssistantFile(
+  token: string,
+): Promise<{ url: string; filename: string; rows: number }> {
+  return fetchFile(`/api/analytics/files/${encodeURIComponent(token)}`, "edurev-report.xlsx");
+}
+
+/* Hand a fetched file to the browser as a download, then let go of it. */
+export function saveFile(file: { url: string; filename: string }): void {
+  const anchor = document.createElement("a");
+  anchor.href = file.url;
+  anchor.download = file.filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(file.url);
 }

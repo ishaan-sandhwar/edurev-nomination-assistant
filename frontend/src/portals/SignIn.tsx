@@ -139,7 +139,7 @@ const DESKS: readonly Desk[] = [
     label: "HoS",
     short: "HoS",
     title: "Head of School",
-    purpose: "Oversee EDU Revolution across your school.",
+    purpose: "Analytics, reports and the assistant across every department.",
     idLabel: "Registration number",
     idPlaceholder: STAFF_ID_PLACEHOLDER,
     icon: (
@@ -147,6 +147,20 @@ const DESKS: readonly Desk[] = [
         <path d="M3 21h18" />
         <path d="M12 3 4 8h16Z" />
         <path d="M6 11v7M10 11v7M14 11v7M18 11v7" />
+      </Icon>
+    ),
+  },
+  {
+    role: "cos",
+    label: "CoS",
+    short: "CoS",
+    title: "Coordinator of School",
+    purpose: "Analytics, reports and the assistant across every department.",
+    idLabel: "Registration number",
+    idPlaceholder: STAFF_ID_PLACEHOLDER,
+    icon: (
+      <Icon>
+        <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
       </Icon>
     ),
   },
@@ -176,6 +190,7 @@ const DESK_LINKS: Record<string, Role> = {
   committee: "committee",
   incharge: "incharge",
   hos: "hos",
+  cos: "cos",
   team: "admin",
   admin: "admin",
 };

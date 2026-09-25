@@ -31,6 +31,7 @@ const DESKS: { id: Desk; label: string }[] = [
   { id: "committee", label: "Standing Committee" },
   { id: "incharge", label: "Category Incharges" },
   { id: "hos", label: "Heads of School" },
+  { id: "cos", label: "Coordinators of School" },
   { id: "admin", label: "Internal Team" },
 ];
 
@@ -39,6 +40,7 @@ const ROLE_CHOICES: { id: Role; label: string }[] = [
   { id: "committee", label: "Head of Department or Committee member" },
   { id: "incharge", label: "Category Incharge" },
   { id: "hos", label: "Head of School" },
+  { id: "cos", label: "Coordinator of School" },
   { id: "admin", label: "Internal Team" },
 ];
 
@@ -48,6 +50,7 @@ const SIGN_IN_TABS: Record<Role, string> = {
   committee: "HoD",
   incharge: "Incharge",
   hos: "HoS",
+  cos: "CoS",
   admin: "Internal Team",
 };
 

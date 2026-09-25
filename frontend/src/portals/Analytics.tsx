@@ -1,0 +1,1061 @@
+/* The analytics page: a Head of Department's own department, or every department
+ * for the Head of School and the Coordinator of School.
+ *
+ * The server decides the reach from the session and sends only what this desk may
+ * count (src/analytics/scope.py). Nothing here widens it: a Head of Department's
+ * page has no student list, no named outcomes and no department filter, because
+ * the server never sends them - not because this component hides them.
+ *
+ * One filter row scopes everything below it, so every figure on the page agrees
+ * with every other. A refresh keeps the last picture on screen, dimmed, rather
+ * than flashing empty.
+ */
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ApiError,
+  downloadReport,
+  fetchAnalytics,
+  fetchAnalyticsStudents,
+  fetchStudentRecord,
+  saveFile,
+  writeAnalyticsSummary,
+} from "../api/client";
+import type {
+  AnalyticsFilters,
+  AnalyticsOverview,
+  Outcome,
+  StudentRecord,
+  StudentRow,
+  Summary,
+} from "../api/types";
+import { Bars, Figure, Funnel, LineChart, StackedBars, StatTile } from "../components/Charts";
+import { OUTCOME_SEGMENTS, days, percent } from "../components/chartKit";
+import { Assistant } from "./Assistant";
+import { whenDay } from "./Shared";
+import "./Analytics.css";
+
+const START: AnalyticsFilters = { period: "all", categories: [], departments: [], outcomes: [] };
+
+type Section = "overview" | "reasons" | "accepted" | "people" | "reports" | "ask";
+
+const SECTIONS: { key: Section; label: string }[] = [
+  { key: "overview", label: "Overview" },
+  { key: "reasons", label: "Why not accepted" },
+  { key: "accepted", label: "What gets accepted" },
+  { key: "people", label: "People" },
+  { key: "reports", label: "Reports" },
+  { key: "ask", label: "Ask the assistant" },
+];
+
+const AGE_TONES = ["good", "warning", "serious", "critical"];
+
+export function AnalyticsPortal({ embedded = false }: { embedded?: boolean }) {
+  const [filters, setFilters] = useState<AnalyticsFilters>(START);
+  const [data, setData] = useState<AnalyticsOverview | null>(null);
+  /* Which filters the data on screen was counted for. Loading is derived from it:
+     while the two differ, a fresh count is on its way and the old one is dimmed. */
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [section, setSection] = useState<Section>("overview");
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [writing, setWriting] = useState(false);
+
+  const wanted = JSON.stringify(filters);
+  const loading = loadedFor !== wanted;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchAnalytics(filters, controller.signal)
+      .then((body) => {
+        setData(body);
+        setSummary(body.summary);
+        setError(null);
+        setLoadedFor(JSON.stringify(filters));
+      })
+      .catch((cause) => {
+        if (cause instanceof DOMException && cause.name === "AbortError") return;
+        setError(cause instanceof ApiError ? cause.message : "Could not load the analytics.");
+        setLoadedFor(JSON.stringify(filters));
+      });
+    return () => controller.abort();
+  }, [filters]);
+
+  const write = useCallback(async () => {
+    setWriting(true);
+    try {
+      setSummary(await writeAnalyticsSummary(filters));
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The summary could not be written.");
+    } finally {
+      setWriting(false);
+    }
+  }, [filters]);
+
+  if (!data) {
+    return (
+      <section className="panel">
+        {error ? <p className="notice notice--gap">{error}</p> : <p className="fineprint">Counting…</p>}
+      </section>
+    );
+  }
+
+  const school = data.viewer.reach === "school";
+  return (
+    <div className={`analytics ${embedded ? "analytics--embedded" : ""}`}>
+      <header className="analytics__head">
+        <div>
+          <p className="eyebrow">EDU Revolution analytics</p>
+          <h2 className="analytics__title">{data.viewer.scope_label}</h2>
+          <p className="fineprint">
+            {data.viewer.name} · {data.viewer.designation} · counted {whenDay(data.generated_at)}
+            {data.headline.samples > 0 &&
+              ` · includes ${data.headline.samples} sample nominations for demonstration`}
+          </p>
+        </div>
+      </header>
+
+      <FilterRow data={data} filters={filters} onChange={setFilters} />
+      {error && <p className="notice notice--gap">{error}</p>}
+
+      <nav className="tabs analytics__tabs" aria-label="Analytics sections">
+        {SECTIONS.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            className={`tab ${section === item.key ? "tab--on" : ""}`}
+            onClick={() => setSection(item.key)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
+      <div className={`analytics__body ${loading ? "analytics__body--loading" : ""}`} aria-busy={loading}>
+        {section === "overview" && <Overview data={data} />}
+        {section === "reasons" && (
+          <Reasons data={data} summary={summary} writing={writing} onWrite={write} />
+        )}
+        {section === "accepted" && <Accepted data={data} />}
+        {section === "people" && <People data={data} filters={filters} school={school} />}
+        {section === "reports" && <Reports data={data} filters={filters} />}
+        {section === "ask" && <Assistant reach={data.viewer.reach} on={data.assistant_on} />}
+      </div>
+    </div>
+  );
+}
+
+function FilterRow({
+  data,
+  filters,
+  onChange,
+}: {
+  data: AnalyticsOverview;
+  filters: AnalyticsFilters;
+  onChange: (next: AnalyticsFilters) => void;
+}) {
+  const options = data.options;
+  const narrowed =
+    filters.period !== "all" ||
+    filters.categories.length > 0 ||
+    filters.departments.length > 0 ||
+    filters.outcomes.length > 0;
+  return (
+    <div className="analytics__filters" role="group" aria-label="Filters for everything below">
+      <label className="field analytics__filter">
+        <span className="field__label">Period</span>
+        <select
+          className="field__input"
+          value={filters.period}
+          onChange={(event) => onChange({ ...filters, period: event.target.value })}
+        >
+          {options.periods.map((period) => (
+            <option key={period.key} value={period.key}>
+              {period.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {filters.period === "custom" && (
+        <>
+          <label className="field analytics__filter">
+            <span className="field__label">From</span>
+            <input
+              className="field__input"
+              type="date"
+              value={filters.from ?? ""}
+              onChange={(event) => onChange({ ...filters, from: event.target.value })}
+            />
+          </label>
+          <label className="field analytics__filter">
+            <span className="field__label">To</span>
+            <input
+              className="field__input"
+              type="date"
+              value={filters.to ?? ""}
+              onChange={(event) => onChange({ ...filters, to: event.target.value })}
+            />
+          </label>
+        </>
+      )}
+      <label className="field analytics__filter">
+        <span className="field__label">Category</span>
+        <select
+          className="field__input"
+          value={filters.categories[0] ?? ""}
+          onChange={(event) =>
+            onChange({ ...filters, categories: event.target.value ? [event.target.value] : [] })
+          }
+        >
+          <option value="">All categories</option>
+          {options.categories.map((category) => (
+            <option key={category.value} value={category.value}>
+              {category.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {options.departments.length > 0 && (
+        <label className="field analytics__filter">
+          <span className="field__label">Department</span>
+          <select
+            className="field__input"
+            value={filters.departments[0] ?? ""}
+            onChange={(event) =>
+              onChange({ ...filters, departments: event.target.value ? [event.target.value] : [] })
+            }
+          >
+            <option value="">All departments</option>
+            {options.departments.map((department) => (
+              <option key={department} value={department}>
+                {department}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label className="field analytics__filter">
+        <span className="field__label">Outcome</span>
+        <select
+          className="field__input"
+          value={filters.outcomes[0] ?? ""}
+          onChange={(event) =>
+            onChange({
+              ...filters,
+              outcomes: event.target.value ? [event.target.value as Outcome] : [],
+            })
+          }
+        >
+          <option value="">Every outcome</option>
+          {options.outcomes.map((outcome) => (
+            <option key={outcome.value} value={outcome.value}>
+              {outcome.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {narrowed && (
+        <button className="button button--quiet analytics__reset" type="button" onClick={() => onChange(START)}>
+          Clear filters
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Overview({ data }: { data: AnalyticsOverview }) {
+  const top = data.headline;
+  const school = data.viewer.reach === "school";
+  const attention = data.attention;
+  const needs =
+    attention.over_a_week + attention.holds_past_deadline + attention.waiting_for_a_head + attention.full_desks.length;
+
+  const categoryRows = data.by_category.map((row) => ({
+    key: row.category,
+    label: row.label,
+    values: row as unknown as Record<string, number>,
+    endLabel: `${row.submitted}`,
+  }));
+  const buckets = data.timeline.buckets.map((bucket) => ({
+    ...bucket,
+    decided: bucket.accepted + bucket.rejected,
+  }));
+
+  return (
+    <>
+      <div className="viz-tiles">
+        <StatTile
+          label={school ? "Registered on EDU Revolution" : "Registered in your department"}
+          value={top.registered}
+          note={school ? undefined : `${top.school_registered} across the school`}
+        />
+        <StatTile label="Students who applied" value={top.applied} note={`${top.submitted} nominations`} />
+        <StatTile label="Accepted" value={top.accepted} tone="good" note={`${percent(top.acceptance_rate)} of decided`} />
+        <StatTile label="Rejected" value={top.rejected} tone="critical" />
+        <StatTile label="In review" value={top.in_review} tone="neutral" note={`${top.waiting_over_a_week} over a week`} />
+        <StatTile label="On hold" value={top.on_hold} tone="warning" note={`${attention.holds_past_deadline} past deadline`} />
+        <StatTile label="Returned for changes" value={top.returned} tone="serious" />
+        <StatTile label="Days to a decision" value={top.median_days_to_decision ?? "—"} note="median" />
+      </div>
+
+      {needs > 0 && (
+        <section className="panel analytics__attention" aria-labelledby="attention-title">
+          <header className="panel__head">
+            <h3 className="panel__title" id="attention-title">
+              Needs attention
+            </h3>
+          </header>
+          <ul className="analytics__attention-list">
+            {attention.over_a_week > 0 && <li>{attention.over_a_week} nominations have waited over a week on a desk.</li>}
+            {attention.holds_past_deadline > 0 && (
+              <li>
+                {attention.holds_past_deadline} holds are past their deadline - the reviewer decides: extend,
+                return or reject.
+              </li>
+            )}
+            {attention.waiting_for_a_head > 0 && (
+              <li>{attention.waiting_for_a_head} are waiting for a Head of Department with room.</li>
+            )}
+            {attention.full_desks.map((desk) => (
+              <li key={desk.name}>
+                {desk.name} holds {desk.open_now} of {desk.capacity}.
+              </li>
+            ))}
+          </ul>
+          {attention.oldest.length > 0 && (
+            <div className="viz-table-wrap">
+              <table className="viz-table">
+                <caption>Waiting longest</caption>
+                <thead>
+                  <tr>
+                    {school && <th scope="col">Student</th>}
+                    {school && <th scope="col">Claim</th>}
+                    <th scope="col">Category</th>
+                    <th scope="col">Where it is</th>
+                    {school && <th scope="col">Desk</th>}
+                    <th scope="col" className="viz-num">
+                      Days
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {attention.oldest.slice(0, 6).map((row, index) => (
+                    <tr key={index}>
+                      {school && <td>{row.student}</td>}
+                      {school && <td>{row.title}</td>}
+                      <td>{row.category}</td>
+                      <td>{row.where_now}</td>
+                      {school && <td>{row.desk}</td>}
+                      <td className="viz-num">{row.days_waiting.toFixed(1)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      <div className="analytics__grid">
+        <Figure
+          title="Outcomes by category"
+          caption="Every submitted nomination, by where it stands now."
+          table={<CategoryTable data={data} />}
+        >
+          <StackedBars rows={categoryRows} segments={OUTCOME_SEGMENTS} />
+        </Figure>
+        <Figure
+          title="Submitted and decided over time"
+          caption={`By ${data.timeline.unit}. Decided counts accepted and rejected; the table has every move.`}
+          table={<TimelineTable data={data} />}
+        >
+          <LineChart
+            buckets={buckets}
+            series={[
+              { key: "submitted", label: "Submitted", tone: "series-1" },
+              { key: "decided", label: "Decided", tone: "series-2" },
+            ]}
+          />
+        </Figure>
+      </div>
+
+      <div className="analytics__grid">
+        <Figure
+          title="How far students get"
+          caption="Students, not nominations: registered, started one, submitted one, had one decided, had one accepted."
+          table={
+            <SimpleTable
+              head={["Step", "Students"]}
+              rows={data.funnel.map((step) => [step.step, String(step.students)])}
+            />
+          }
+        >
+          <Funnel steps={data.funnel} />
+        </Figure>
+        <Figure
+          title="Time to decide"
+          caption="From reaching a desk to the move made there."
+          table={
+            <SimpleTable
+              head={["Desk", "Moves", "Median", "9 in 10 within"]}
+              rows={data.turnaround.map((row) => [row.stage, String(row.decisions), days(row.median_days), days(row.p90_days)])}
+            />
+          }
+        >
+          <Bars
+            rows={data.turnaround.map((row) => ({
+              key: row.stage,
+              label: row.stage,
+              value: row.median_days ?? 0,
+              note: row.p90_days !== null ? `· 9 in 10 within ${days(row.p90_days)}` : undefined,
+            }))}
+            format={(value) => days(value)}
+          />
+          <p className="viz-subhead">In review now, by how long it has waited</p>
+          <ul className="viz-stack__rows">
+            {data.aging.bands.map((band, index) => (
+              <li key={band.band} className="viz-stack__row">
+                <span className="viz-stack__label">{band.band}</span>
+                <span className="viz-stack__track">
+                  <span
+                    className={`viz-stack__bar viz-stack__bar--single viz-tone--${AGE_TONES[index]}`}
+                    style={{ width: `${(band.count / Math.max(1, ...data.aging.bands.map((b) => b.count))) * 100}%` }}
+                    role="img"
+                    aria-label={`${band.band}: ${band.count}`}
+                  />
+                  <span className="viz-stack__end">{band.count}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Figure>
+      </div>
+
+      <div className="viz-tiles viz-tiles--small">
+        <StatTile
+          label="Documents confirmed on the issuer's own page"
+          value={percent(data.checks.confirmed_share)}
+          note={`${data.checks.confirmed_by_issuer} of ${data.checks.documents}`}
+        />
+        <StatTile
+          label="Documents also used in another nomination"
+          value={data.checks.documents_used_before}
+          note="a fact about the document, never the student"
+        />
+        <StatTile label="Drafts not yet submitted" value={top.drafts} note="counted, never listed" />
+        <StatTile
+          label="Sent back, then accepted"
+          value={data.reasons.resubmitted_then_accepted}
+          note="returns and holds that worked"
+        />
+      </div>
+    </>
+  );
+}
+
+function CategoryTable({ data }: { data: AnalyticsOverview }) {
+  return (
+    <SimpleTable
+      head={["Category", "Submitted", "Accepted", "Rejected", "Returned", "On hold", "In review", "Acceptance", "Median days"]}
+      rows={data.by_category.map((row) => [
+        row.label,
+        String(row.submitted),
+        String(row.accepted),
+        String(row.rejected),
+        String(row.returned),
+        String(row.on_hold),
+        String(row.in_review),
+        percent(row.acceptance_rate),
+        days(row.median_days),
+      ])}
+    />
+  );
+}
+
+function TimelineTable({ data }: { data: AnalyticsOverview }) {
+  return (
+    <SimpleTable
+      head={["Period", "Submitted", "Accepted", "Rejected", "Returned", "Put on hold", "Sent again"]}
+      rows={data.timeline.buckets.map((bucket) => [
+        bucket.label,
+        String(bucket.submitted),
+        String(bucket.accepted),
+        String(bucket.rejected),
+        String(bucket.returned),
+        String(bucket.held),
+        String(bucket.resubmitted),
+      ])}
+    />
+  );
+}
+
+/* A figure the page prints: a count, a percentage, days, or a dash for none. An ID
+   such as a registration number is text, whatever its digits. */
+const FIGURE = /^(—|-?[\d,.]+( ?(%|d))?|\d+ of \d+)$/;
+
+function numericColumns(head: string[], rows: string[][]): boolean[] {
+  return head.map(
+    (title, index) =>
+      index > 0 &&
+      !/registration/i.test(title) &&
+      rows.every((row) => row[index] === undefined || row[index] === "" || FIGURE.test(row[index])),
+  );
+}
+
+function SimpleTable({ head, rows, caption }: { head: string[]; rows: string[][]; caption?: string }) {
+  if (rows.length === 0) return <p className="readout__empty">Nothing to show for this selection.</p>;
+  const numeric = numericColumns(head, rows);
+  return (
+    <div className="viz-table-wrap">
+      <table className="viz-table">
+        {caption && <caption>{caption}</caption>}
+        <thead>
+          <tr>
+            {head.map((cell, index) => (
+              <th key={cell} scope="col" className={numeric[index] ? "viz-num" : undefined}>
+                {cell}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={index}>
+              {row.map((cell, cellIndex) => (
+                <td key={cellIndex} className={numeric[cellIndex] ? "viz-num" : undefined}>
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Reasons({
+  data,
+  summary,
+  writing,
+  onWrite,
+}: {
+  data: AnalyticsOverview;
+  summary: Summary | null;
+  writing: boolean;
+  onWrite: () => void;
+}) {
+  const reasons = data.reasons;
+  const total = reasons.rejected + reasons.returned + reasons.on_hold;
+  return (
+    <>
+      <section className="panel" aria-labelledby="summary-title">
+        <header className="panel__head">
+          <h3 className="panel__title" id="summary-title">
+            In short
+          </h3>
+          <button className="button" type="button" onClick={onWrite} disabled={writing || total === 0}>
+            {writing ? "Writing…" : summary?.method === "assistant" ? "Write again" : "Write a summary"}
+          </button>
+        </header>
+        {summary ? (
+          <div className="analytics__summary">
+            <p className="lede">{summary.text}</p>
+            {summary.points.length > 0 && (
+              <>
+                <p className="viz-subhead">Most common problems</p>
+                <ul>
+                  {summary.points.map((point) => (
+                    <li key={point}>{point}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {summary.advice.length > 0 && (
+              <>
+                <p className="viz-subhead">What to tell students before they apply</p>
+                <ul>
+                  {summary.advice.map((point) => (
+                    <li key={point}>{point}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <p className="fineprint">
+              {summary.method === "assistant"
+                ? `Written by the assistant on this server from ${summary.based_on} reasons, with students' names taken out first. Check it against the reasons below.`
+                : "From the counts below."}
+              {summary.dropped > 0 && ` ${summary.dropped} sentences were left out by the checks.`}
+              {summary.note && ` ${summary.note}`}
+            </p>
+          </div>
+        ) : (
+          <p className="fineprint">
+            {total === 0
+              ? "Nothing here was rejected, returned or put on hold."
+              : `${reasons.rejected} rejected, ${reasons.returned} returned for changes, ${reasons.on_hold} on hold. Write a summary to read them in a few lines.`}
+          </p>
+        )}
+      </section>
+
+      <Figure
+        title="Kinds of reason"
+        caption="Counted by keyword, so one reason can count under more than one kind. Names are removed from the examples."
+        table={
+          <SimpleTable
+            head={["Kind of reason", "Times", "In rejections", "In returns and holds"]}
+            rows={reasons.themes.map((theme) => [theme.label, String(theme.count), String(theme.rejected), String(theme.returned)])}
+          />
+        }
+      >
+        <StackedBars
+          rows={reasons.themes.map((theme) => ({
+            key: theme.label,
+            label: theme.label,
+            values: { rejected: theme.rejected, returned: theme.returned },
+          }))}
+          segments={[
+            { key: "rejected", label: "In rejections", glyph: "✕", tone: "critical" },
+            { key: "returned", label: "In returns and holds", glyph: "↩", tone: "serious" },
+          ]}
+          emptyText="No reasons in this selection."
+        />
+      </Figure>
+
+      <div className="analytics__grid">
+        {reasons.themes.slice(0, 4).map((theme) => (
+          <section key={theme.label} className="panel">
+            <header className="panel__head">
+              <h3 className="panel__title">{theme.label}</h3>
+              <span className="chip chip--pending">{theme.count}</span>
+            </header>
+            <ul className="analytics__quotes">
+              {theme.examples.map((example) => (
+                <li key={example}>“{example}”</li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+
+      {reasons.by_category.length > 0 && (
+        <SimpleTable
+          caption="By category"
+          head={["Category", "Reasons", "Most common", "Then"]}
+          rows={reasons.by_category.map((row) => [
+            row.label,
+            String(row.count),
+            row.themes[0]?.label ?? "",
+            row.themes[1]?.label ?? "",
+          ])}
+        />
+      )}
+    </>
+  );
+}
+
+function Accepted({ data }: { data: AnalyticsOverview }) {
+  const categories = data.accepted_most.categories;
+  const [chosen, setChosen] = useState<string>(categories[0]?.category ?? "");
+  const shown = categories.find((category) => category.category === chosen) ?? categories[0];
+  return (
+    <>
+      <Figure
+        title="Accepted most often"
+        caption="The issuer printed on the documents - a platform, a company, an NGO, a journal, a patent office - across every category."
+        table={
+          <SimpleTable
+            head={["Issuer", "Nominations", "Accepted", "Rejected", "Acceptance"]}
+            rows={data.accepted_most.overall_issuers.map((row) => [
+              row.name,
+              String(row.submitted),
+              String(row.accepted),
+              String(row.rejected),
+              percent(row.acceptance_rate),
+            ])}
+          />
+        }
+      >
+        <Bars
+          tone="good"
+          rows={data.accepted_most.overall_issuers.map((row) => ({
+            key: row.name,
+            label: row.name,
+            value: row.accepted,
+            note: `of ${row.submitted}`,
+          }))}
+        />
+      </Figure>
+
+      {categories.length > 0 && shown && (
+        <section className="panel" aria-labelledby="accepted-category">
+          <header className="panel__head">
+            <h3 className="panel__title" id="accepted-category">
+              In one category
+            </h3>
+            <select
+              className="field__input analytics__inline-select"
+              value={shown.category}
+              aria-label="Category"
+              onChange={(event) => setChosen(event.target.value)}
+            >
+              {categories.map((category) => (
+                <option key={category.category} value={category.category}>
+                  {category.label} ({category.accepted} accepted)
+                </option>
+              ))}
+            </select>
+          </header>
+          <div className="analytics__grid">
+            <SimpleTable
+              caption="Issuers"
+              head={["Issuer", "Nominations", "Accepted", "Acceptance"]}
+              rows={shown.issuers.map((row) => [row.name, String(row.submitted), String(row.accepted), percent(row.acceptance_rate)])}
+            />
+            <SimpleTable
+              caption="Kinds of document"
+              head={["Kind", "Nominations", "Accepted", "Acceptance"]}
+              rows={shown.kinds.map((row) => [row.name, String(row.submitted), String(row.accepted), percent(row.acceptance_rate)])}
+            />
+          </div>
+        </section>
+      )}
+
+      {data.courses.length > 0 && (
+        <SimpleTable
+          caption="Courses claims were matched to - the Head of School decides the actual mapping"
+          head={["Course", "Nominations", "Accepted"]}
+          rows={data.courses.map((row) => [row.course, String(row.submitted), String(row.accepted)])}
+        />
+      )}
+    </>
+  );
+}
+
+function People({ data, filters, school }: { data: AnalyticsOverview; filters: AnalyticsFilters; school: boolean }) {
+  /* Every reviewer is listed so nobody is missing from it, but those with nothing on
+     their desk and no move in the period fold away until asked for. */
+  const [everyone, setEveryone] = useState(false);
+  const working = data.staff.filter((row) => row.decided > 0 || row.open_now > 0 || row.held > 0);
+  const idle = data.staff.length - working.length;
+  const staffRows = everyone ? data.staff : working;
+  return (
+    <>
+      <section className="panel" aria-labelledby="applicants-title">
+        <header className="panel__head">
+          <h3 className="panel__title" id="applicants-title">
+            Who applied most
+          </h3>
+        </header>
+        {!school && (
+          <p className="fineprint">
+            Counts only. Outcomes are not shown beside names on your desk, because you review these
+            students' next nominations.
+          </p>
+        )}
+        <SimpleTable
+          head={
+            school
+              ? ["Student", "Registration", "Department", "Submitted", "Accepted", "Rejected", "In review"]
+              : ["Student", "Registration", "Programme", "Submitted", "Categories"]
+          }
+          rows={data.applicants.map((row) =>
+            school
+              ? [
+                  row.name,
+                  row.registration_number,
+                  row.department ?? "",
+                  String(row.submitted),
+                  String(row.accepted ?? 0),
+                  String(row.rejected ?? 0),
+                  String(row.in_review ?? 0),
+                ]
+              : [row.name, row.registration_number, row.programme, String(row.submitted), String(row.categories)],
+          )}
+        />
+      </section>
+
+      {school ? (
+        <>
+          <Figure
+            title="Departments"
+            caption="Registered students, and what their nominations came to."
+            table={
+              <SimpleTable
+                head={["Department", "Registered", "Applied", "Submitted", "Accepted", "Rejected", "Acceptance", "Median days"]}
+                rows={data.by_department.map((row) => [
+                  row.department,
+                  String(row.registered),
+                  String(row.applied),
+                  String(row.submitted),
+                  String(row.accepted),
+                  String(row.rejected),
+                  percent(row.acceptance_rate),
+                  days(row.median_days),
+                ])}
+              />
+            }
+          >
+            <StackedBars
+              rows={data.by_department.map((row) => ({
+                key: row.department,
+                label: row.department,
+                values: row as unknown as Record<string, number>,
+                endLabel: `${row.submitted} · ${row.registered} registered`,
+              }))}
+              segments={OUTCOME_SEGMENTS}
+            />
+          </Figure>
+
+          <section className="panel" aria-labelledby="staff-title">
+            <header className="panel__head">
+              <h3 className="panel__title" id="staff-title">
+                Reviewers
+              </h3>
+            </header>
+            <p className="fineprint">
+              Every Head of Department, Committee member and Category Incharge: what is on their desk
+              now and the moves they made in this period.
+            </p>
+            <SimpleTable
+              head={["Name", "Desk", "Department or category", "On desk", "Oldest (days)", "Decisions", "Put on hold", "Median days"]}
+              rows={staffRows.map((row) => [
+                row.name,
+                row.desk,
+                row.department,
+                row.capacity ? `${row.open_now} of ${row.capacity}` : String(row.open_now),
+                row.oldest_open_days === null ? "—" : row.oldest_open_days.toFixed(1),
+                String(row.decided),
+                String(row.held),
+                days(row.median_days),
+              ])}
+            />
+            {idle > 0 && (
+              <button className="button button--quiet" type="button" onClick={() => setEveryone((prior) => !prior)}>
+                {everyone ? "Hide reviewers with nothing yet" : `Show ${idle} reviewers with nothing yet`}
+              </button>
+            )}
+          </section>
+
+          <StudentsDirectory filters={filters} />
+        </>
+      ) : (
+        <section className="panel" aria-labelledby="desk-title">
+          <header className="panel__head">
+            <h3 className="panel__title" id="desk-title">
+              Your desk
+            </h3>
+          </header>
+          <div className="viz-tiles viz-tiles--small">
+            <StatTile label="On your desk now" value={data.own_desk.open_now ?? 0} />
+            <StatTile label="Oldest waiting" value={days(data.own_desk.oldest_open_days)} />
+            <StatTile label="Passed on" value={data.own_desk.passed_on ?? 0} tone="good" />
+            <StatTile label="Returned" value={data.own_desk.returned ?? 0} tone="serious" />
+            <StatTile label="Rejected" value={data.own_desk.rejected ?? 0} tone="critical" />
+            <StatTile label="Your median" value={days(data.own_desk.median_days)} note="to decide" />
+          </div>
+          <p className="fineprint">
+            Everything on your desk, including claims routed to you from other departments.
+          </p>
+        </section>
+      )}
+    </>
+  );
+}
+
+function StudentsDirectory({ filters }: { filters: AnalyticsFilters }) {
+  const [search, setSearch] = useState("");
+  const [rows, setRows] = useState<StudentRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [open, setOpen] = useState<StudentRecord | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      fetchAnalyticsStudents(filters, search, controller.signal)
+        .then((body) => {
+          setRows(body.students);
+          setTotal(body.total);
+          setError(null);
+        })
+        .catch((cause) => {
+          if (cause instanceof DOMException && cause.name === "AbortError") return;
+          setError(cause instanceof ApiError ? cause.message : "Could not load the students.");
+        });
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [filters, search]);
+
+  const shown = useMemo(() => rows.slice(0, 50), [rows]);
+
+  async function openStudent(registration: string): Promise<void> {
+    try {
+      setOpen(await fetchStudentRecord(registration));
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Could not open that student.");
+    }
+  }
+
+  return (
+    <section className="panel" aria-labelledby="students-title">
+      <header className="panel__head">
+        <h3 className="panel__title" id="students-title">
+          Students
+        </h3>
+        <span className="chip chip--pending">{total}</span>
+      </header>
+      <label className="field">
+        <span className="field__label">Find a student</span>
+        <input
+          className="field__input"
+          type="search"
+          value={search}
+          maxLength={80}
+          placeholder="Name, registration number or programme"
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </label>
+      {error && <p className="notice notice--gap">{error}</p>}
+      <div className="viz-table-wrap">
+        <table className="viz-table">
+          <thead>
+            <tr>
+              <th scope="col">Student</th>
+              <th scope="col">Registration</th>
+              <th scope="col">Department</th>
+              <th scope="col" className="viz-num">Submitted</th>
+              <th scope="col" className="viz-num">Accepted</th>
+              <th scope="col" className="viz-num">Rejected</th>
+              <th scope="col" className="viz-num">Open</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((row) => (
+              <tr key={row.registration_number || row.name}>
+                <td>
+                  <button className="linkish" type="button" onClick={() => openStudent(row.registration_number)}>
+                    {row.name}
+                  </button>
+                </td>
+                <td>{row.registration_number}</td>
+                <td>{row.department}</td>
+                <td className="viz-num">{row.submitted}</td>
+                <td className="viz-num">{row.accepted}</td>
+                <td className="viz-num">{row.rejected}</td>
+                <td className="viz-num">{row.in_review + row.on_hold}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > shown.length && (
+        <p className="fineprint">Showing 50 of {rows.length}. Narrow the search, or download the Students report.</p>
+      )}
+
+      {open && (
+        <div className="analytics__student" role="region" aria-label={`${open.name}'s nominations`}>
+          <header className="panel__head">
+            <h4 className="panel__title">
+              {open.name} · {open.registration_number}
+            </h4>
+            <button className="button button--quiet" type="button" onClick={() => setOpen(null)}>
+              Close
+            </button>
+          </header>
+          <p className="fineprint">
+            {open.programme || "Programme not stated"} · {open.department}
+            {open.allocated_hod && ` · Head of Department: ${open.allocated_hod}`}
+          </p>
+          <ol className="analytics__student-list">
+            {open.nominations.map((item, index) => (
+              <li key={index}>
+                <strong>{item.title}</strong> - {item.category}
+                <span className="analytics__student-outcome"> · {item.outcome}</span>
+                <span className="fineprint"> · {item.where_now}</span>
+                {item.reason && <p className="fineprint">Reason: {item.reason}</p>}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Reports({ data, filters }: { data: AnalyticsOverview; filters: AnalyticsFilters }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function take(kind: string, format: "xlsx" | "csv", style: "designed" | "plain") {
+    const key = `${kind}-${format}-${style}`;
+    setBusy(key);
+    setMessage(null);
+    try {
+      const file = await downloadReport(kind, format, style, filters);
+      saveFile(file);
+      setMessage(`${file.filename} downloaded - ${file.rows} rows.`);
+    } catch (cause) {
+      setMessage(cause instanceof ApiError ? cause.message : "That report could not be built.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const master = data.reports.find((report) => report.key === "master");
+  const others = data.reports.filter((report) => report.key !== "master");
+  return (
+    <>
+      {master && (
+        <section className="panel analytics__master" aria-labelledby="master-title">
+          <header className="panel__head">
+            <h3 className="panel__title" id="master-title">
+              Master report
+            </h3>
+          </header>
+          <p className="lede">
+            Every sheet in one workbook - key figures, nominations, {data.viewer.reach === "school" ? "students, departments, reviewers, " : ""}
+            categories, timeline, reasons and what gets accepted - with the filters above applied.
+          </p>
+          <div className="actions">
+            <button className="button button--primary" type="button" disabled={busy !== null} onClick={() => take("master", "xlsx", "designed")}>
+              {busy === "master-xlsx-designed" ? "Building…" : "Designed Excel"}
+            </button>
+            <button className="button" type="button" disabled={busy !== null} onClick={() => take("master", "xlsx", "plain")}>
+              Plain Excel
+            </button>
+            <button className="button" type="button" disabled={busy !== null} onClick={() => take("master", "csv", "plain")}>
+              CSV files (zip)
+            </button>
+          </div>
+        </section>
+      )}
+      {message && <p className="notice notice--met">{message}</p>}
+      <ul className="analytics__reports">
+        {others.map((report) => (
+          <li key={report.key} className="analytics__report">
+            <div>
+              <strong>{report.title}</strong>
+              <p className="fineprint">{report.description}</p>
+            </div>
+            <div className="analytics__report-actions">
+              <button className="button" type="button" disabled={busy !== null} onClick={() => take(report.key, "xlsx", "designed")}>
+                {busy === `${report.key}-xlsx-designed` ? "Building…" : "Excel"}
+              </button>
+              <button className="button button--quiet" type="button" disabled={busy !== null} onClick={() => take(report.key, "csv", "plain")}>
+                CSV
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="fineprint">
+        Every download is recorded with who took it. Files are built on request and not kept on the
+        server. {data.viewer.reach === "department" && "Your reports carry no student names beside outcomes."}
+      </p>
+    </>
+  );
+}

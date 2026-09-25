@@ -31,7 +31,6 @@ import { NameCheck } from "../components/NameCheck";
 import { PriorClaims } from "../components/PriorClaims";
 import {
   ApiError,
-  actOnNomination,
   downloadDecisions,
   listNominations,
   ownProfileApi,
@@ -48,6 +47,8 @@ import { RecordMatchPanel } from "../components/RecordMatch";
 import { History, PassedBy, StageBadge, whenMoment } from "./Shared";
 import { JourneyStepper } from "../components/JourneyStepper";
 import { HodProfileEditor } from "./HodProfile";
+import { AnalyticsPortal } from "./Analytics";
+import { Decision } from "./Decision";
 import type { RoutingSummary } from "../api/types";
 import { spokenCategory } from "../plain";
 
@@ -60,16 +61,20 @@ function routeLabel(routing: RoutingSummary | null | undefined): string | null {
 }
 
 /* The roles that actually reach this screen. `admin` maintains the benefit
-   catalogue and `hos` has a portal of its own; neither takes part in the
-   nomination workflow - neither holds a transition in the server's table - so both
-   are excluded from the type rather than given a label they could never show. */
-type ReviewRole = Exclude<Role, "admin" | "hos">;
+   catalogue, and the Head of School and the Coordinator of School have the
+   analytics of their own; none takes part in the nomination workflow - none holds
+   a transition in the server's table - so they are excluded from the type rather
+   than given a label they could never show. */
+type ReviewRole = Exclude<Role, "admin" | "hos" | "cos">;
 
-const APPROVE_LABEL: Record<ReviewRole, string> = {
-  student: "Submit",
-  committee: "Pass to the Category Incharge",
-  incharge: "Accept",
-};
+/* A held nomination's line in the queue: until when, or that the time is up and
+   the decision is back with this desk. */
+function holdLabel(hold: NominationSummary["hold"]): { text: string; tone: string } | null {
+  if (!hold) return null;
+  return hold.ended
+    ? { text: "Deadline passed - your decision", tone: "gap" }
+    : { text: `On hold until ${hold.until_label}`, tone: "unknown" };
+}
 
 /* The ledger has already turned the profile into "observed" strings carrying
    their units. Reading them back beats recomputing a number a second way and
@@ -96,11 +101,10 @@ function statedFigure(
 export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?: boolean }) {
   /* A Head of Department keeps a routing profile beside their queue; nobody else
      on the Committee is routed to, so nobody else sees the tab. */
-  const [tab, setTab] = useState<"queue" | "profile">("queue");
+  const [tab, setTab] = useState<"queue" | "analytics" | "profile">("queue");
   const [queue, setQueue] = useState<NominationSummary[]>([]);
   const [note, setNote] = useState("");
   const [open, setOpen] = useState<NominationDetail | null>(null);
-  const [reason, setReason] = useState("");
   const [sheetPending, setSheetPending] = useState(false);
   const [sheetNote, setSheetNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -141,7 +145,6 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
   usePoll(refresh);
 
   async function openOne(id: string): Promise<void> {
-    setReason("");
     setOutcome(null);
     try {
       setOpen(await readNomination(id));
@@ -150,16 +153,16 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
     }
   }
 
-  async function act(action: "approve" | "return" | "reject"): Promise<void> {
+  async function moved(message: string): Promise<void> {
     if (!open) return;
+    setOutcome(message);
+    setError(null);
+    await refresh();
     try {
-      const moved = await actOnNomination(open.id, action, reason);
-      setOutcome(moved.outcome);
-      setReason("");
-      await refresh();
       setOpen(await readNomination(open.id));
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "That could not be recorded.");
+    } catch {
+      /* Moved out of this desk's sight, which is the point of some moves. */
+      setOpen(null);
     }
   }
 
@@ -193,7 +196,12 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
     }
   }
 
-  const waiting = queue.filter((item) => item.available_actions.length > 0);
+  /* A hold still inside its deadline is waiting for the student, not for this
+     desk; once the deadline passes it is this desk's to decide again. */
+  const waiting = queue.filter(
+    (item) =>
+      item.available_actions.length > 0 && !(item.stage === "on_hold" && !item.hold?.ended),
+  );
   /* What this Incharge has already settled, which is what the sheet carries. The
      count is taken from the queue rather than fetched, so the button says the
      same number the list above it shows. */
@@ -220,6 +228,13 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
             Queue {waiting.length > 0 && <span className="tab__count">{waiting.length}</span>}
           </button>
           <button
+            className={`tab ${tab === "analytics" ? "tab--on" : ""}`}
+            onClick={() => setTab("analytics")}
+            type="button"
+          >
+            Analytics
+          </button>
+          <button
             className={`tab ${tab === "profile" ? "tab--on" : ""}`}
             onClick={() => setTab("profile")}
             type="button"
@@ -229,7 +244,9 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
         </nav>
       )}
 
-      {showTabs && tab === "profile" ? (
+      {showTabs && tab === "analytics" ? (
+        <AnalyticsPortal embedded />
+      ) : showTabs && tab === "profile" ? (
         <HodProfileEditor api={ownProfileApi} />
       ) : (
       <>
@@ -287,6 +304,11 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
                     <span className="queue__sub">{item.title}</span>
                   )}
                   <StageBadge stage={item.stage} label={item.stage_label} />
+                  {holdLabel(item.hold) && (
+                    <span className={`chip chip--${holdLabel(item.hold)!.tone}`}>
+                      {holdLabel(item.hold)!.text}
+                    </span>
+                  )}
                   {role === "committee" && routeLabel(item.routing) && (
                     <span className="queue__route">{routeLabel(item.routing)}</span>
                   )}
@@ -391,68 +413,27 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
                   </p>
                 )}
 
-                {open.available_actions.length > 0 ? (
-                  <div className="decision">
-                    <label className="field">
-                      <span className="field__label">
-                        Reason — required to return or reject, recorded either way
-                      </span>
-                      <textarea
-                        className="field__input field__input--area"
-                        rows={3}
-                        value={reason}
-                        placeholder="What the student needs to change, or why this cannot be accepted."
-                        onChange={(event) => setReason(event.target.value)}
-                      />
-                    </label>
-                    <div className="actions">
-                      {open.available_actions.includes("approve") && (
-                        <button
-                          className="button button--primary"
-                          type="button"
-                          onClick={() => act("approve")}
-                        >
-                          {APPROVE_LABEL[role]}
-                        </button>
-                      )}
-                      {open.available_actions.includes("return") && (
-                        <button
-                          className="button button--warn"
-                          type="button"
-                          onClick={() => act("return")}
-                          disabled={reason.trim().length === 0}
-                        >
-                          Return to the student
-                        </button>
-                      )}
-                      {/* Beside the return rather than instead of it: they are
-                          different decisions. A return says "fix this and send it
-                          again" and leaves the way back open; a rejection settles
-                          the claim and no transition leads out of it. Both demand
-                          a reason, because a student told only the outcome has
-                          been told nothing they can act on. */}
-                      {open.available_actions.includes("reject") && (
-                        <button
-                          className="button button--reject"
-                          type="button"
-                          onClick={() => act("reject")}
-                          disabled={reason.trim().length === 0}
-                        >
-                          Reject
-                        </button>
-                      )}
-                    </div>
-                    <p className="fineprint">
-                      Recorded against this nomination with your account and the time, and
-                      the next desk sees your name and designation. The decision is yours;
-                      this system only writes it down, and writes it nowhere but here.
-                    </p>
+                {/* A hold keeps the nomination here while the student adds what was
+                    asked. Past the deadline nothing moves on its own: the decision
+                    comes back to this desk. */}
+                {open.stage === "on_hold" && open.hold && (
+                  <div className={`notice ${open.hold.ended ? "notice--gap" : "notice--unknown"}`}>
+                    <strong>
+                      {open.hold.ended
+                        ? `The deadline passed on ${open.hold.until_label}. Decide: give more time, return or reject.`
+                        : `On hold until ${open.hold.until_label} (${open.hold.days_left} days left).`}
+                    </strong>
+                    <p className="fineprint">Asked for: {open.hold.asked}</p>
                   </div>
-                ) : (
-                  <p className="fineprint">
-                    Nothing for you to do — this is settled or is with someone else.
-                  </p>
                 )}
+
+                <Decision
+                  key={`${open.id}:${open.stage}:${open.updated_at}`}
+                  open={open}
+                  role={role}
+                  onMoved={moved}
+                  onError={(message) => setError(message)}
+                />
 
                 <History entries={open.history} />
               </section>

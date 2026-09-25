@@ -45,6 +45,7 @@ const STAGE_TONE: Record<Stage, string> = {
   accepted: "met",
   returned: "gap",
   rejected: "gap",
+  on_hold: "unknown",
 };
 
 export function StageBadge({ stage, label }: { stage: Stage; label: string }) {

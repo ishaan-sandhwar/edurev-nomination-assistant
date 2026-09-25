@@ -223,6 +223,9 @@ export function StudentPortal({
      nominations" rather than started fresh. Saving then replaces that draft
      instead of creating a second one. */
   const [editingId, setEditingId] = useState<string | null>(null);
+  /* True when the nomination being edited is on hold: the student is adding what a
+     reviewer asked for, and saving keeps it on hold until they send it back. */
+  const [editingHold, setEditingHold] = useState(false);
 
   const inFlight = useRef<AbortController | null>(null);
   /* The category the first upload opened the form in, so a finished lookup can
@@ -782,14 +785,20 @@ export function StudentPortal({
         }
       }
 
-      const saved = editing ? `Draft ${created.id} updated` : `Saved as draft ${created.id}`;
+      const saved = editing
+        ? editingHold
+          ? "Added to your nomination on hold"
+          : `Draft ${created.id} updated`
+        : `Saved as draft ${created.id}`;
       const pages =
         files.length === 0
           ? ""
           : ` with ${files.length} ${editing ? "new " : ""}page(s) attached`;
       setNotice(
         failed.length === 0
-          ? `${saved}${pages}. Nothing has been submitted yet.`
+          ? editingHold
+            ? `${saved}${pages}. When everything asked for is there, send it back from "My nominations".`
+            : `${saved}${pages}. Nothing has been submitted yet.`
           : `${saved}, but these could not be attached: ` +
               `${failed.join(", ")}. Attach them again before submitting.`,
       );
@@ -859,6 +868,7 @@ export function StudentPortal({
     setNoteConfirmed(Boolean(note?.text));
     setResult(null);
     setEditingId(detail.id);
+    setEditingHold(detail.stage === "on_hold");
     setNotice(null);
     setError(null);
     setTab("prepare");
@@ -890,6 +900,7 @@ export function StudentPortal({
 
   function handleResetCategory() {
     setEditingId(null);
+    setEditingHold(false);
     setEvidence([]);
     setFiles([]);
     forgetPairings();
@@ -918,6 +929,43 @@ export function StudentPortal({
 
       {error && <p className="notice notice--gap">{error}</p>}
       {notice && <p className="notice notice--met">{notice}</p>}
+
+      {/* The nudge. A reviewer put a nomination on hold because something is
+          missing; the student is told what, and by when, wherever they are in the
+          portal - it is the one thing on it with a deadline. */}
+      {mine
+        .filter((item) => item.stage === "on_hold" && item.hold)
+        .map((item) => (
+          <div key={`nudge-${item.id}`} className={`nudge ${item.hold!.ended ? "nudge--ended" : ""}`} role="status">
+            <p className="nudge__title">
+              {item.hold!.ended
+                ? `The time to add to "${item.title}" ended on ${item.hold!.until_label}.`
+                : `Your Head of Department needs more before deciding "${item.title}".`}
+            </p>
+            {!item.hold!.ended && <p className="nudge__asked">{item.hold!.asked}</p>}
+            <span className="nudge__when">
+              {item.hold!.ended
+                ? "Your Head of Department will decide what happens next."
+                : `Add it and send it back by ${item.hold!.until_label} - ${
+                    item.hold!.days_left < 1 ? "less than a day left" : `${Math.floor(item.hold!.days_left)} days left`
+                  }.`}
+            </span>
+            {!item.hold!.ended && open?.id !== item.id && (
+              <div className="actions">
+                <button
+                  className="button button--primary"
+                  type="button"
+                  onClick={() => {
+                    setTab("mine");
+                    void openOne(item.id);
+                  }}
+                >
+                  Open it
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
 
       {tab === "prepare" ? (
         !achievement.category ? (
@@ -955,8 +1003,9 @@ export function StudentPortal({
 
             {editingId && (
               <p className="notice notice--unknown notice--gap">
-                Editing draft {editingId}. Pages it already holds stay with it unless you
-                remove them here; saving replaces the draft and submits nothing.{" "}
+                {editingHold
+                  ? "Adding what your Head of Department asked for. Pages already there stay unless you remove them; saving keeps it on hold, and you send it back from My nominations."
+                  : `Editing draft ${editingId}. Pages it already holds stay with it unless you remove them here; saving replaces the draft and submits nothing.`}{" "}
                 <button className="cat-repick-link" type="button" onClick={handleResetCategory}>
                   Stop editing
                 </button>
@@ -1170,6 +1219,11 @@ export function StudentPortal({
                   <button className="queue__row" type="button" onClick={() => openOne(item.id)}>
                     <span className="queue__title">{item.title}</span>
                     <StageBadge stage={item.stage} label={item.stage_label} />
+                    {item.hold && (
+                      <span className={`chip ${item.hold.ended ? "chip--gap" : "chip--unknown"}`}>
+                        {item.hold.ended ? "Time to add has ended" : `Add by ${item.hold.until_label}`}
+                      </span>
+                    )}
                     <span className="queue__meta">{whenMoment(item.updated_at)}</span>
                   </button>
                 </li>
@@ -1205,14 +1259,33 @@ export function StudentPortal({
                   </div>
                 )}
 
+                {open.stage === "on_hold" && open.hold && (
+                  <div className={`nudge ${open.hold.ended ? "nudge--ended" : ""}`}>
+                    <p className="nudge__title">
+                      {open.hold.ended ? "The time to add has ended." : "What to add:"}
+                    </p>
+                    <p className="nudge__asked">{open.hold.asked}</p>
+                    <span className="nudge__when">
+                      {open.hold.ended
+                        ? `It ended on ${open.hold.until_label}. Your Head of Department will decide what happens next.`
+                        : `By ${open.hold.until_label}. Add the pages, then send it back - it goes straight to the same Head of Department.`}
+                    </span>
+                  </div>
+                )}
+
                 <div className="actions">
+                  {open.stage === "on_hold" && open.hold && !open.hold.ended && (
+                    <button className="button" type="button" onClick={() => editDraft(open)}>
+                      Add what was asked
+                    </button>
+                  )}
                   {open.available_actions.includes("submit") && (
                     <button
                       className="button button--primary"
                       type="button"
                       onClick={() => act(open.id, "submit")}
                     >
-                      Confirm and submit
+                      {open.stage === "on_hold" ? "Send it back to your Head of Department" : "Confirm and submit"}
                     </button>
                   )}
                   {open.stage === "draft" && (
@@ -1233,7 +1306,9 @@ export function StudentPortal({
                     <p className="fineprint">
                       {open.stage === "accepted" || open.stage === "rejected"
                         ? "This nomination has been decided. Nothing more for you to do on it."
-                        : "Nothing for you to do here while it is with a reviewer."}
+                        : open.stage === "on_hold"
+                          ? "Your Head of Department will decide what happens next."
+                          : "Nothing for you to do here while it is with a reviewer."}
                     </p>
                   )}
                 </div>

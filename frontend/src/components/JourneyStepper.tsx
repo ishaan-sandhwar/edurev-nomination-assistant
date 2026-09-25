@@ -78,6 +78,10 @@ export function JourneyStepper({ stage, stageLabel, history }: StepperProps) {
   } else if (stage === "returned") {
     activeIndex = 0;
     isReturned = true;
+  } else if (stage === "on_hold") {
+    /* Held at the Committee's step: it has not left that desk, it is waiting for
+       the student to add what was asked. */
+    activeIndex = COMMITTEE_STEP;
   } else {
     activeIndex = 0;
   }
@@ -140,6 +144,11 @@ export function JourneyStepper({ stage, stageLabel, history }: StepperProps) {
       {(isReturned || isRejected) && (
         <div className={`journey-stepper__alert ${isReturned ? "journey-stepper__alert--warn" : "journey-stepper__alert--reject"}`}>
           <span>{isReturned ? "⚠️ Returned to student for remediation" : `❌ Rejected by ${rejectedBy}`}</span>
+        </div>
+      )}
+      {stage === "on_hold" && (
+        <div className="journey-stepper__alert journey-stepper__alert--warn">
+          <span>⏸ On hold at the Head of Department: waiting for the student to add what was asked</span>
         </div>
       )}
     </div>

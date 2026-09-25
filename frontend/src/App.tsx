@@ -22,7 +22,7 @@ import type {
   SessionResponse,
 } from "./api/types";
 import { AdminPortal } from "./portals/AdminPortal";
-import { HeadOfSchoolPortal } from "./portals/HeadOfSchool";
+import { AnalyticsPortal } from "./portals/Analytics";
 import { ReviewPortal } from "./portals/ReviewPortal";
 import { SignIn } from "./portals/SignIn";
 import { StudentPortal } from "./portals/StudentPortal";
@@ -158,7 +158,7 @@ export default function App() {
                 keep, and it stays out of sight here. */}
             <span className="masthead__id">
               {identity.account
-                ? identity.role === "committee"
+                ? identity.role === "committee" || identity.role === "hos" || identity.role === "cos"
                   ? `${identity.account.name} · ${identity.account.designation}`
                   : /* A student who made their own account gave no name: their
                        registration number is how they know themselves here. */
@@ -182,7 +182,9 @@ export default function App() {
           />
         )}
         {identity.role === "admin" && <AdminPortal subjectId={identity.subjectId} />}
-        {identity.role === "hos" && <HeadOfSchoolPortal />}
+        {/* The Head of School and the Coordinator of School read the analytics
+            across every department; the server settles that reach from the session. */}
+        {(identity.role === "hos" || identity.role === "cos") && <AnalyticsPortal />}
         {(identity.role === "committee" || identity.role === "incharge") && (
           <ReviewPortal
             role={identity.role}

@@ -1,0 +1,266 @@
+/* A reviewer's decision on one nomination: choose the move, say why, confirm.
+ *
+ * Three things make this faster for a desk working through a hundred forms:
+ *
+ *   - quick reasons, one tap each, and the packet's own missing documents as
+ *     ready-made "add this" items for a hold or a return;
+ *   - "Write it properly": the few words typed ("reject no proof") are written out
+ *     as a clear message to the student by the local model on this server, and
+ *     checked there - it may not add a reason, a number or a verdict on a document;
+ *   - a hold with a deadline for what is incomplete, which keeps the nomination on
+ *     this desk while the student adds what was asked.
+ *
+ * Nothing moves until the reviewer presses the confirm button, which names the
+ * move (design rules §2, rule 6). The written message is a suggestion in the box,
+ * editable, and "Undo" puts their own words back.
+ */
+
+import { useMemo, useState } from "react";
+import { ApiError, actOnNomination, writeReviewNote } from "../api/client";
+import type { NominationDetail, Role, WorkflowAction } from "../api/types";
+
+type ReviewRole = Exclude<Role, "admin" | "hos" | "cos">;
+
+const MAX_HOLD_DAYS = 30;
+const DEFAULT_HOLD_DAYS = 7;
+
+const MOVE_LABEL: Record<string, Record<ReviewRole, string>> = {
+  approve: { student: "Submit", committee: "Pass to the Category Incharge", incharge: "Accept" },
+  hold: { student: "", committee: "Put on hold (incomplete)", incharge: "" },
+  extend: { student: "", committee: "Give more time", incharge: "" },
+  return: { student: "", committee: "Return to the student", incharge: "Return to the student" },
+  reject: { student: "", committee: "Reject", incharge: "Reject" },
+};
+
+const FIELD_LABEL: Record<string, string> = {
+  approve: "Message to the student (optional)",
+  hold: "What the student should add",
+  extend: "Note on the new deadline (optional)",
+  return: "What the student should change",
+  reject: "Why it cannot be accepted",
+};
+
+const QUICK: Record<string, string[]> = {
+  approve: ["Documents checked", "Criteria met", "Issuer confirmed the certificate"],
+  hold: ["Undertaking form", "Completion certificate", "Result page showing the position", "Clear copy of the document", "Fee receipt"],
+  extend: ["More time given on request"],
+  return: ["Document not readable", "Wrong category", "Name differs from the record - add a note", "Undertaking form missing"],
+  reject: [
+    "No valid proof submitted",
+    "Participation only, no position",
+    "Criteria not met",
+    "Already used for another benefit",
+    "Claimed after the deadline",
+  ],
+};
+
+function dateAfter(daysAhead: number): string {
+  const moment = new Date();
+  moment.setDate(moment.getDate() + daysAhead);
+  const month = String(moment.getMonth() + 1).padStart(2, "0");
+  const day = String(moment.getDate()).padStart(2, "0");
+  return `${moment.getFullYear()}-${month}-${day}`;
+}
+
+export function Decision({
+  open,
+  role,
+  onMoved,
+  onError,
+}: {
+  open: NominationDetail;
+  role: ReviewRole;
+  onMoved: (outcome: string) => void;
+  onError: (message: string) => void;
+}) {
+  const moves = open.available_actions.filter((action) => MOVE_LABEL[action]?.[role]);
+  const [move, setMove] = useState<WorkflowAction | null>(null);
+  const [text, setText] = useState("");
+  const [original, setOriginal] = useState<string | null>(null);
+  const [writeNote, setWriteNote] = useState<string | null>(null);
+  const [writing, setWriting] = useState(false);
+  const [until, setUntil] = useState(dateAfter(DEFAULT_HOLD_DAYS));
+  const [sending, setSending] = useState(false);
+
+  /* What the packet itself says is missing, as ready "add this" items. */
+  const missing = useMemo(() => {
+    const payload = open.payload as { packet?: { missing?: { label?: string }[] } } | undefined;
+    return (payload?.packet?.missing ?? [])
+      .map((item) => item.label ?? "")
+      .filter((label) => label.length > 0)
+      .slice(0, 6);
+  }, [open.payload]);
+
+  if (moves.length === 0) {
+    return (
+      <p className="fineprint">Nothing for you to do - this is settled or is with someone else.</p>
+    );
+  }
+
+  const needsText = move === "hold" || move === "return" || move === "reject";
+  const needsDate = move === "hold" || move === "extend";
+  const ready = move !== null && (!needsText || text.trim().length > 0) && (!needsDate || until !== "");
+
+  function choose(next: WorkflowAction): void {
+    setMove(next);
+    setWriteNote(null);
+    setOriginal(null);
+  }
+
+  function add(phrase: string): void {
+    setText((prior) => (prior.trim() ? `${prior.trim().replace(/[.,;]$/, "")}, ${phrase.toLowerCase()}` : phrase));
+  }
+
+  async function writeOut(): Promise<void> {
+    if (!move || text.trim().length < 2) return;
+    setWriting(true);
+    setWriteNote(null);
+    try {
+      const written = await writeReviewNote(open.id, move, text);
+      if (written.method === "assistant" && written.message) {
+        setOriginal(text);
+        setText(written.message);
+        setWriteNote("Written out by the assistant on this server. Read it, change anything, then confirm.");
+      } else {
+        setWriteNote(written.note || "Your words are kept as they are.");
+        if (written.message) setText(written.message);
+      }
+    } catch (cause) {
+      setWriteNote(cause instanceof ApiError ? cause.message : "The assistant could not write this out.");
+    } finally {
+      setWriting(false);
+    }
+  }
+
+  async function confirm(): Promise<void> {
+    if (!move || !ready) return;
+    setSending(true);
+    try {
+      const moved = await actOnNomination(open.id, move, text.trim(), "", needsDate ? until : "");
+      setMove(null);
+      setText("");
+      setOriginal(null);
+      setWriteNote(null);
+      onMoved(moved.outcome);
+    } catch (cause) {
+      onError(cause instanceof ApiError ? cause.message : "That could not be recorded.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="decision">
+      <div className="decision__moves" role="radiogroup" aria-label="Your decision">
+        {moves.map((action) => (
+          <button
+            key={action}
+            type="button"
+            role="radio"
+            aria-checked={move === action}
+            className={`decision__move decision__move--${action} ${move === action ? "decision__move--on" : ""}`}
+            onClick={() => choose(action)}
+          >
+            {MOVE_LABEL[action][role]}
+          </button>
+        ))}
+      </div>
+
+      {move && (
+        <>
+          <label className="field">
+            <span className="field__label">{FIELD_LABEL[move]}</span>
+            <textarea
+              className="field__input field__input--area"
+              rows={4}
+              maxLength={2000}
+              value={text}
+              placeholder={
+                move === "reject"
+                  ? 'A few words are enough - e.g. "no proof". Then press Write it properly.'
+                  : "A few words are enough. Then press Write it properly."
+              }
+              onChange={(event) => setText(event.target.value)}
+            />
+          </label>
+
+          <div className="decision__quick" aria-label="Quick reasons">
+            {(move === "hold" || move === "return") &&
+              missing.map((label) => (
+                <button key={`missing-${label}`} type="button" className="decision__chip decision__chip--missing" onClick={() => add(label)}>
+                  + {label}
+                </button>
+              ))}
+            {(QUICK[move] ?? [])
+              .filter((phrase) => !missing.some((label) => label.toLowerCase() === phrase.toLowerCase()))
+              .map((phrase) => (
+              <button key={phrase} type="button" className="decision__chip" onClick={() => add(phrase)}>
+                {phrase}
+              </button>
+            ))}
+          </div>
+
+          <div className="decision__assist">
+            <button
+              className="button"
+              type="button"
+              onClick={writeOut}
+              disabled={writing || text.trim().length < 2}
+            >
+              {writing ? "Writing…" : "Write it properly"}
+            </button>
+            {original !== null && (
+              <button
+                className="button button--quiet"
+                type="button"
+                onClick={() => {
+                  setText(original);
+                  setOriginal(null);
+                  setWriteNote(null);
+                }}
+              >
+                Undo
+              </button>
+            )}
+            {writeNote && <span className="fineprint">{writeNote}</span>}
+          </div>
+
+          {needsDate && (
+            <label className="field decision__date">
+              <span className="field__label">
+                {move === "hold" ? "Student has until the end of" : "New deadline: the end of"}
+              </span>
+              <input
+                className="field__input"
+                type="date"
+                value={until}
+                min={dateAfter(1)}
+                max={dateAfter(MAX_HOLD_DAYS)}
+                onChange={(event) => setUntil(event.target.value)}
+              />
+            </label>
+          )}
+
+          <div className="actions">
+            <button
+              className={`button ${move === "reject" ? "button--reject" : move === "return" || move === "hold" ? "button--warn" : "button--primary"}`}
+              type="button"
+              onClick={confirm}
+              disabled={!ready || sending}
+            >
+              {sending ? "Recording…" : `Confirm: ${MOVE_LABEL[move][role]}`}
+            </button>
+            <button className="button button--quiet" type="button" onClick={() => setMove(null)} disabled={sending}>
+              Cancel
+            </button>
+          </div>
+          <p className="fineprint">
+            {move === "hold"
+              ? "It stays in your queue. The student is shown what to add and the deadline; if they send it back in time it returns here, and after the deadline you decide."
+              : "Recorded against this nomination with your account and the time, and the next desk sees your name and designation. This system only writes it down, and writes it nowhere but here."}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
