@@ -193,6 +193,8 @@ password. Turn them off before the portal faces real people.
 | Student — Ishaan Sandhwar | `12416912` | `EDU-DEMO-0417` |
 | Committee — Head of Department / Faculty Member | `hod.cse` / `faculty.cse` | `EDU-DEMO-HOD1` / `-FAC1` |
 | Committee — a second Head of Department, for routing demos | `hod.eee` | `EDU-DEMO-HOD2` |
+| Head of School — analytics across every department | `head.school` | `EDU-DEMO-HOS2` |
+| Coordinator of School — the same analytics | `coord.school` | `EDU-DEMO-COS1` |
 | Category Incharge, one per category | `incharge.nptel`, `incharge.grade`, `incharge.attendance`, … | `EDU-INCH-NPTL`, `-GRAD`, `-ATTN`, … |
 | Internal Team | `team.admin` | `EDU-DEMO-TEAM` |
 
@@ -211,6 +213,24 @@ on, with their designation — "Passed by Dr. Neha Kapoor, Head of Department" �
 each ticked point says who confirmed it. The event log itself still holds handles
 only; names are looked up from the accounts when a reviewer's screen needs them,
 and a student's own screen names no reviewer.
+
+**Analytics.** A Head of Department's **Analytics** tab counts their own department's
+students; the Head of School and the Coordinator of School see every department, every
+reviewer's workload and every student. Each has the master report and particular reports
+(designed Excel, plain Excel, CSV) and an assistant that answers questions in English or
+Hinglish - "CSE ke rejected NPTEL ka designed excel chahiye" - and hands back the file. A
+Head of Department's page never puts a student's name beside an outcome. To see it full,
+write a term of fictional nominations into a copy of the database first:
+`python scripts/seed_demo_analytics.py --db copy.sqlite` (`--clear` removes them).
+
+**Holds and notes.** A Head of Department can put an incomplete nomination **on hold**
+with what to add and a deadline; it stays in their queue, the student is nudged, and it
+comes back to them when sent. **Write it properly** turns a few typed words into the
+message the student reads, which the reviewer checks before confirming.
+
+**Measuring.** `python scripts/benchmark_assistant.py` compares the model's reading of
+questions with the keyword rules; `python scripts/load_test.py` measures how many people
+one server takes at once (design rules §6, Capacity).
 
 Sign in three times, in three browser profiles or windows, to walk the chain:
 

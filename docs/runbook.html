@@ -505,7 +505,7 @@
     </p>
     <div class="stamp">
       <span><b>Updated</b> 25 September 2026</span>
-      <span><b>Tests</b> 1,869 passing, 1 skipped</span>
+      <span><b>Tests</b> 1,941 passing, 1 skipped</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
       <span><b>Issuers</b> 21 of 21 routed, 1 checked by signature</span>
     </div>
@@ -1026,6 +1026,47 @@
             grade and the Attendance department applies the bonus, and neither reads this
             portal — so the Incharge hands them this. It records decisions people already
             made; building it moves nothing.
+          </p>
+        </li>
+
+        <li>
+          <h3>Put one on hold, with the note written for you</h3>
+          <p>
+            As the Head of Department (<code>hod.cse</code>), open a nomination and choose
+            <b>Put on hold (incomplete)</b>. Tap the missing documents offered as
+            <b>+ Undertaking form</b>, press <b>Write it properly</b> &mdash; the few words become a
+            polite message in about four seconds, written on this laptop&rsquo;s GPU &mdash; pick
+            the deadline and confirm. It stays in the queue marked &ldquo;On hold until&hellip;&rdquo;.
+            Sign in as the student: the nudge is at the top of the portal, with what to add, the
+            deadline and the days left, and <b>Send it back</b> returns it to the same Head of
+            Department.
+          </p>
+          <p class="say">
+            Teachers type a note for every decision; this writes it for them and they check it.
+            It may not add a reason or a number they did not write, and it never calls a
+            document fake. After the deadline nothing happens on its own &mdash; the Head of
+            Department decides: more time, return or reject.
+          </p>
+        </li>
+
+        <li>
+          <h3>The Head of School's analytics</h3>
+          <p>
+            Sign in on the <b>HoS</b> tab as <code>head.school</code> (or <b>CoS</b> as
+            <code>coord.school</code>). Walk the tabs: the headline figures and what needs
+            attention, outcomes by category and over time, <b>Why not accepted</b> with a summary
+            written from the reasons, <b>What gets accepted</b> for every category, <b>People</b>
+            (who applied most, every department, every reviewer&rsquo;s workload, every student),
+            <b>Reports</b> (the master report as a designed Excel file) and <b>Ask the
+            assistant</b>: type &ldquo;CSE ke rejected NPTEL ka designed excel chahiye&rdquo; and
+            download the file it offers. Then show a Head of Department&rsquo;s own
+            <b>Analytics</b> tab: their department only, and no names beside outcomes.
+          </p>
+          <p class="say">
+            A Head of Department reviews these students&rsquo; next nominations, so their page
+            counts who applied but never shows a named list of who was rejected. The Head of
+            School and the Coordinator do not review, so they see everything. Every download is
+            recorded with who took it.
           </p>
         </li>
 
@@ -1598,6 +1639,30 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">25 Sep 2026 (evening)</div>
+          <p class="log__what">
+            <b>The inside: analytics, reports, the assistant, holds and written notes.</b> The Head
+            of School and a new desk, the <b>Coordinator of School</b>, get analytics across every
+            department; a Head of Department gets an <b>Analytics</b> tab for their own
+            department. Headline figures, what needs attention, outcomes by category, department
+            and over time, time to decide, why nominations were not accepted (with a summary the
+            local model writes and the server checks), what gets accepted in every category, who
+            applied most, each reviewer&rsquo;s workload and every student. A Head of
+            Department&rsquo;s page never puts a name beside an outcome. Reports: the master and
+            twelve particular ones, as designed Excel with charts, plain Excel or CSV, built in
+            memory and logged when taken. <b>Ask the assistant</b> answers in English or Hinglish
+            and hands back the file; measured on 30 questions, the keyword rules read 30 and the
+            3B model alone 8, so the rules read first and the model takes what they cannot place.
+            A Head of Department can <b>put an incomplete nomination on hold</b> with a deadline:
+            it stays in their queue, the student is nudged, and it returns to them when sent;
+            after the deadline nothing moves on its own. <b>Write it properly</b> turns a
+            reviewer&rsquo;s few words into the message the student reads. Idle pages poll every
+            30 seconds instead of 4; a crowd on the GPU is answered without it after 15 seconds.
+            Measured capacity: one process about 430 queue reads a second, four about 1,700.
+            A primary button no longer loses its label on hover. <b>1,941 tests.</b>
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">25 Sep 2026</div>
           <p class="log__what">

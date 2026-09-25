@@ -140,6 +140,29 @@ What a student could try against routing itself, and what happens (`tests/test_r
 | Submit dozens of claims to fill a domain's desks | At most 10 with reviewers per student, counted under the write lock (25 parallel submissions land exactly 10); a freed slot goes to the student with the fewest forms on a desk. |
 | Flood the waiting queue so every decision is slow | A waiting form is placed from what its routing already recorded; no page is parsed again. |
 
+### The analytics desks, reports and the assistant (`src/analytics/`)
+
+| Attack | Control |
+|---|---|
+| A Head of Department reads another department, or a student list | Reach is settled from the session (`scope.py`); a department filter from a Head of Department is a 403, the student routes and the Students report refuse them, and the facts outside their reach are never built |
+| Turning "who applied most" into "who was rejected most" | That list ignores any outcome filter for a Head of Department (`Snapshot.without_outcomes`) - pinned by a test |
+| A name reaching a Head of Department through a reason or a title | Reasons are redacted (names, registration numbers, e-mail, phone) before they are counted, quoted or shown to the model; a Head's nominations rows never hold the name, number, programme or title |
+| A report as a formula that runs when opened | Text starting `= + - @` is written as text in Excel and prefixed in CSV |
+| Copying the database out through reports | 30 report downloads a minute per device; every download in the security log with who took it; nothing kept on the server |
+| Steering the assistant ("ignore your rules…") | The model fills a request from fixed lists and never sees a row or writes a query; anything off the lists is dropped and said so; numbers are the server's |
+| A leaked assistant download link | Tokens stored hashed, 30 minutes, 10 per desk, only the desk that asked; the file is rebuilt from the downloader's own reach |
+| A model summary inventing a figure, naming a student, or calling a document fake | Every sentence checked: numbers must appear in what the model was shown, no student name, none of the verdict words; the counts' summary stands in otherwise |
+| A crowd pressing model buttons at once | An interactive model call waits at most 15 seconds for the card, then answers without it |
+
+### Holds
+
+| Attack | Control |
+|---|---|
+| A student sending a held nomination back after its deadline | Checked in the store and again in the write's own WHERE clause (compare-and-set), so a request landing across the deadline is refused |
+| A student editing a held nomination after the deadline | Every edit route checks the hold (`check_editable`), in the same statement as the write |
+| A Category Incharge holding, so new pages skip the Committee | No transition for it in `ALLOWED` |
+| A held nomination escaping its desk | It keeps its assignment; a return to the Committee is not routed again |
+
 ### Links, uploads and the model
 
 | Attack | What happens |

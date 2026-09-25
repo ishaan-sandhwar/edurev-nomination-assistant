@@ -224,6 +224,82 @@ route and shown beside a matching claim, and never a published criterion.
 (rule 1). The reason is written down with every decision; a reviewer reads it in full, a student
 reads where the nomination is and never who has it.
 
+### Holding an incomplete nomination (25 September 2026)
+
+Asked for by the supervising faculty: a Head of Department who finds something missing can
+put the nomination **on hold** instead of returning it (`Stage.ON_HOLD`,
+`src/workflow/models.py`). The hold says what to add and gives a deadline - a date, meaning
+the end of that day in India, at most `MAX_HOLD_DAYS` (30) ahead.
+
+- **It stays on the same desk.** The Head of Department keeps seeing it, marked "on hold
+  until…"; it does not count against their ten open forms while it is with the student.
+- **The student is nudged** wherever they are in the portal: what was asked, the deadline,
+  the days left. They add pages or change the draft in place and send it back.
+- **Sent back in time, it returns to the same Head of Department**, without being routed
+  again, and the history shows the hold and what came after.
+- **After the deadline the student can no longer change or send it**, checked by the store in
+  the same statement as the write. The Head of Department decides: give more time, return or
+  reject. **Nothing moves on its own when the deadline passes** (rule 1) - auto-rejection was
+  deliberately not built.
+- **Only the Committee holds.** A hold at the Category Incharge would let a page added
+  afterwards reach the Incharge without the Committee having seen it; the Incharge keeps
+  Return.
+
+### Writing a reviewer's note (25 September 2026)
+
+Every decision carries a note to the student, and a desk working through a hundred forms
+types a hundred of them. A reviewer now types a few words ("reject no proof") and presses
+**Write it properly**; the local model on this machine writes them out as a clear, polite
+message (`src/committee/decision_note.py`). The reviewer reads it, changes anything, and
+confirms the decision as before (rule 6). The written version is discarded - the reviewer's
+own words come back, tidied, with the reason - if it drops a number or a web address the
+reviewer wrote, adds a number they did not write, or calls a document fake or genuine
+(rule 2). Quick reasons, and the packet's own missing documents as "add this" items, are one
+tap each.
+
+### The oversight desks: analytics, reports and the assistant (25 September 2026)
+
+Three desks read the analytics (`src/analytics/`): a **Head of Department** counts their own
+department's students - those the Internal Team allocated to a Head of Department of that
+department - and the **Head of School** and the new **Coordinator of School** (`Role.COS`,
+same reach, read-only, no reviewing) count every department. Faculty Members, Category
+Incharges, students and the Internal Team are refused. Reach is settled from the session on
+the server; nothing a page sends can widen it.
+
+**What the page counts.** Registered students (school and department), the funnel from
+registered to accepted, outcomes by category and department, submissions and decisions over
+time, how long each desk takes and what has waited longest, holds past their deadline, why
+nominations were not accepted (kinds of reason counted by keyword, examples with names
+removed, and a summary written by the local model and checked like the reviewer's note),
+what gets accepted in every category (the issuer printed on the documents - a platform, a
+company, an NGO, a journal, a patent office), who applied most, each reviewer's workload,
+the courses claims were matched to, and every student with their outcomes.
+
+**Names beside outcomes: the Head of School and the Coordinator only** (decided with the
+author on 25 September 2026). A Head of Department reviews these students' next nominations,
+so their page lists who applied most by count and never a named tally of what was decided -
+an outcome filter cannot turn that list into "rejected most", their reports hold no names,
+registration numbers or claim titles, and reasons reach them with names taken out. This is
+rule 8 applied to the new pages, and the earlier decision that a reviewer is never shown a
+student's rejection history.
+
+**Reports.** The master report and each particular one, as a designed Excel workbook (cover,
+styled sheets, charts), a plain one, or CSV (a ZIP of CSVs for the master). Built in memory,
+never kept on the server, text never written as a live formula, every download in the
+security log with who took it.
+
+**The assistant.** A question in English or Hinglish is read into a request from fixed lists
+- a topic, categories, outcomes, departments, dates, a format - and the server computes the
+answer and builds any file from the asker's own snapshot. The model is never shown a row and
+never writes a query. **Which reader reads the question is measured**
+(`scripts/benchmark_assistant.py`, 30 staff questions, 25 September 2026): Qwen2.5-3B alone
+read 8 exactly, the model with keyword rules filling its gaps 12, the keyword rules 30 - on
+the questions their rules were written against, so an optimistic figure that needs questions
+from real staff. The rules therefore read first and the model reads only what they cannot
+place. On a lab card with a larger model, rerun the benchmark before giving the model more.
+A file the assistant offers is held as a request only - built again on download from the
+downloader's own reach - so no report sits on disk and any worker process can answer.
+
 ### Stage E — agentic orchestration
 
 The agent receives a goal and plans across tools: extract evidence → check eligibility →
@@ -412,6 +488,34 @@ five documents, not fifty. Keep prompts short.
 
 With a stated tradeoff conclusion. Reporting the cost-accuracy tradeoff answers the "can this
 actually be deployed" question that an accuracy figure alone does not.
+
+### Capacity - how many people at once (measured 25 September 2026)
+
+`scripts/load_test.py` against an isolated copy on the development laptop (16 logical CPUs,
+the load generators on the same machine), with the students' queue read that every open
+page repeats:
+
+| Server | Students' queue reads a second | Median wait |
+|---|---|---|
+| one process | about 430 (100 at once) | 240 ms |
+| four processes (`--workers 4`) | about 1,700 (100 at once) | 20-35 ms |
+| four processes, mixed load - students, reviewers opening files, the analytics | about 855 (200 at once, no pause between requests) | 110-270 ms |
+
+A page in use asks every 4 seconds and an idle one every 30 (`frontend/src/usePoll.ts`), so
+four processes on this laptop carry several thousand open pages. What does not multiply:
+
+- **The GPU answers one model request at a time.** An interactive request (the assistant, a
+  reviewer's note, a summary) waits at most `INTERACTIVE_WAIT_SECONDS` (15) and is then
+  answered without the model - the reviewer's own words, the counts' summary - rather than
+  queueing for minutes. Only questions the keyword rules cannot place go to the model at all.
+- **Each worker process loads its own models.** Run the model-backed routes on one process and
+  the rest on several (by path, at the reverse proxy), or several processes with
+  `POLISH_LOCAL=0` beside one with the model.
+- **The rate limiter and the reader cache are per process.** With four workers a device's
+  limit is four times the figure; a shared store (the database) is the fix if that matters.
+- **SQLite takes one write at a time.** Writes here are milliseconds each (a submission, a
+  decision); a University-wide deployment should still move to PostgreSQL.
+- **Uploads are the heavy request**: PDF parsing and OCR, four at a time per process.
 
 ---
 

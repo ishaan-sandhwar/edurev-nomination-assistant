@@ -304,3 +304,19 @@ Incharge's. Nothing built here assumes an answer.
 
 **Asked of the faculty:** whether one achievement may support more than one benefit,
 and whether that answer differs within a category and across categories.
+
+## 8. What the analytics cannot count yet (25 September 2026)
+
+- **Enrolment.** The pages count students **registered on EDU Revolution**, school-wide and per
+  department. How many students a school or department has in total is a UMS figure; until
+  UMS is connected, participation as a share of enrolment cannot be shown and is not
+  estimated.
+- **A student's department** is the one their Head of Department is allocated to by the
+  Internal Team (`src/routing/profiles.py`). A student nobody has allocated is counted under
+  "Not allocated to a department", which is a to-do for the Internal Team, not a department.
+- **The mapped course actually granted** is decided by the Head of School and recorded in UMS.
+  The analytics show the course the portal *suggested* for each claim, labelled so.
+- **Questions from real staff for the assistant's benchmark.** The 30 questions in
+  `tests/fixtures/assistant_questions.json` were written by the author, and the keyword rules
+  were tuned on them. Twenty questions typed by Heads of Department and the Head of School,
+  unseen by the rules, are what would make the reading accuracy a reportable figure.
