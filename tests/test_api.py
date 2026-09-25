@@ -308,12 +308,16 @@ class TestHardRules:
         # confirmation (rule 6). Both require Role.ADMIN on the route.
         ("post", "/api/admin/discovery/run"),
         ("post", "/api/admin/discovery/{recipe_id}/review"),
-        # Signing in. Checks an access code this system issued and opens a
-        # session in this system's own store; it takes no UMS credential and
-        # refuses anything not shaped like a code before looking at it (rule 5).
+        # Signing in, a student creating their own account, and choosing a password
+        # with a one-time setup code. Each checks a password or code against this
+        # system's own accounts and opens a session in this system's own store; none
+        # talks to UMS, and a password is stored only as a hash (rule 5, as changed
+        # on 24 September 2026).
         ("post", "/api/login"),
+        ("post", "/api/accounts/register"),
+        ("post", "/api/accounts/activate"),
         # People and access (src/workflow/accounts.py): the Internal Team adds a
-        # person, renames them, issues a new code, or disables them. Accounts live
+        # person, renames them, resets an account, or disables them. Accounts live
         # in this system's own store, grant no benefit (rule 1), and every route
         # requires Role.ADMIN; the two that end someone's access demand an
         # explicit confirmation (rule 6).

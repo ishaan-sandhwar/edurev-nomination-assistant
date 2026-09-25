@@ -55,11 +55,13 @@ from src.api import integrity
 from src.api.hardening import client_address
 from src.api.models import (
     ActionRequest,
+    ActivateRequest,
     CheckRequest,
     ClaimDraftRequest,
     LoginRequest,
     NominationRequest,
     NoteRewriteRequest,
+    RegisterRequest,
     SessionRequest,
 )
 from src.api.security import (
@@ -128,9 +130,13 @@ from src.verification.simplilearn import check_simplilearn
 from src.verification.verify import verify_extraction
 from src.workflow import identity, security_log
 from src.workflow.accounts import (
+    Account,
+    AccountExists,
+    AccountValidationError,
     LockedOut,
     NotAnAccessCode,
     SignInRefused,
+    WrongDesk,
     get_accounts,
     open_sign_in_enabled,
 )
@@ -309,8 +315,9 @@ CONFIRMATION_REQUIRED = (
 
 
 SESSION_NOTE = (
-    "This signs you in to this portal only. It is not a University login, and no "
-    "UMS password is asked for, collected or stored."
+    "This signs you in to this portal only; it is not a University login. Your "
+    "password for it is stored only in a form nobody can read back, and it is never "
+    "sent to any University system."
 )
 
 
@@ -341,43 +348,15 @@ def _session_payload(session: Session) -> dict[str, Any]:
     }
 
 
-@router.post("/api/login", status_code=status.HTTP_201_CREATED)
-def log_in(request: LoginRequest, http: Request) -> dict[str, Any]:
-    """Sign in with a login ID and the access code the Internal Team issued.
+def _open_desk(account: Account, client: str) -> dict[str, Any]:
+    """Open the one live session an account may hold, and report who it belongs to.
 
-    The role - and for a Category Incharge, the one category held - comes from the
-    account, not from the request, so nobody can sign in to a desk they were not
-    given. The code's shape is checked before anything else: what fails it is not
-    hashed, compared, stored or logged, and the refusal does not repeat it
-    (design rules §2, rule 5). Five wrong codes from one device lock that device out
-    of that login ID for fifteen minutes, many devices guessing one ID lock it
-    everywhere, and an unknown ID gets the same answers as a real one
-    (src/workflow/accounts.py).
+    Exclusive: any other session this account holds ends in the same write, and its
+    window is told it was signed in somewhere else (src/workflow/store.py).
     """
-    client = client_address(http.scope)
-    try:
-        account = get_accounts().authenticate(
-            request.login_id, request.access_code, client=client
-        )
-    except NotAnAccessCode as error:
-        raise HTTPException(status_code=422, detail=str(error)) from None
-    except LockedOut as error:
-        security_log.record(
-            "sign_in_while_locked",
-            severity=security_log.INFO,
-            client=client,
-            detail="a sign-in attempt refused by a lock, before its code was compared",
-        )
-        raise HTTPException(
-            status_code=429,
-            detail=str(error),
-            headers={"Retry-After": str(_seconds_until(error.until))},
-        ) from None
-    except SignInRefused as error:
-        logger.info("A sign-in was refused.")
-        raise HTTPException(status_code=401, detail=str(error)) from None
-
-    session = get_store().open_session(account.role, account.subject_id, account.category)
+    session = get_store().open_session(
+        account.role, account.subject_id, account.category, exclusive=True
+    )
     logger.info("Signed in: %s as %s.", account.subject_id, account.role.value)
     if account.role is not Role.STUDENT:
         # Staff sign-ins are rare and each one opens a desk that decides; the
@@ -392,6 +371,115 @@ def log_in(request: LoginRequest, http: Request) -> dict[str, Any]:
     return {"token": session.token, **_session_payload(session), "note": SESSION_NOTE}
 
 
+def _locked(error: LockedOut, client: str) -> HTTPException:
+    """A 429 for an attempt a lock refused before anything was compared."""
+    security_log.record(
+        "sign_in_while_locked",
+        severity=security_log.INFO,
+        client=client,
+        detail="an attempt refused by a lock, before any password or code was compared",
+    )
+    return HTTPException(
+        status_code=429,
+        detail=str(error),
+        headers={"Retry-After": str(_seconds_until(error.until))},
+    )
+
+
+def _wrong_desk(error: WrongDesk) -> HTTPException:
+    """A 409 naming the desk whose tab the account belongs to, so the page can switch."""
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={"message": str(error), "desk": error.desk.value},
+    )
+
+
+def _rule_broken(error: AccountValidationError) -> HTTPException:
+    """A 422 naming the field, so the form can put the message beside it."""
+    return HTTPException(
+        status_code=422, detail={"field": error.field, "message": str(error)}
+    )
+
+
+@router.post("/api/login", status_code=status.HTTP_201_CREATED)
+def log_in(request: LoginRequest, http: Request) -> dict[str, Any]:
+    """Sign in on one desk's tab with a login ID and password.
+
+    The desk - and for a Category Incharge, the one category held - comes from the
+    account, and the tab must match it: a right password on another desk's tab
+    opens nothing and says which tab is the account's own. Five wrong tries from one
+    device lock that device out of that login ID for fifteen minutes, many devices
+    guessing one ID lock it everywhere, and an unknown ID gets the same answers as a
+    real one (src/workflow/accounts.py). Signing in ends the account's other session.
+    """
+    client = client_address(http.scope)
+    try:
+        account = get_accounts().authenticate(
+            request.role, request.login_id, request.password, client=client
+        )
+    except LockedOut as error:
+        raise _locked(error, client) from None
+    except WrongDesk as error:
+        raise _wrong_desk(error) from None
+    except SignInRefused as error:
+        logger.info("A sign-in was refused.")
+        raise HTTPException(status_code=401, detail=str(error)) from None
+    return _open_desk(account, client)
+
+
+@router.post("/api/accounts/register", status_code=status.HTTP_201_CREATED)
+def register_student(request: RegisterRequest, http: Request) -> dict[str, Any]:
+    """A student creates their own account, and is signed in to it.
+
+    A student's 8-digit registration number only, so no staff number or ID can be
+    claimed this way; every other desk's account is made by the Internal Team. One
+    address may create only so many accounts an hour, and each one is in the
+    security log.
+    """
+    client = client_address(http.scope)
+    try:
+        account = get_accounts().register_student(
+            request.login_id, request.password, client=client
+        )
+    except AccountValidationError as error:
+        raise _rule_broken(error) from None
+    except AccountExists as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from None
+    except LockedOut as error:
+        raise _locked(error, client) from None
+    return _open_desk(account, client)
+
+
+@router.post("/api/accounts/activate", status_code=status.HTTP_201_CREATED)
+def activate_account(request: ActivateRequest, http: Request) -> dict[str, Any]:
+    """Choose a password with a one-time setup code, and be signed in.
+
+    How a staff account made by the Internal Team is first opened, and how anybody's
+    forgotten password is replaced. The code works once. The new password is checked
+    against the rules before anything is counted; the code's shape is checked before
+    it is compared, so a password typed into the code box is never hashed or kept.
+    """
+    client = client_address(http.scope)
+    try:
+        account = get_accounts().activate(
+            request.role, request.login_id, request.setup_code, request.password, client=client
+        )
+    except AccountValidationError as error:
+        raise _rule_broken(error) from None
+    except NotAnAccessCode as error:
+        raise HTTPException(
+            status_code=422, detail={"field": "setup_code", "message": str(error)}
+        ) from None
+    except LockedOut as error:
+        raise _locked(error, client) from None
+    except WrongDesk as error:
+        raise _wrong_desk(error) from None
+    except SignInRefused as error:
+        logger.info("A setup code was refused.")
+        raise HTTPException(status_code=401, detail=str(error)) from None
+    return _open_desk(account, client)
+
+
 def _seconds_until(stamp: str) -> int:
     """Whole seconds from now until an ISO timestamp, at least one."""
     from datetime import UTC, datetime
@@ -401,25 +489,6 @@ def _seconds_until(stamp: str) -> int:
     except ValueError:
         return 60
     return max(1, int(remaining.total_seconds()) + 1)
-
-
-@router.get("/api/login/demo-accounts")
-def list_demo_accounts() -> dict[str, Any]:
-    """The published demo accounts and their codes, for the sign-in screen's helper.
-
-    Open without a session because the codes are already public - they are written
-    in src/workflow/accounts.py. Empty when PORTAL_DEMO_ACCOUNTS=0, and an account
-    leaves this list once the Internal Team gives it a code of its own.
-    """
-    return {
-        "accounts": get_accounts().demo_listing(),
-        "note": (
-            "Demo accounts for trying the portal. Their codes are published, so "
-            "nothing done with them proves who did it."
-        ),
-        # The sign-in screen names the record comparisons it advertises by source.
-        "record_source": identity.record_source(),
-    }
 
 
 @router.post("/api/session", status_code=status.HTTP_201_CREATED)
@@ -440,7 +509,7 @@ def open_session(request: SessionRequest) -> dict[str, Any]:
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
                 "Open sign-in is switched off on this server. Sign in at POST "
-                "/api/login with a login ID and access code."
+                "/api/login with a login ID and password."
             ),
         )
     try:

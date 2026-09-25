@@ -311,7 +311,13 @@ class Bucket:
 
 # Ordered: the first rule whose method and path match decides the bucket.
 BUCKETS: tuple[tuple[frozenset[str], re.Pattern[str], Bucket], ...] = (
-    (frozenset({"POST"}), re.compile(r"^/api/(login|session)$"), Bucket("sign-in", 10, 60)),
+    # Signing in, creating an account and using a setup code all check a password
+    # or a code, each a third of a second of scrypt, so they share one small bucket.
+    (
+        frozenset({"POST"}),
+        re.compile(r"^/api/(login|session|accounts/register|accounts/activate)$"),
+        Bucket("sign-in", 10, 60),
+    ),
     (
         frozenset({"POST"}),
         re.compile(r"^/api/(extract|photo|nominations/[^/]+/evidence)$"),

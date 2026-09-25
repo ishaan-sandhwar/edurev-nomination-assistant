@@ -1,24 +1,38 @@
 """Who may sign in to this portal, and with what.
 
-Every desk signs in with a login ID and an access code. The code is issued by this
-system - by the Internal Team from its panel, or as one of the published demo codes
-below - and is never chosen by the person who holds it.
+Every desk signs in with a login ID and a password chosen for this portal, on the
+tab for its own desk. How a password comes to exist depends on the desk:
 
-That one decision is what keeps design rules §2, rule 5 intact. A login box is the
-first place a student would type their UMS password, and a system that accepts
-whatever is typed ends up holding UMS passwords whether it meant to or not. So a
-code here has a fixed shape, ``EDU-XXXX-XXXX``, and anything else is refused before
-it is hashed, compared, stored or logged. The portal checks the same shape in the
-browser and does not send what fails it.
+* **A student creates their own account** with a registration number and a password.
+* **Every other desk is created by the Internal Team**, and the system hands the
+  Internal Team a one-time setup code for it. The person uses that code once, under
+  "Create account", to choose their password. Nobody can make themselves a Head of
+  Department: a staff account exists only once the Internal Team has made it.
+* **A forgotten password** goes the same way. The Internal Team issues a new setup
+  code, which clears the old password and signs the account out everywhere.
 
-Four more properties worth knowing before reading the methods:
+Why passwords (design rules §2, rule 5, as changed on 24 September 2026): at
+deployment the University connects this portal to UMS sign-in - a click from UMS,
+and a sign-in page taking the UMS registration number and password - and that
+connection is the University's to build. Until it exists the portal keeps accounts of
+its own. A password here is never logged, never sent anywhere and never shown again;
+it is stored only as a salted scrypt hash with its cost written beside it, so the
+cost can be raised later without locking anybody out.
 
-* **Codes are stored as scrypt hashes** (standard library, no new dependency), each
-  with its own salt, and compared in constant time. A code is shown once, when it
-  is issued, and cannot be read back - the Internal Team issues a new one instead.
-* **Five wrong codes lock the account for fifteen minutes.** An unknown login ID and
-  a wrong code get the same answer and cost the same time, so the screen does not
+What else is worth knowing before reading the methods:
+
+* **A password is 8 to 128 characters**, not the login ID and not one of the most
+  common passwords. There are no rules about symbols or capitals: length is what
+  makes a password hard to guess (NIST SP 800-63B).
+* **A setup code has a fixed shape**, ``EDU-XXXX-XXXX``, is drawn by the system, is
+  stored as a scrypt hash, is shown once and works once. The browser checks the
+  shape before sending, so a password typed into the code box never leaves it.
+* **Five wrong tries lock that device out of that login ID for fifteen minutes.**
+  Wrong passwords and wrong setup codes count together. An unknown login ID gets
+  the same answer and costs the same time as a real one, so the screen does not
   reveal which IDs exist.
+* **One live session per account.** Signing in ends the account's other sessions,
+  and the window left behind is told why (store.open_session, ``exclusive``).
 * **Accounts are disabled, never deleted.** History names its reviewers by handle,
   and the account is what turns a handle into "Head of Department" for the desk
   that comes next. Dropping the row would erase who decided.
@@ -43,6 +57,7 @@ import re
 import secrets
 import sqlite3
 import time
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -59,8 +74,8 @@ from src.workflow.store import Store, get_store
 logger = logging.getLogger(__name__)
 
 SCHEMA = """
--- One row per person who may sign in. The code itself is never stored: only its
--- scrypt hash and the salt that went with it.
+-- One row per person who may sign in. Neither a password nor a setup code is ever
+-- stored: only scrypt hashes, each with its own salt.
 CREATE TABLE IF NOT EXISTS accounts (
     login_id        TEXT PRIMARY KEY,
     role            TEXT NOT NULL,
@@ -71,9 +86,15 @@ CREATE TABLE IF NOT EXISTS accounts (
     department      TEXT NOT NULL DEFAULT '',
     -- The one category a Category Incharge holds. Empty for every other role.
     category        TEXT NOT NULL DEFAULT '',
+    -- The outstanding one-time setup code. Both empty once it has been used, and
+    -- for a student who created their own account.
     code_salt       TEXT NOT NULL,
     code_hash       TEXT NOT NULL,
     code_issued_at  TEXT NOT NULL,
+    -- "scrypt$N$r$p$salt$hash". Empty until the person chooses a password, and
+    -- again after the Internal Team resets it.
+    password_hash   TEXT NOT NULL DEFAULT '',
+    password_set_at TEXT NOT NULL DEFAULT '',
     is_active       INTEGER NOT NULL DEFAULT 1,
     -- 1 while the account still signs in with its published demo code. Issuing a
     -- new code clears it, because the code is then no longer public.
@@ -98,20 +119,22 @@ CREATE TABLE IF NOT EXISTS account_audit (
 
 CREATE INDEX IF NOT EXISTS idx_account_audit_login ON account_audit(login_id);
 
--- One row per sign-in attempt that got as far as comparing a code, written
--- BEFORE the comparison so that a burst of parallel attempts cannot all pass the
--- count together. `login_key` is a keyed hash of the login ID that was typed,
--- not the ID: an attempt against an ID nobody holds is counted exactly like one
--- against a real account, and what was typed may be a UMS password in the wrong
--- box, which must never be stored (design rules §2, rule 5). `client` is the
--- network address the request came from.
+-- One row per attempt that got as far as comparing a password or a setup code,
+-- written BEFORE the comparison so that a burst of parallel attempts cannot all
+-- pass the count together. `login_key` is a keyed hash of the login ID that was
+-- typed, not the ID: an attempt against an ID nobody holds is counted exactly like
+-- one against a real account, and what was typed in the ID box may be a password,
+-- which must never be stored. `client` is the network address the request came
+-- from. A student creating an account writes one row too, so that the number of
+-- accounts one address creates can be capped.
 CREATE TABLE IF NOT EXISTS login_attempts (
     attempt_id INTEGER PRIMARY KEY AUTOINCREMENT,
     login_key  TEXT NOT NULL,
     client     TEXT NOT NULL,
     at         TEXT NOT NULL,
-    -- pending while the code is being compared, then failed or ok. A cleared row
-    -- no longer counts: a correct code clears its own address's failures.
+    -- pending while the secret is being compared, then failed or ok; registered
+    -- for an account created. A cleared row no longer counts: a correct password
+    -- or code clears its own address's failures.
     outcome    TEXT NOT NULL
 );
 
@@ -119,7 +142,7 @@ CREATE INDEX IF NOT EXISTS idx_login_attempts_key ON login_attempts(login_key, a
 CREATE INDEX IF NOT EXISTS idx_login_attempts_client ON login_attempts(client, at);
 """
 
-# Every access code has this shape: a fixed prefix and two groups of four. Short
+# Every setup code has this shape: a fixed prefix and two groups of four. Short
 # enough to read out across a desk, and nothing like a password anybody already has.
 ACCESS_CODE_SHAPE = re.compile(r"EDU-[A-Z0-9]{4}-[A-Z0-9]{4}")
 # What an issued code is drawn from. No 0/O and no 1/I/L, so a code copied off a
@@ -127,65 +150,131 @@ ACCESS_CODE_SHAPE = re.compile(r"EDU-[A-Z0-9]{4}-[A-Z0-9]{4}")
 # which the lockout below turns into a search nobody finishes.
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 CODE_BODY_LENGTH = 8
-# A registration number, or a short staff ID such as "hod.cse".
+# A University registration number - a student's has 8 digits, a teacher's or a
+# Head's fewer (30648) - or a short ID such as "hod.cse" for a test account.
 LOGIN_ID_SHAPE = re.compile(r"[a-z0-9][a-z0-9._-]{2,39}")
+# What a student may create an account under: a student's registration number, which
+# has exactly 8 digits. Staff numbers are shorter and staff IDs may hold letters, so no
+# student can claim a teacher's or a Head's number before the Internal Team adds them.
+REGISTRATION_NUMBER_SHAPE = re.compile(r"[0-9]{8}")
 
-# Wrong codes from one network address against one login ID before that address
-# is locked out of that ID. Keyed on the pair, not the ID alone: a lock that any
+# Wrong tries from one network address against one login ID before that address is
+# locked out of that ID. Keyed on the pair, not the ID alone: a lock that any
 # stranger can trigger is a way to keep the Head of Department out of the portal
-# during a review, and "five wrong codes" is all it would take.
+# during a review, and "five wrong passwords" is all it would take.
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_MINUTES = 15
-# Wrong codes against one login ID from every address together. Past this the ID is
-# locked everywhere and the Internal Team is told: many addresses trying one ID is
-# a distributed guess, and the per-address lock alone would let it continue.
+# Wrong tries against one login ID from every address together. Past this the ID is
+# locked everywhere and the Internal Team is told: many addresses trying one ID is a
+# distributed guess, and the per-address lock alone would let it continue.
 MAX_FAILED_PER_ACCOUNT = 30
 ACCOUNT_LOCK_MINUTES = 60
-# Wrong codes from one address across every login ID. Past this the address is
+# Wrong tries from one address across every login ID. Past this the address is
 # refused for a while whatever ID it names: that is someone trying IDs, not a
 # person who mistyped their own.
 MAX_FAILED_PER_CLIENT = 20
+# Student accounts one address may create in an hour. High enough for a computer
+# lab behind one campus address, low enough that claiming registration numbers in
+# bulk is slow and shows in the security log.
+MAX_REGISTRATIONS_PER_CLIENT = 30
+REGISTRATION_WINDOW_MINUTES = 60
 # Attempt rows older than this are deleted. Longer than every window above.
 ATTEMPT_RETENTION_HOURS = 24
 
-# scrypt at the interactive-login setting from the scrypt paper: about 16 MB and a
-# few tens of milliseconds per check. Nothing to a person signing in; a great deal
-# to someone trying every code.
+# Setup codes: scrypt at the interactive-login setting from the scrypt paper, about
+# 16 MB and a few tens of milliseconds per check. A code is random, so this is
+# plenty; the lockout does the rest.
 SCRYPT_N = 2**14
 SCRYPT_R = 8
 SCRYPT_P = 1
 SCRYPT_LENGTH = 32
 SALT_BYTES = 16
 
+# Passwords are chosen by people, so they get the full cost. OWASP lists
+# N=2^15, r=8, p=3 as equal in work to N=2^17, r=8, p=1 at a quarter of the memory:
+# 32 MB and about a third of a second per check on the development laptop, so a
+# crowd signing in at once does not run the server out of memory. The cost is
+# stored with each hash, so raising it later re-hashes each password at its next
+# successful sign-in instead of locking anybody out.
+PASSWORD_SCHEME = "scrypt"
+PASSWORD_COST = (2**15, 8, 3)
+# Read at every hash, so the test suite can lower them for speed.
+PASSWORD_SCRYPT_N, PASSWORD_SCRYPT_R, PASSWORD_SCRYPT_P = PASSWORD_COST
+# Bounds on a stored cost before it is used, so a damaged row cannot ask the server
+# for gigabytes.
+MAX_STORED_N = 2**20
+MAX_STORED_R = 32
+MAX_STORED_P = 16
+PASSWORD_MIN = 8
+PASSWORD_MAX = 128
+# The passwords tried first by anybody guessing, as the lowercase string compared.
+# Short on purpose: the length rule already refuses most of the famous lists, and
+# this catches the eight-character favourites, including the local ones.
+COMMON_PASSWORDS = frozenset(
+    {
+        "00000000", "11111111", "11223344", "12121212", "12341234", "12344321",
+        "12345678", "123456789", "1234567890", "123123123", "87654321", "987654321",
+        "1q2w3e4r", "1qaz2wsx", "abc12345", "abcd1234", "abcdefgh", "asdf1234",
+        "asdfghjk", "asdfghjkl", "baseball", "changeme", "computer", "dragon123",
+        "football", "freedom1", "hello123", "iloveyou", "iloveyou1", "internet",
+        "letmein1", "monkey123", "passw0rd", "password", "password1", "password12",
+        "password123", "p@ssw0rd", "p@ssword", "princess", "qazwsx123", "qwerty12",
+        "qwerty123", "qwertyui", "qwertyuiop", "starwars", "sunshine", "superman",
+        "trustno1", "welcome1", "welcome123", "whatever", "zaq12wsx", "admin123",
+        "student1", "student123", "india123", "india@123", "bharat123", "lpu12345",
+        "lpu@1234", "lpu@12345", "lovely123", "lovely@123", "edurev123", "edurevolution",
+        "ums12345", "ums@1234",
+    }
+)
+
 MAX_NAME = 80
 MAX_DEPARTMENT = 120
 
 # Who sits on the Standing Committee. The designation is what the next desk reads,
 # so it is one of a fixed set rather than free text.
-COMMITTEE_DESIGNATIONS = ("Head of School", "Head of Department", "Faculty Member")
+COMMITTEE_DESIGNATIONS = ("Head of Department", "Faculty Member")
+# Designations a Committee account may keep but no new one is given. The Head of
+# School has a desk of their own now (Role.HOS); an account made before that keeps
+# its designation, because its history was decided under it.
+RETIRED_COMMITTEE_DESIGNATIONS = ("Head of School",)
 # Every other role has exactly one designation, set here rather than typed.
 FIXED_DESIGNATIONS: dict[Role, str] = {
     Role.STUDENT: "Student",
     Role.INCHARGE: "Category Incharge",
     Role.ADMIN: "Internal Team",
+    Role.HOS: "Head of School",
 }
 # Roles whose names another desk may be shown. A student's name reaches reviewers
 # through the nomination's stated identity, not through here.
-STAFF_ROLES = frozenset({Role.COMMITTEE, Role.INCHARGE, Role.ADMIN})
+STAFF_ROLES = frozenset({Role.COMMITTEE, Role.INCHARGE, Role.ADMIN, Role.HOS})
+# What each desk's tab on the sign-in page is called. The Committee's tab is named
+# for the Head of Department, who does its work (src/routing/).
+DESK_NAMES: dict[Role, str] = {
+    Role.STUDENT: "Student",
+    Role.COMMITTEE: "Head of Department",
+    Role.INCHARGE: "Category Incharge",
+    Role.HOS: "Head of School",
+    Role.ADMIN: "Internal Team",
+}
 
 NOT_A_CODE = (
-    "This box takes only the access code the Internal Team gave you, shaped like "
-    "EDU-4K7P-Q9XM. It is not your UMS password - never type that here."
+    "A setup code looks like EDU-4K7P-Q9XM. It comes from the Internal Team; your "
+    "password goes in the password box."
 )
-NO_MATCH = "That login ID and access code do not match."
+NO_MATCH = "That login ID and password do not match."
+NO_CODE_MATCH = "That login ID and setup code do not match."
 DEMO_SWITCHED_OFF = (
     "Demo accounts are switched off on this server. Ask the Internal Team for an "
-    "access code of your own."
+    "account of your own."
+)
+ALREADY_REGISTERED = (
+    "An account with this registration number already exists. Sign in instead, or "
+    "ask the Internal Team to reset its password if it is yours and you cannot."
 )
 
 TOO_MANY_FROM_HERE = (
-    "Too many sign-in attempts from this device. Wait {minutes} minute{plural} and "
-    "try again, or ask the Internal Team for help."
+    "Too many attempts from this device. Wait {minutes} minute{plural} and try "
+    "again, or ask the Internal Team for help."
 )
 
 DEMO_ENV = "PORTAL_DEMO_ACCOUNTS"
@@ -266,7 +355,7 @@ def login_key(raw: str) -> str:
 
 
 def issue_code() -> str:
-    """A fresh access code from the unambiguous alphabet, drawn with ``secrets``."""
+    """A fresh setup code from the unambiguous alphabet, drawn with ``secrets``."""
     body = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_BODY_LENGTH))
     return f"EDU-{body[:4]}-{body[4:]}"
 
@@ -306,13 +395,141 @@ _DUMMY_SALT = secrets.token_bytes(SALT_BYTES)
 
 
 # ---------------------------------------------------------------------------
+# Passwords
+# ---------------------------------------------------------------------------
+
+
+def _scrypt_memory(n: int, r: int) -> int:
+    """The memory ceiling scrypt needs for this cost, with room to spare.
+
+    OpenSSL refuses anything over 32 MB unless told otherwise, and the password cost
+    needs exactly that much and a little more.
+    """
+    return 2 * 128 * r * n + (1 << 20)
+
+
+def _password_digest(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
+    """scrypt of one normalised password under one salt and cost."""
+    return hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=n,
+        r=r,
+        p=p,
+        dklen=SCRYPT_LENGTH,
+        maxmem=_scrypt_memory(n, r),
+    )
+
+
+def normalise_password(raw: str) -> str:
+    """The password as it is hashed: Unicode NFKC, as NIST SP 800-63B asks.
+
+    Two keyboards can type the same character as different code points; without
+    this, a password set on a phone could fail on a laptop.
+    """
+    return unicodedata.normalize("NFKC", raw)
+
+
+def hash_password(password: str) -> str:
+    """The stored form of a password: scheme, cost, salt and hash, joined by "$"."""
+    salt = secrets.token_bytes(SALT_BYTES)
+    n, r, p = PASSWORD_SCRYPT_N, PASSWORD_SCRYPT_R, PASSWORD_SCRYPT_P
+    digest = _password_digest(normalise_password(password), salt, n, r, p)
+    return f"{PASSWORD_SCHEME}${n}${r}${p}${salt.hex()}${digest.hex()}"
+
+
+def _stored_cost(stored: str) -> tuple[int, int, int, bytes, str] | None:
+    """The cost, salt and hash inside a stored password, or None when it is not one."""
+    parts = stored.split("$")
+    if len(parts) != 6 or parts[0] != PASSWORD_SCHEME:
+        return None
+    try:
+        n, r, p = int(parts[1]), int(parts[2]), int(parts[3])
+        salt = bytes.fromhex(parts[4])
+    except ValueError:
+        return None
+    sane = (
+        1 < n <= MAX_STORED_N
+        and n & (n - 1) == 0  # scrypt's N is a power of two
+        and 0 < r <= MAX_STORED_R
+        and 0 < p <= MAX_STORED_P
+        and len(parts[5]) == 2 * SCRYPT_LENGTH
+    )
+    return (n, r, p, salt, parts[5]) if sane else None
+
+
+def verify_password(password: str, stored: str) -> bool:
+    """Whether ``password`` is the one ``stored`` was made from. Constant time."""
+    cost = _stored_cost(stored)
+    if cost is None:
+        burn_password_time(password)
+        return False
+    n, r, p, salt, expected = cost
+    digest = _password_digest(normalise_password(password), salt, n, r, p)
+    return hmac.compare_digest(digest.hex(), expected)
+
+
+def password_needs_rehash(stored: str) -> bool:
+    """Whether a stored password was hashed at a cost other than today's."""
+    cost = _stored_cost(stored)
+    return cost is None or cost[:3] != (PASSWORD_SCRYPT_N, PASSWORD_SCRYPT_R, PASSWORD_SCRYPT_P)
+
+
+def burn_password_time(password: str) -> None:
+    """Spend what checking a real password costs, and match nothing.
+
+    Used when there is no password to check - an unknown login ID, or an account
+    whose password is not set yet - so that answer cannot be told apart from a
+    wrong password by how long it took.
+    """
+    _password_digest(
+        normalise_password(password)[: PASSWORD_MAX * 4],
+        _DUMMY_SALT,
+        PASSWORD_SCRYPT_N,
+        PASSWORD_SCRYPT_R,
+        PASSWORD_SCRYPT_P,
+    )
+
+
+def check_password(password: str, login_id: str) -> str:
+    """The password as it will be hashed, or the rule it breaks.
+
+    Length, not the login ID, not one of the most common passwords, and not a
+    single character or two repeated. Nothing about symbols or capitals: those
+    rules make passwords harder to remember, not harder to guess (NIST SP 800-63B).
+    """
+    normalised = normalise_password(password)
+    if len(normalised) < PASSWORD_MIN or not normalised.strip():
+        raise AccountValidationError(
+            "password", f"A password needs at least {PASSWORD_MIN} characters."
+        )
+    if len(normalised) > PASSWORD_MAX:
+        raise AccountValidationError(
+            "password", f"A password can be at most {PASSWORD_MAX} characters."
+        )
+    folded = normalised.lower()
+    typed_id = login_id.strip().lower()
+    if len(typed_id) >= 4 and typed_id in folded:
+        raise AccountValidationError(
+            "password", "A password must not contain your registration number."
+        )
+    if folded in COMMON_PASSWORDS or len(set(folded)) <= 2:
+        raise AccountValidationError(
+            "password",
+            "That password is one of the first anybody would try. Choose a longer or "
+            "less common one - a short phrase works well.",
+        )
+    return normalised
+
+
+# ---------------------------------------------------------------------------
 # What an account is
 # ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class Account:
-    """One person who may sign in. Never carries the code or its hash."""
+    """One person who may sign in. Never carries a password, a code or their hashes."""
 
     login_id: str
     role: Role
@@ -328,6 +545,12 @@ class Account:
     code_issued_at: str
     created_at: str
     updated_at: str
+    # Whether a password has been chosen, and when. False for a staff account the
+    # Internal Team made that has not been activated yet, and after a reset.
+    has_password: bool = False
+    password_set_at: str = ""
+    # Whether a setup code is waiting to be used.
+    code_outstanding: bool = False
 
     def card(self) -> dict[str, Any]:
         """What another desk may be shown about this person."""
@@ -339,11 +562,11 @@ class Account:
         }
 
     def locked(self, now: datetime | None = None) -> bool:
-        """Whether wrong codes have locked this account for now."""
+        """Whether wrong tries have locked this account for now."""
         return bool(self.locked_until) and self.locked_until > _stamp(now)
 
     def to_json(self) -> dict[str, Any]:
-        """The Internal Team's view of the account. No code, no hash, no salt."""
+        """The Internal Team's view of the account. No password, code, hash or salt."""
         return {
             "login_id": self.login_id,
             "role": self.role.value,
@@ -358,7 +581,10 @@ class Account:
             "is_demo": self.is_demo,
             "locked": self.locked(),
             "locked_until": self.locked_until or None,
-            "code_issued_at": self.code_issued_at,
+            "code_issued_at": self.code_issued_at or None,
+            "code_outstanding": self.code_outstanding,
+            "password_set": self.has_password,
+            "password_set_at": self.password_set_at or None,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }
@@ -369,15 +595,34 @@ class AccountError(Exception):
 
 
 class NotAnAccessCode(AccountError):
-    """What was typed is not shaped like a code. It was not hashed or kept."""
+    """What was typed is not shaped like a setup code. It was not hashed or kept."""
 
 
 class SignInRefused(AccountError):
-    """Wrong code, unknown ID, disabled account or switched-off demo account."""
+    """Wrong password or code, unknown ID, disabled account or switched-off demo account."""
+
+
+class WrongDesk(AccountError):
+    """The secret was right, but the account belongs to another desk's tab.
+
+    Said plainly, because only the account's holder can get this far: whoever
+    typed the right password or code already knows whose account it is.
+    """
+
+    def __init__(self, desk: Role) -> None:
+        self.desk = desk
+        super().__init__(
+            f"This is a {DESK_NAMES[desk]} account. Switch to the {DESK_NAMES[desk]} "
+            "tab and try again."
+        )
+
+
+class AccountExists(AccountError):
+    """A student tried to create an account under a registration number already taken."""
 
 
 class LockedOut(AccountError):
-    """Too many wrong codes. Carries when the lock lifts."""
+    """Too many wrong tries. Carries when the lock lifts."""
 
     def __init__(self, until: str, *, from_here: bool = False) -> None:
         self.until = until
@@ -389,8 +634,8 @@ class LockedOut(AccountError):
             message = TOO_MANY_FROM_HERE.format(minutes=minutes, plural=plural)
         else:
             message = (
-                f"Too many wrong codes for this login ID. Try again in {minutes} "
-                f"minute{plural}, or ask the Internal Team to issue a new code."
+                f"Too many wrong tries for this login ID. Try again in {minutes} "
+                f"minute{plural}, or ask the Internal Team for a new setup code."
             )
         super().__init__(message)
 
@@ -430,6 +675,9 @@ def _to_account(row: sqlite3.Row) -> Account:
         code_issued_at=row["code_issued_at"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
+        has_password=bool(row["password_hash"]),
+        password_set_at=row["password_set_at"],
+        code_outstanding=bool(row["code_hash"]),
     )
 
 
@@ -451,22 +699,36 @@ def validate_account(
     designation: str,
     department: str,
     category: Category | None,
+    *,
+    kept_designation: str = "",
 ) -> tuple[str, str, str, Category | None]:
     """The fields as they will be stored, or the first thing wrong with them.
 
     The designation is fixed for every role but the Committee, where it is one of
     ``COMMITTEE_DESIGNATIONS`` - it is what the Category Incharge will read, so it
-    cannot be free text. Only an Incharge carries a category, and an Incharge must.
+    cannot be free text. ``kept_designation`` is the one an existing account already
+    holds: a retired designation stays valid on the account that has it, and is
+    offered to nobody new. Only an Incharge carries a category, and an Incharge must.
     """
-    name = _clean_text(display_name, "display_name", required=True, limit=MAX_NAME)
+    # A student who created their own account gave only a registration number, so a
+    # student's name may be empty; every staff account names its holder, because
+    # the next desk reads that name.
+    name = _clean_text(
+        display_name, "display_name", required=role is not Role.STUDENT, limit=MAX_NAME
+    )
     unit = _clean_text(department, "department", required=False, limit=MAX_DEPARTMENT)
 
     if role is Role.COMMITTEE:
-        if designation not in COMMITTEE_DESIGNATIONS:
-            raise AccountValidationError(
-                "designation",
-                "A Standing Committee member is one of: " + ", ".join(COMMITTEE_DESIGNATIONS) + ".",
+        kept = designation == kept_designation and designation in RETIRED_COMMITTEE_DESIGNATIONS
+        if designation not in COMMITTEE_DESIGNATIONS and not kept:
+            message = (
+                "A Standing Committee member is one of: "
+                + ", ".join(COMMITTEE_DESIGNATIONS)
+                + "."
             )
+            if designation in RETIRED_COMMITTEE_DESIGNATIONS:
+                message += " A Head of School has a desk of their own: add them as Head of School."
+            raise AccountValidationError("designation", message)
         title = designation
     else:
         title = FIXED_DESIGNATIONS[role]
@@ -583,15 +845,15 @@ DEMO_ACCOUNTS: tuple[DemoAccount, ...] = (
     ),
 )
 
-_DEMO_BY_LOGIN = {item.login_id: item for item in DEMO_ACCOUNTS}
 # The start of a new account's handle, by desk. The rest is random.
 HANDLE_PREFIXES = {
     Role.STUDENT: "anon",
     Role.COMMITTEE: "sc",
     Role.INCHARGE: "incharge",
     Role.ADMIN: "team",
+    Role.HOS: "hos",
 }
-_ROLE_ORDER = {Role.STUDENT: 0, Role.COMMITTEE: 1, Role.INCHARGE: 2, Role.ADMIN: 3}
+_ROLE_ORDER = {Role.STUDENT: 0, Role.COMMITTEE: 1, Role.INCHARGE: 2, Role.HOS: 3, Role.ADMIN: 4}
 
 
 # ---------------------------------------------------------------------------
@@ -605,8 +867,25 @@ class AccountDirectory:
     def __init__(self, store: Store) -> None:
         self.store = store
         self._connection.executescript(SCHEMA)
+        self._add_password_columns()
         if demo_accounts_enabled():
             self.seed_demo()
+
+    def _add_password_columns(self) -> None:
+        """Bring an accounts table written before passwords up to date. Idempotent.
+
+        Every existing account gets an empty password: its holder sets one with the
+        setup code they already have, or with a new one from the Internal Team.
+        Nothing else about the account changes.
+        """
+        present = {row["name"] for row in self._connection.execute("PRAGMA table_info(accounts)")}
+        with self._connection:
+            for column in ("password_hash", "password_set_at"):
+                if column not in present:
+                    logger.info("Adding the %s column to an existing accounts table.", column)
+                    self._connection.execute(
+                        f"ALTER TABLE accounts ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
+                    )
 
     @property
     def _connection(self) -> sqlite3.Connection:
@@ -659,37 +938,6 @@ class AccountDirectory:
         if created:
             logger.info("Seeded %d demo accounts.", created)
         return created
-
-    def demo_listing(self) -> list[dict[str, Any]]:
-        """The demo accounts that still sign in with their published code.
-
-        For the sign-in screen's helper. Empty when demo accounts are switched off,
-        and an account drops out of it the moment it is disabled or given a code of
-        its own - that code is not published, so it is not listed.
-        """
-        if not demo_accounts_enabled():
-            return []
-        listing = []
-        for account in self.list_all():
-            spec = _DEMO_BY_LOGIN.get(account.login_id)
-            if spec is None or not account.is_demo or not account.is_active:
-                continue
-            if not demo_allows(account.role):
-                continue
-            listing.append(
-                {
-                    "login_id": account.login_id,
-                    "access_code": spec.access_code,
-                    "role": account.role.value,
-                    "role_label": ROLE_LABELS[account.role],
-                    "display_name": account.display_name,
-                    "designation": account.designation,
-                    "category_label": (
-                        CATEGORY_LABELS[account.category] if account.category else None
-                    ),
-                }
-            )
-        return listing
 
     # -- reads ---------------------------------------------------------------
 
@@ -754,21 +1002,74 @@ class AccountDirectory:
 
     # -- signing in ----------------------------------------------------------
 
-    def authenticate(self, login_id: str, access_code: str, client: str = "") -> Account:
-        """The account these credentials open, or the reason they open nothing.
+    def authenticate(
+        self, role: Role, login_id: str, password: str, client: str = ""
+    ) -> Account:
+        """The account this password opens on this desk's tab, or why it opens nothing.
 
-        The code's shape is checked first and on its own. Something that is not a
-        code - a UMS password, most likely - is refused there, before it is hashed,
-        compared or written anywhere.
-
-        Then the attempt is counted, and only then compared. Counting first is what
+        The attempt is counted first, and only then compared. Counting first is what
         makes the limits hold against a burst: fifty requests sent in the same
-        instant are fifty rows, so the sixth one is refused before its code is ever
-        looked at, where counting afterwards would have let all fifty through. An
-        unknown login ID is counted and locked exactly like a real one, so neither
-        the answer nor the lockout tells anyone which IDs exist.
+        instant are fifty rows, so the sixth one is refused before its password is
+        ever looked at, where counting afterwards would have let all fifty through.
+        An unknown login ID, and an account with no password yet, are counted and
+        cost exactly what a wrong password does, so neither the answer, the time it
+        took nor the lockout tells anyone which IDs exist.
+
+        A right password on the wrong desk's tab opens nothing either, but says which
+        tab to use: only the account's holder can get that far.
         """
-        code = normalise_code(access_code)
+        where = security_log.clean(client, 64) or "unknown"
+        key = login_key(login_id)
+        account = self.get(login_id)
+        attempt = self._reserve_attempt(key, where, account)
+
+        matched = False
+        stored = ""
+        try:
+            if account is not None:
+                stored = self._secret_row(account)["password_hash"]
+            if stored:
+                matched = verify_password(password, stored)
+            else:
+                burn_password_time(password)
+        finally:
+            if not matched:
+                self._record_failure(account, key, where, attempt)
+
+        if not matched:
+            raise SignInRefused(NO_MATCH)
+        assert account is not None  # matched implies an account
+        self._admit(account, attempt, key, where, desk=role)
+
+        if password_needs_rehash(stored):
+            # Hashed at an older cost. Re-hash now, while the password is in hand;
+            # compared against the stored value so a reset made meanwhile wins.
+            with self._connection as connection:
+                connection.execute(
+                    "UPDATE accounts SET password_hash = ?"
+                    " WHERE login_id = ? AND password_hash = ?",
+                    (hash_password(password), account.login_id, stored),
+                )
+        return account
+
+    def activate(
+        self, role: Role, login_id: str, setup_code: str, password: str, client: str = ""
+    ) -> Account:
+        """Choose a password with a one-time setup code, and return the account.
+
+        How every staff account is first opened, and how anybody's forgotten password
+        is replaced: the Internal Team issues the code, the person uses it here once.
+        The new password is checked against the rules before anything is counted -
+        breaking a rule says nothing about any account. The code's shape is checked
+        next, so a password typed into the code box is refused before it is hashed,
+        compared or written anywhere. Then the attempt is counted, against the same
+        limits as passwords, and only then compared.
+
+        The code is spent in the same write that sets the password, and that write
+        names the code it matched: two requests racing with one code cannot both win.
+        """
+        chosen = check_password(password, login_id)
+        code = normalise_code(setup_code)
         if code is None:
             raise NotAnAccessCode(NOT_A_CODE)
 
@@ -778,46 +1079,177 @@ class AccountDirectory:
         attempt = self._reserve_attempt(key, where, account)
 
         matched = False
+        spent = ""
         try:
-            if account is None:
+            if account is not None:
+                row = self._secret_row(account)
+                spent = row["code_hash"]
+                if spent:
+                    matched = _matches(code, row["code_salt"], spent)
+            if not spent:
                 _digest(code, _DUMMY_SALT)  # the same cost as a wrong code
-            else:
-                row = self._connection.execute(
-                    "SELECT code_salt, code_hash FROM accounts WHERE login_id = ?",
-                    (account.login_id,),
-                ).fetchone()
-                matched = _matches(code, row["code_salt"], row["code_hash"])
         finally:
             if not matched:
                 self._record_failure(account, key, where, attempt)
 
         if not matched:
-            raise SignInRefused(NO_MATCH)
+            raise SignInRefused(NO_CODE_MATCH)
         assert account is not None  # matched implies an account
+        self._admit(account, attempt, key, where, desk=role)
+
+        sealed = hash_password(chosen)
+        stamp = _stamp()
+        with self._connection as connection:
+            written = connection.execute(
+                "UPDATE accounts SET password_hash = ?, password_set_at = ?, code_salt = '',"
+                " code_hash = '', failed_attempts = 0, locked_until = '', updated_at = ?"
+                " WHERE login_id = ? AND code_hash = ?",
+                (sealed, stamp, stamp, account.login_id, spent),
+            ).rowcount
+            if written == 1:
+                self._audit(
+                    account.login_id, "password_set", account.role.value, account.subject_id,
+                    "with a setup code",
+                )
+        if written != 1:
+            raise SignInRefused(NO_CODE_MATCH)
+        security_log.record(
+            "password_set",
+            severity=security_log.INFO,
+            client=where,
+            subject=f"{account.role.value}:{account.subject_id}",
+            detail=f"{account.login_id} chose a password with a setup code",
+        )
+        return self._require(account.login_id)
+
+    def register_student(self, login_id: str, password: str, client: str = "") -> Account:
+        """Create a student's own account from a registration number and a password.
+
+        Only a student's 8-digit registration number is accepted, so no staff
+        number or ID can be claimed this way. Nothing here proves the number is the
+        student's own - that proof is UMS's, and arrives when the University connects
+        UMS sign-in. What this does instead: one address may create only so many
+        accounts an hour, each creation is in the security log, and the Internal Team
+        can reset an account whose rightful holder turns up.
+        """
+        typed = login_id.strip()
+        if not REGISTRATION_NUMBER_SHAPE.fullmatch(typed):
+            raise AccountValidationError(
+                "login_id",
+                "A student registration number has 8 digits, like 12416912. Staff "
+                "accounts are added by the Internal Team.",
+            )
+        chosen = check_password(password, typed)
+        where = security_log.clean(client, 64) or "unknown"
+
+        # Cheap refusals first, before a third of a second goes on hashing. Both are
+        # asked again inside the write below, which is the answer that counts.
+        with self._connection as connection:
+            self._refuse_registration(connection, typed, where)
+        sealed = hash_password(chosen)
+
+        stamp = _stamp()
+        connection = self._begin_immediate()
+        try:
+            self._refuse_registration(connection, typed, where)
+            handle = self._new_handle(Role.STUDENT)
+            connection.execute(
+                "INSERT INTO accounts (login_id, role, subject_id, display_name, designation,"
+                " department, category, code_salt, code_hash, code_issued_at, password_hash,"
+                " password_set_at, is_active, is_demo, created_at, updated_at)"
+                " VALUES (?, ?, ?, '', ?, '', '', '', '', '', ?, ?, 1, 0, ?, ?)",
+                (
+                    typed, Role.STUDENT.value, handle, FIXED_DESIGNATIONS[Role.STUDENT],
+                    sealed, stamp, stamp, stamp,
+                ),
+            )
+            connection.execute(
+                "INSERT INTO login_attempts (login_key, client, at, outcome)"
+                " VALUES (?, ?, ?, 'registered')",
+                (login_key(typed), where, stamp),
+            )
+            self._audit(
+                typed, "registered", Role.STUDENT.value, handle, "created their own account"
+            )
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+        security_log.record(
+            "account_registered",
+            severity=security_log.INFO,
+            client=where,
+            subject=f"{Role.STUDENT.value}:{handle}",
+            detail="a student created their own account",
+        )
+        return self._require(typed)
+
+    def _refuse_registration(
+        self, connection: sqlite3.Connection, login_id: str, client: str
+    ) -> None:
+        """Raise when this address has created its hour's accounts, or the ID is taken."""
+        now = datetime.now(UTC)
+        until = self._lock_from(
+            connection,
+            "SELECT at FROM login_attempts WHERE client = ? AND outcome = 'registered'"
+            " AND at > ? ORDER BY at DESC LIMIT 1 OFFSET ?",
+            (client, _stamp(now - timedelta(minutes=REGISTRATION_WINDOW_MINUTES)),
+             MAX_REGISTRATIONS_PER_CLIENT - 1),
+            timedelta(minutes=REGISTRATION_WINDOW_MINUTES),
+        )
+        if until is not None:
+            raise LockedOut(until, from_here=True)
+        taken = connection.execute(
+            "SELECT 1 FROM accounts WHERE login_id = ?", (login_id,)
+        ).fetchone()
+        if taken is not None:
+            raise AccountExists(ALREADY_REGISTERED)
+
+    def _secret_row(self, account: Account) -> sqlite3.Row:
+        """The stored hashes behind one account, read at the moment of comparing."""
+        return self._connection.execute(
+            "SELECT code_salt, code_hash, password_hash FROM accounts WHERE login_id = ?",
+            (account.login_id,),
+        ).fetchone()
+
+    def _admit(
+        self,
+        account: Account,
+        attempt: int,
+        key: str,
+        client: str,
+        *,
+        desk: Role | None = None,
+    ) -> None:
+        """Let a matched secret through, or say why the account still may not enter.
+
+        A disabled account gets the same answer as a wrong secret. A demo account on
+        a server with demo accounts switched off is told so. An account on the wrong
+        desk's tab is told which tab is its own. Anything that gets through clears
+        this address's wrong tries - other addresses' stay counted: somebody else
+        guessing is not answered by this person signing in.
+        """
         if not account.is_active:
             self._settle(attempt, "refused")
             raise SignInRefused(NO_MATCH)
         if account.is_demo and not demo_allows(account.role):
             self._settle(attempt, "refused")
             raise SignInRefused(DEMO_SWITCHED_OFF)
-
         with self._connection as connection:
             connection.execute(
                 "UPDATE login_attempts SET outcome = 'ok' WHERE attempt_id = ?", (attempt,)
             )
-            # A correct code clears this address's own wrong ones. Other addresses'
-            # stay counted: someone else guessing is not answered by this person
-            # signing in.
             connection.execute(
                 "UPDATE login_attempts SET outcome = 'cleared'"
                 " WHERE login_key = ? AND client = ? AND outcome = 'failed'",
-                (key, where),
+                (key, client),
             )
             connection.execute(
                 "UPDATE accounts SET failed_attempts = 0 WHERE login_id = ?",
                 (account.login_id,),
             )
-        return account
+        if desk is not None and desk is not account.role:
+            raise WrongDesk(account.role)
 
     # -- counting attempts ----------------------------------------------------
 
@@ -836,7 +1268,7 @@ class AccountDirectory:
     def _reserve_attempt(self, key: str, client: str, account: Account | None) -> int:
         """Write a pending attempt and return its id, or raise LockedOut first.
 
-        Three limits, each a count of wrong codes (a pending attempt counts as one
+        Three limits, each a count of wrong tries (a pending attempt counts as one
         until it is settled): this address against this login ID, this login ID
         from everywhere, and this address against every login ID.
         """
@@ -934,7 +1366,7 @@ class AccountDirectory:
     def _record_failure(
         self, account: Account | None, key: str, client: str, attempt: int
     ) -> None:
-        """Count one wrong code, and say so when it reaches a limit.
+        """Count one wrong password or code, and say so when it reaches a limit.
 
         The counts that decide are the attempt rows. What is written here besides is
         what a person reads: the account's audit history, and the security log.
@@ -971,7 +1403,7 @@ class AccountDirectory:
                     until = _stamp(now + timedelta(minutes=LOCKOUT_MINUTES))
                     self._audit(
                         account.login_id, "locked", SYSTEM_ACTOR, SYSTEM_ACTOR,
-                        f"{MAX_FAILED_ATTEMPTS} wrong codes from {client}; locked there "
+                        f"{MAX_FAILED_ATTEMPTS} wrong tries from {client}; locked there "
                         f"until {until}",
                     )
                 if everywhere == MAX_FAILED_PER_ACCOUNT:
@@ -982,7 +1414,7 @@ class AccountDirectory:
                     )
                     self._audit(
                         account.login_id, "locked", SYSTEM_ACTOR, SYSTEM_ACTOR,
-                        f"{MAX_FAILED_PER_ACCOUNT} wrong codes from several addresses; "
+                        f"{MAX_FAILED_PER_ACCOUNT} wrong tries from several addresses; "
                         f"locked everywhere until {until}",
                     )
 
@@ -990,23 +1422,24 @@ class AccountDirectory:
         if pair == MAX_FAILED_ATTEMPTS:
             security_log.record(
                 "sign_in_locked", client=client, subject=who,
-                detail=f"{MAX_FAILED_ATTEMPTS} wrong codes for {who} from this address",
+                detail=f"{MAX_FAILED_ATTEMPTS} wrong tries for {who} from this address",
             )
         if everywhere == MAX_FAILED_PER_ACCOUNT:
             security_log.record(
                 "account_locked", severity=security_log.CRITICAL, client=client, subject=who,
-                detail=f"{MAX_FAILED_PER_ACCOUNT} wrong codes for {who} from several addresses "
-                "within an hour: a distributed guess. Locked everywhere; a new code lifts it.",
+                detail=f"{MAX_FAILED_PER_ACCOUNT} wrong tries for {who} from several addresses "
+                "within an hour: a distributed guess. Locked everywhere; a new setup code "
+                "lifts it.",
             )
         if from_here == MAX_FAILED_PER_CLIENT:
             security_log.record(
                 "address_throttled", severity=security_log.CRITICAL, client=client,
-                detail=f"{MAX_FAILED_PER_CLIENT} wrong codes from this address across login IDs",
+                detail=f"{MAX_FAILED_PER_CLIENT} wrong tries from this address across login IDs",
             )
         if pair < MAX_FAILED_ATTEMPTS:
             security_log.record(
                 "sign_in_failed", severity=security_log.INFO, client=client, subject=who,
-                detail=f"a wrong code for {who}",
+                detail=f"a wrong password or code for {who}",
             )
 
     # -- the Internal Team's changes ---------------------------------------
@@ -1022,7 +1455,10 @@ class AccountDirectory:
         category: Category | None = None,
         actor_id: str,
     ) -> tuple[Account, str]:
-        """Add a person and issue their first code. The code is returned once, here."""
+        """Add a person and issue their one-time setup code, returned once, here.
+
+        The account has no password until its holder uses the code to choose one.
+        """
         folded = normalise_login_id(login_id)
         if folded is None:
             raise AccountValidationError(
@@ -1087,6 +1523,7 @@ class AccountDirectory:
             account.designation if designation is None else designation,
             account.department if department is None else department,
             account.category,
+            kept_designation=account.designation,
         )
         changes = [
             (column, before, after)
@@ -1112,10 +1549,12 @@ class AccountDirectory:
         return self._require(account.login_id)
 
     def reissue(self, login_id: str, *, actor_id: str) -> tuple[Account, str]:
-        """Replace an account's code, lift any lock, and end its open sessions.
+        """Reset an account: a new setup code, no password, no lock, no open session.
 
-        The new code is returned once. A demo account stops being one here: its
-        code is no longer the published one.
+        What the Internal Team does for a forgotten password, a lost setup code, or an
+        account somebody else has been using. The new code is returned once; the
+        holder uses it to choose a new password. A demo account stops being one here:
+        its code is no longer the published one.
         """
         account = self._require(login_id)
         code = issue_code()
@@ -1124,14 +1563,16 @@ class AccountDirectory:
         with self._connection:
             self._connection.execute(
                 "UPDATE accounts SET code_salt = ?, code_hash = ?, code_issued_at = ?,"
-                " is_demo = 0, failed_attempts = 0, locked_until = '', updated_at = ?"
+                " password_hash = '', password_set_at = '', is_demo = 0,"
+                " failed_attempts = 0, locked_until = '', updated_at = ?"
                 " WHERE login_id = ?",
                 (salt, digest, stamp, stamp, account.login_id),
             )
-            # Every lock on this ID lifts with the old code: whatever was being
+            # Every lock on this ID lifts with the old password: whatever was being
             # guessed no longer opens anything.
             self._connection.execute(
-                "DELETE FROM login_attempts WHERE login_key = ?", (login_key(account.login_id),)
+                "DELETE FROM login_attempts WHERE login_key = ? AND outcome != 'registered'",
+                (login_key(account.login_id),),
             )
             self._close_sessions(account)
             self._audit(account.login_id, "code_issued", Role.ADMIN.value, actor_id)

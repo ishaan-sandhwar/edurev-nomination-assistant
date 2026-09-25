@@ -241,7 +241,10 @@ CREATE TABLE IF NOT EXISTS sessions (
     category   TEXT NOT NULL DEFAULT '',
     opened_at  TEXT NOT NULL,
     last_seen  TEXT NOT NULL DEFAULT '',
-    expires_at TEXT NOT NULL DEFAULT ''
+    expires_at TEXT NOT NULL DEFAULT '',
+    -- Empty while the session is open. Set when a newer sign-in to the same account
+    -- ended it: the token no longer works, and the reason is what its tab is told.
+    ended_reason TEXT NOT NULL DEFAULT ''
 );
 
 -- The benefit catalogue the internal team maintains (src/admin/).
@@ -308,9 +311,12 @@ SESSION_MAX_HOURS = 12
 # last_seen is written at most this often, so a tab polling every four seconds
 # costs one write a minute rather than fifteen.
 SESSION_TOUCH_SECONDS = 60
-# Sign-ins one account may hold open at once. Several tabs is normal; hundreds is a
-# script, and the oldest are closed to make room rather than the table growing.
+# Sessions one handle may hold open at once through the developer door, which the
+# test suite uses. A real sign-in is exclusive: it ends the account's other sessions.
 MAX_SESSIONS_PER_ACCOUNT = 20
+# Why a session that still has a row stopped working. The row is kept until it would
+# have expired anyway, so the window left behind can be told what happened.
+SIGNED_IN_ELSEWHERE = "signed_in_elsewhere"
 
 IDLE_ENV = "PORTAL_SESSION_IDLE_MINUTES"
 LIFETIME_ENV = "PORTAL_SESSION_MAX_HOURS"
@@ -528,7 +534,7 @@ class Store:
             connection.execute(
                 "ALTER TABLE sessions ADD COLUMN category TEXT NOT NULL DEFAULT ''"
             )
-        for column in ("last_seen", "expires_at"):
+        for column in ("last_seen", "expires_at", "ended_reason"):
             if column not in in_sessions:
                 logger.info("Adding the %s column to an existing sessions table.", column)
                 connection.execute(
@@ -617,14 +623,23 @@ class Store:
     # -- sessions ----------------------------------------------------------
 
     def open_session(
-        self, role: Role, subject_id: str, category: Category | None = None
+        self,
+        role: Role,
+        subject_id: str,
+        category: Category | None = None,
+        *,
+        exclusive: bool = False,
     ) -> Session:
-        """Issue a token for a role. No code reaches this method and none is stored.
+        """Issue a token for a role. No password or code reaches this method.
 
-        Who is acting is settled before this is called: POST /api/login checks an
-        access code against src/workflow/accounts.py first, and the developer door
-        (PORTAL_OPEN_SIGN_IN) takes the caller's word. design rules §2, rule 5: the
-        system never collects UMS credentials and never authenticates into UMS.
+        Who is acting is settled before this is called: POST /api/login checks a
+        password against src/workflow/accounts.py first, and the developer door
+        (PORTAL_OPEN_SIGN_IN) takes the caller's word. Nothing here authenticates
+        into UMS (design rules §2, rules 4 and 5).
+
+        ``exclusive`` is how a real sign-in opens: every other open session of the
+        same account ends in the same write, marked so its window can be told it was
+        signed in somewhere else. One account, one live session.
 
         A Category Incharge must name the category they are holding, because
         there is one Incharge per category and a session that does not say which
@@ -651,6 +666,12 @@ class Store:
         stamp = opened.isoformat(timespec="seconds")
         expires = (opened + session_lifetime()).isoformat(timespec="seconds")
         with self._connection as connection:
+            if exclusive:
+                connection.execute(
+                    "UPDATE sessions SET ended_reason = ?"
+                    " WHERE role = ? AND subject_id = ? AND ended_reason = ''",
+                    (SIGNED_IN_ELSEWHERE, role.value, subject_id),
+                )
             connection.execute(
                 "INSERT INTO sessions (token, role, subject_id, category, opened_at,"
                 " last_seen, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -695,11 +716,11 @@ class Store:
             return None
         digest = token_digest(token)
         row = self._connection.execute(
-            "SELECT role, subject_id, category, last_seen, expires_at FROM sessions"
-            " WHERE token = ?",
+            "SELECT role, subject_id, category, last_seen, expires_at, ended_reason"
+            " FROM sessions WHERE token = ?",
             (digest,),
         ).fetchone()
-        if row is None:
+        if row is None or row["ended_reason"]:
             return None
 
         now = datetime.now(UTC)
@@ -724,6 +745,19 @@ class Store:
             subject_id=row["subject_id"],
             category=Category(held) if held else None,
         )
+
+    def session_end_reason(self, token: str) -> str | None:
+        """Why a token that no longer works stopped, when that is still known.
+
+        ``SIGNED_IN_ELSEWHERE`` for a session a newer sign-in ended; None when the
+        token was never issued, was signed out, or has aged out of the table.
+        """
+        if not token or len(token) > 256:
+            return None
+        row = self._connection.execute(
+            "SELECT ended_reason FROM sessions WHERE token = ?", (token_digest(token),)
+        ).fetchone()
+        return (row["ended_reason"] or None) if row is not None else None
 
     def close_session(self, token: str) -> None:
         """Forget a token."""

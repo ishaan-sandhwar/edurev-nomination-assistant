@@ -1,9 +1,11 @@
-"""Issue access codes from the server's own terminal.
+"""Issue one-time setup codes from the server's own terminal.
 
 With the published demo accounts switched off (the default), somebody has to hold
-the first Internal Team code, and the only place that can be trusted to hand one
-out is the machine the server runs on: whoever has a shell here already has the
-database. This is that door. Everything it does is also written to the account's
+the first Internal Team account, and the only place that can be trusted to create
+one is the machine the server runs on: whoever has a shell here already has the
+database. This is that door. It prints a one-time setup code; the person opens the
+sign-in page, picks their desk's tab, chooses "Create account" and uses the code
+once to choose their password. Everything it does is also written to the account's
 audit history, attributed to ``console``.
 
     python scripts/issue_access_code.py list
@@ -13,13 +15,17 @@ audit history, attributed to ``console``.
         --name "Dr. Neha Kapoor" --designation "Head of Department" --department "School of CSE"
     python scripts/issue_access_code.py create --role incharge --login-id incharge.grade \\
         --name "Grade Upgradation Incharge" --category grade_upgradation
-    python scripts/issue_access_code.py create --role student --login-id 12416912 --name "Ishaan"
+    python scripts/issue_access_code.py create --role hos --login-id hos.cse \\
+        --name "Head of School" --department "School of CSE"
     python scripts/issue_access_code.py reissue --login-id hod.cse
 
+Students normally create their own accounts on the sign-in page; ``create --role
+student`` is for a student the Internal Team sets up by hand.
+
 A code is printed once and stored only as a scrypt hash; nothing can read it back.
-``reissue`` replaces a code - a demo account given one stops being a demo account,
-because its code is no longer the published one - lifts any lock, and signs the
-account out everywhere.
+``reissue`` resets an account: a new setup code, the password cleared, any lock
+lifted, the account signed out everywhere. A demo account given one stops being a
+demo account, because its code is no longer the published one.
 
 The database is the one the server uses: ``NOMINATION_DB`` when set, otherwise
 ``outputs/nominations.sqlite``. Run this with the same environment as the server.
@@ -39,6 +45,7 @@ from src.env import load as load_env  # noqa: E402 - after the path above
 from src.schemas import Category  # noqa: E402
 from src.workflow.accounts import (  # noqa: E402
     COMMITTEE_DESIGNATIONS,
+    DESK_NAMES,
     AccountError,
     get_accounts,
 )
@@ -51,14 +58,14 @@ CONSOLE = "console"
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """The command line."""
     parser = argparse.ArgumentParser(
-        description="Issue access codes from the server's terminal.",
+        description="Issue one-time setup codes from the server's terminal.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
     commands.add_parser("list", help="every account, without codes")
 
-    create = commands.add_parser("create", help="add a person and print their first code")
+    create = commands.add_parser("create", help="add a person and print their setup code")
     create.add_argument("--role", required=True, choices=[role.value for role in Role])
     create.add_argument("--login-id", required=True)
     create.add_argument("--name", required=True, help="the name other desks are shown")
@@ -73,16 +80,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="incharge only: the one category held",
     )
 
-    reissue = commands.add_parser("reissue", help="replace a code, lift locks, sign out")
+    reissue = commands.add_parser(
+        "reissue", help="reset: new setup code, password cleared, signed out"
+    )
     reissue.add_argument("--login-id", required=True)
     return parser.parse_args(argv)
 
 
-def _print_code(login_id: str, role: Role, code: str) -> None:
+def _print_code(login_id: str, role: Role, code: str, *, reset: bool) -> None:
     """The code, once, with what to do with it."""
+    link = "Forgot password?" if reset or role is Role.STUDENT else "Set up your account"
     print(f"\n  {ROLE_LABELS[role]}  {login_id}")
-    print(f"  Access code:  {code}\n")
+    print(f"  Setup code:  {code}\n")
     print("  Shown once. Hand it to the person directly; nothing can read it back.")
+    print(f'  On the sign-in page: the {DESK_NAMES[role]} tab, "{link}", this code,')
+    print("  then a password of their own. The code works once.")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -98,6 +110,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "list":
             for account in directory.list_all():
                 flags = [
+                    "" if account.has_password else "no password yet",
                     "demo" if account.is_demo else "",
                     "disabled" if not account.is_active else "",
                     "locked" if account.locked() else "",
@@ -120,11 +133,11 @@ def main(argv: list[str] | None = None) -> int:
                 category=Category(args.category) if args.category else None,
                 actor_id=CONSOLE,
             )
-            _print_code(account.login_id, account.role, code)
+            _print_code(account.login_id, account.role, code, reset=False)
             return 0
 
         account, code = directory.reissue(args.login_id, actor_id=CONSOLE)
-        _print_code(account.login_id, account.role, code)
+        _print_code(account.login_id, account.role, code, reset=True)
         return 0
     except AccountError as error:
         print(f"Refused: {error}", file=sys.stderr)

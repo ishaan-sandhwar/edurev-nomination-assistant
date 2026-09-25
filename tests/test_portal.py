@@ -919,10 +919,6 @@ class TestAutomaticVerificationAgainstRecord:
         by_code = {p["code"]: p for p in nom["verification_points"]}
         assert by_code["identity:full_name"]["settled_by"] == "the UMS record"
 
-    def test_the_sign_in_screen_is_told_the_record_source(self, client: TestClient) -> None:
-        body = client.get("/api/login/demo-accounts").json()
-        assert body["record_source"] == "demo"
-
     def test_unregistered_student_leaves_manual_checkboxes(
         self, client: TestClient
     ) -> None:

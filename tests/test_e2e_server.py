@@ -57,8 +57,9 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     database = tmp_path_factory.mktemp("e2e") / "nominations.sqlite"
 
     # The developer door is opened for the fixtures below, which sign in as
-    # arbitrary handles; one test signs in with a demo account's code instead,
-    # over the same socket, so the real door is exercised on the wire too.
+    # arbitrary handles; one test opens a demo account with its setup code and a
+    # password instead, over the same socket, so the real door is exercised on the
+    # wire too.
     environment = {
         **os.environ,
         "NOMINATION_DB": str(database),
@@ -192,20 +193,40 @@ def test_a_route_without_a_session_is_refused_over_http(http: httpx.Client) -> N
     assert http.get("/api/session", headers={"X-Session-Token": "not-a-token"}).status_code == 401
 
 
-def test_signing_in_with_an_access_code_works_over_http(http: httpx.Client) -> None:
-    """The real door: a demo account's login ID and code, sent over the socket."""
-    response = http.post(
-        "/api/login", json={"login_id": "hod.cse", "access_code": "EDU-DEMO-HOD1"}
+def test_signing_in_with_a_password_works_over_http(http: httpx.Client) -> None:
+    """The real door, on the wire: a setup code chooses a password, which then signs in.
+
+    The server here hashes at the real cost, so this is also the one place the
+    shipped scrypt setting runs end to end.
+    """
+    password = "quiet river lamp 42"
+    activated = http.post(
+        "/api/accounts/activate",
+        json={
+            "role": "committee",
+            "login_id": "hod.cse",
+            "setup_code": "EDU-DEMO-HOD1",
+            "password": password,
+        },
     )
-    assert response.status_code == 201, response.text
-    body = response.json()
+    assert activated.status_code == 201, activated.text
+    body = activated.json()
     assert body["role"] == "committee"
     assert body["account"]["designation"] == "Head of Department"
 
-    refused = http.post(
-        "/api/login", json={"login_id": "hod.cse", "access_code": "my-ums-password"}
+    signed_in = http.post(
+        "/api/login", json={"role": "committee", "login_id": "hod.cse", "password": password}
     )
-    assert refused.status_code == 422
+    assert signed_in.status_code == 201, signed_in.text
+    # One live session per account: the newer sign-in ended the first.
+    first = {"X-Session-Token": body["token"]}
+    assert http.get("/api/session", headers=first).status_code == 401
+
+    refused = http.post(
+        "/api/login",
+        json={"role": "committee", "login_id": "hod.cse", "password": "my-ums-password"},
+    )
+    assert refused.status_code == 401
     assert "my-ums-password" not in refused.text
 
 

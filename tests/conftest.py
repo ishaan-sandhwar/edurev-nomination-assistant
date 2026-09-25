@@ -72,6 +72,20 @@ def developer_door_open(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def cheap_password_hashing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Passwords hashed at a token scrypt cost, so a sign-in costs milliseconds here.
+
+    At the real cost every password a test sets or checks takes a third of a second.
+    Each stored hash carries the cost it was made at, so checking is unchanged;
+    tests/test_accounts.py checks the real cost itself.
+    """
+    from src.workflow import accounts
+
+    monkeypatch.setattr(accounts, "PASSWORD_SCRYPT_N", 2**10)
+    monkeypatch.setattr(accounts, "PASSWORD_SCRYPT_P", 1)
+
+
+@pytest.fixture(autouse=True)
 def rate_limits_off(monkeypatch: pytest.MonkeyPatch) -> None:
     """Hundreds of tests share one client address; the limiter is tested on its own.
 

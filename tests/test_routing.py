@@ -515,22 +515,25 @@ class TestProfiles:
         assert any("course added: INT395" in line for line in history)
 
     def test_only_a_head_of_department_has_one(self, client: TestClient) -> None:
+        """A Committee member who is not a Head of Department, a Head of School, a student."""
         get_accounts().create(
             role=Role.COMMITTEE,
-            login_id="hos.x",
-            display_name="Dr. HoS",
-            designation="Head of School",
+            login_id="faculty.x",
+            display_name="Mr. Faculty",
+            designation="Faculty Member",
             actor_id="team-01",
         )
+        get_accounts().create(
+            role=Role.HOS, login_id="hos.x", display_name="Dr. HoS", actor_id="team-01"
+        )
+        faculty = get_accounts().get("faculty.x").subject_id
         hos = get_accounts().get("hos.x").subject_id
-        assert (
-            client.get("/api/hod/profile", headers=sign_in(client, "committee", hos)).status_code
-            == 403
-        )
-        assert (
-            client.get("/api/hod/profile", headers=sign_in(client, "student", "anon-x")).status_code
-            == 403
-        )
+        for headers in (
+            sign_in(client, "committee", faculty),
+            sign_in(client, "hos", hos),
+            sign_in(client, "student", "anon-x"),
+        ):
+            assert client.get("/api/hod/profile", headers=headers).status_code == 403
 
     def test_a_domain_must_be_one_the_portal_knows(self, client: TestClient) -> None:
         hod = make_hod("hod.bad", [])

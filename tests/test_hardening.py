@@ -6,9 +6,9 @@ hack it": what someone would try, and what they get back.
 * **A draft edited in the browser.** The prepared eligibility and every page's
   reading travel through the student's browser, so they are sealed by the server
   and a changed one is refused (src/api/integrity.py).
-* **Guessing codes, and locking other people out.** Attempts are counted before
-  they are compared, per device and per login ID, and an unknown ID behaves exactly
-  like a real one (src/workflow/accounts.py).
+* **Guessing passwords and codes, and locking other people out.** Attempts are
+  counted before they are compared, per device and per login ID, and an unknown ID
+  behaves exactly like a real one (src/workflow/accounts.py).
 * **A stolen or copied token.** Tokens are stored hashed and expire
   (src/workflow/store.py).
 * **Flooding, huge bodies, a host that is not this server** (src/api/hardening.py).
@@ -328,35 +328,39 @@ class TestSessions:
 
 
 # ---------------------------------------------------------------------------
-# Guessing codes
+# Guessing passwords and codes
 # ---------------------------------------------------------------------------
 
-WRONG = "EDU-AAAA-BBBB"
+WRONG = "not the password at all"
+PASSWORD = "quiet river lamp 42"
 
 
-def _account(login_id: str, role: Role = Role.COMMITTEE) -> str:
+def _account(login_id: str, role: Role = Role.COMMITTEE) -> None:
+    """An account with PASSWORD set, opened the way its holder would open it."""
     fields = {"display_name": f"Test {login_id}"}
     if role is Role.COMMITTEE:
         fields["designation"] = "Head of Department"
-    _, code = get_accounts().create(role=role, login_id=login_id, actor_id="team-01", **fields)
-    return code
+    directory = get_accounts()
+    _, code = directory.create(role=role, login_id=login_id, actor_id="team-01", **fields)
+    directory.activate(role, login_id, code, PASSWORD, client="10.250.0.1")
 
 
-class TestGuessingCodes:
+class TestGuessingPasswords:
     """Counted before compared, per device, and an unknown ID is no different."""
 
     def test_a_lock_is_on_the_device_not_on_the_person(self) -> None:
-        """The attack: five wrong codes to keep the Head of Department out. It fails."""
-        code = _account("hod.lockdos")
+        """The attack: five wrong passwords to keep the Head of Department out. It fails."""
+        _account("hod.lockdos")
         directory = get_accounts()
         for _ in range(MAX_FAILED_ATTEMPTS):
             with pytest.raises(SignInRefused):
-                directory.authenticate("hod.lockdos", WRONG, client="10.9.9.9")
+                directory.authenticate(Role.COMMITTEE, "hod.lockdos", WRONG, client="10.9.9.9")
         with pytest.raises(LockedOut):
-            directory.authenticate("hod.lockdos", code, client="10.9.9.9")
-        assert (
-            directory.authenticate("hod.lockdos", code, client="10.1.1.1").login_id == "hod.lockdos"
+            directory.authenticate(Role.COMMITTEE, "hod.lockdos", PASSWORD, client="10.9.9.9")
+        signed_in = directory.authenticate(
+            Role.COMMITTEE, "hod.lockdos", PASSWORD, client="10.1.1.1"
         )
+        assert signed_in.login_id == "hod.lockdos"
 
     def test_an_unknown_id_locks_exactly_like_a_real_one(self, client: TestClient) -> None:
         """Nothing in the answers says which login IDs exist."""
@@ -364,13 +368,12 @@ class TestGuessingCodes:
         answers = {}
         for login_id in ("real.enum", "not.a.person"):
             other = TestClient(app, client=(f"10.8.0.{len(answers) + 1}", 4000))
+            body = {"role": "committee", "login_id": login_id, "password": WRONG}
             statuses = [
-                other.post(
-                    "/api/login", json={"login_id": login_id, "access_code": WRONG}
-                ).status_code
+                other.post("/api/login", json=body).status_code
                 for _ in range(MAX_FAILED_ATTEMPTS + 1)
             ]
-            final = other.post("/api/login", json={"login_id": login_id, "access_code": WRONG})
+            final = other.post("/api/login", json=body)
             answers[login_id] = (statuses, final.status_code, final.json()["detail"])
         assert answers["real.enum"] == answers["not.a.person"]
         assert answers["real.enum"][1] == 429
@@ -384,7 +387,7 @@ class TestGuessingCodes:
 
         def guess(_: int) -> None:
             try:
-                directory.authenticate("hod.burst", WRONG, client="10.7.7.7")
+                directory.authenticate(Role.COMMITTEE, "hod.burst", WRONG, client="10.7.7.7")
             except LockedOut:
                 result = "locked"
             except SignInRefused:
@@ -398,36 +401,44 @@ class TestGuessingCodes:
         assert outcomes.count("locked") >= 50 - MAX_FAILED_ATTEMPTS
 
     def test_many_devices_guessing_one_id_lock_it_everywhere(self) -> None:
-        code = _account("hod.spread")
+        _account("hod.spread")
         directory = get_accounts()
         for index in range(MAX_FAILED_PER_ACCOUNT):
             with pytest.raises((SignInRefused, LockedOut)):
                 directory.authenticate(
-                    "hod.spread", WRONG, client=f"10.6.{index // 200}.{index % 200}"
+                    Role.COMMITTEE,
+                    "hod.spread",
+                    WRONG,
+                    client=f"10.6.{index // 200}.{index % 200}",
                 )
         with pytest.raises(LockedOut):
-            directory.authenticate("hod.spread", code, client="10.5.5.5")
+            directory.authenticate(Role.COMMITTEE, "hod.spread", PASSWORD, client="10.5.5.5")
         assert directory.get("hod.spread").locked()
         assert events("account_locked")
-        # A new code from the Internal Team lifts it.
+        # A reset from the Internal Team lifts it: a new setup code, a new password.
         _, fresh = directory.reissue("hod.spread", actor_id="team-01")
-        assert directory.authenticate("hod.spread", fresh, client="10.5.5.5")
+        directory.activate(Role.COMMITTEE, "hod.spread", fresh, "a new phrase", client="10.5.5.5")
+        assert directory.authenticate(
+            Role.COMMITTEE, "hod.spread", "a new phrase", client="10.5.5.5"
+        )
 
     def test_one_device_trying_many_ids_is_slowed_down(self) -> None:
         directory = get_accounts()
         for index in range(MAX_FAILED_PER_CLIENT):
             with pytest.raises((SignInRefused, LockedOut)):
-                directory.authenticate(f"spray.{index:03d}", WRONG, client="10.4.4.4")
+                directory.authenticate(
+                    Role.STUDENT, f"spray.{index:03d}", WRONG, client="10.4.4.4"
+                )
         with pytest.raises(LockedOut) as refused:
-            directory.authenticate("spray.fresh", WRONG, client="10.4.4.4")
+            directory.authenticate(Role.STUDENT, "spray.fresh", WRONG, client="10.4.4.4")
         assert refused.value.from_here
         assert "this device" in str(refused.value)
 
     def test_what_was_typed_as_a_login_id_is_never_stored(self) -> None:
-        """It may be a UMS password typed in the wrong box (design rules §2, rule 5)."""
+        """A password typed into the ID box must not end up in any table."""
         typed = "mysecretpass2026"
         with pytest.raises(SignInRefused):
-            get_accounts().authenticate(typed, WRONG, client="10.3.3.3")
+            get_accounts().authenticate(Role.STUDENT, typed, WRONG, client="10.3.3.3")
         connection = get_store().connection()
         for table in ("login_attempts", "security_events", "account_audit"):
             rows = connection.execute(f"SELECT * FROM {table}").fetchall()  # noqa: S608
@@ -439,34 +450,89 @@ class TestGuessingCodes:
             == 1
         )
 
+    def test_two_requests_racing_with_one_setup_code_cannot_both_win(self) -> None:
+        """The code is spent in the write that sets the password, named in that write."""
+        directory = get_accounts()
+        _, code = directory.create(
+            role=Role.COMMITTEE,
+            login_id="hod.race",
+            actor_id="team-01",
+            display_name="Test race",
+            designation="Head of Department",
+        )
+        results: list[str] = []
+        lock = threading.Lock()
+
+        def claim(index: int) -> None:
+            try:
+                directory.activate(
+                    Role.COMMITTEE,
+                    "hod.race",
+                    code,
+                    f"racing phrase {index}",
+                    client=f"10.2.9.{index}",
+                )
+                result = f"won {index}"
+            except (SignInRefused, LockedOut):
+                result = "lost"
+            with lock:
+                results.append(result)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(claim, range(8)))
+        winners = [result for result in results if result.startswith("won")]
+        assert len(winners) == 1
+        winner = winners[0].split()[1]
+        assert directory.authenticate(
+            Role.COMMITTEE, "hod.race", f"racing phrase {winner}", client="10.2.9.99"
+        )
+
 
 class TestDemoAccounts:
     """Published codes are off unless someone switches them on, and the staff ones separately."""
 
-    def test_off_by_default(self, client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_off_by_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("PORTAL_DEMO_ACCOUNTS", raising=False)
         assert accounts.demo_mode() == accounts.DEMO_OFF
-        assert client.get("/api/login/demo-accounts").json()["accounts"] == []
         other = TestClient(app, client=("10.2.0.1", 4000))
         refused = other.post(
-            "/api/login", json={"login_id": "team.admin", "access_code": "EDU-DEMO-TEAM"}
+            "/api/accounts/activate",
+            json={
+                "role": "admin",
+                "login_id": "team.admin",
+                "setup_code": "EDU-DEMO-TEAM",
+                "password": PASSWORD,
+            },
         )
         assert refused.status_code == 401
 
-    def test_students_only_opens_the_student_desk(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_students_only_opens_the_student_desk(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """For letting outsiders try the portal: every staff desk still needs a real code."""
         monkeypatch.setenv("PORTAL_DEMO_ACCOUNTS", "students")
-        listing = client.get("/api/login/demo-accounts").json()["accounts"]
-        assert listing and {item["role"] for item in listing} == {"student"}
         other = TestClient(app, client=("10.2.0.2", 4000))
         student = other.post(
-            "/api/login", json={"login_id": "12418804", "access_code": "EDU-DEMO-0418"}
+            "/api/accounts/activate",
+            json={
+                "role": "student",
+                "login_id": "12418804",
+                "setup_code": "EDU-DEMO-0418",
+                "password": PASSWORD,
+            },
         )
-        assert student.status_code == 201
-        for login_id, code in (("team.admin", "EDU-DEMO-TEAM"), ("hod.cse", "EDU-DEMO-HOD1")):
-            refused = other.post("/api/login", json={"login_id": login_id, "access_code": code})
+        assert student.status_code == 201, student.text
+        for role, login_id, code in (
+            ("admin", "team.admin", "EDU-DEMO-TEAM"),
+            ("committee", "hod.eee", "EDU-DEMO-HOD2"),
+        ):
+            refused = other.post(
+                "/api/accounts/activate",
+                json={
+                    "role": role,
+                    "login_id": login_id,
+                    "setup_code": code,
+                    "password": PASSWORD,
+                },
+            )
             assert refused.status_code == 401, login_id
 
 
@@ -487,7 +553,9 @@ class TestFloods:
     def test_sign_in_attempts_are_limited_per_device(self, limits_on) -> None:
         attacker = TestClient(app, client=("10.20.0.1", 4000))
         bystander = TestClient(app, client=("10.20.0.2", 4000))
-        body = {"login_id": "x", "access_code": "not-a-code"}
+        # No desk named: refused before any password is looked at, so the per-ID
+        # lock never fires and only the rate limiter can answer 429.
+        body = {"login_id": "x"}
         answers = [attacker.post("/api/login", json=body).status_code for _ in range(10)]
         assert 429 not in answers
         refused = attacker.post("/api/login", json=body)
@@ -502,7 +570,9 @@ class TestFloods:
         """Otherwise a script would name a new address on every request."""
         monkeypatch.setenv("PORTAL_FORWARDED_HEADER", "x-forwarded-for")
         remote = TestClient(app, client=("10.21.0.1", 4000))
-        body = {"login_id": "x", "access_code": "not-a-code"}
+        # No desk named: refused before any password is looked at, so the per-ID
+        # lock never fires and only the rate limiter can answer 429.
+        body = {"login_id": "x"}
         answers = [
             remote.post(
                 "/api/login", json=body, headers={"X-Forwarded-For": f"1.2.3.{index}"}
@@ -519,6 +589,8 @@ class TestFloods:
 
     def test_each_kind_of_request_has_its_own_bucket(self) -> None:
         assert hardening.bucket_for("POST", "/api/login").name == "sign-in"
+        assert hardening.bucket_for("POST", "/api/accounts/register").name == "sign-in"
+        assert hardening.bucket_for("POST", "/api/accounts/activate").name == "sign-in"
         assert hardening.bucket_for("POST", "/api/extract").name == "upload"
         assert hardening.bucket_for("POST", "/api/note/polish").name == "model"
         assert hardening.bucket_for("GET", "/api/nominations").name == "read"

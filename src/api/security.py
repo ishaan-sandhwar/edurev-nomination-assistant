@@ -7,10 +7,10 @@ workflow route depends on one of these, so there is no path into the store that
 skips the check.
 
 What this is not: authentication against any institutional system. The system
-never collects UMS credentials and never logs into UMS (design rules §2, rule 5).
-A session is opened by POST /api/login with an access code this system issued
-(src/workflow/accounts.py), and says which role is acting inside this portal and
-nothing else. It grants no authority beyond the drafts this system itself prepared.
+never logs into UMS (design rules §2, rules 4 and 5). A session is opened by
+POST /api/login with a password chosen for this portal (src/workflow/accounts.py),
+and says which role is acting inside this portal and nothing else. It grants no
+authority beyond the drafts this system itself prepared.
 """
 
 from __future__ import annotations
@@ -22,9 +22,17 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from src.api.hardening import client_address
 from src.workflow import security_log
 from src.workflow.models import ROLE_LABELS, Role
-from src.workflow.store import Session, get_store
+from src.workflow.store import SIGNED_IN_ELSEWHERE, Session, get_store
 
 TOKEN_HEADER = "X-Session-Token"
+
+SESSION_NOT_OPEN = "This session is not open. Sign in again."
+# What the window a newer sign-in replaced is told. It names what happened, so that
+# somebody who did not sign in elsewhere knows to tell the Internal Team.
+ENDED_BY_NEWER_SIGN_IN = (
+    "You signed in somewhere else, so this window was signed out. Not you? Ask the "
+    "Internal Team to reset your password."
+)
 
 
 def current_session(
@@ -44,18 +52,22 @@ def current_session(
             detail=f"No session. Sign in at POST /api/login and send {TOKEN_HEADER}.",
         )
 
-    session = get_store().resolve_session(x_session_token)
+    store = get_store()
+    session = store.resolve_session(x_session_token)
     if session is None:
+        if store.session_end_reason(x_session_token) == SIGNED_IN_ELSEWHERE:
+            # Not a guess and not an expiry: the same account signed in again, which
+            # is what was meant to happen, so it is not a security event.
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail=ENDED_BY_NEWER_SIGN_IN
+            )
         security_log.record(
             "session_refused",
             severity=security_log.INFO,
             client=client_address(request.scope),
             detail=f"an expired or invalid sign-in, on {request.url.path}",
         )
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="This session is not open. Sign in again.",
-        )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=SESSION_NOT_OPEN)
     return session
 
 

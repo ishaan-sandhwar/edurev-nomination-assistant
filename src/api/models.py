@@ -127,7 +127,7 @@ class SessionRequest(BaseModel):
     """Opening a session through the developer door: a role and a handle, no code.
 
     Served only when PORTAL_OPEN_SIGN_IN is set (tests, local debugging). Everyone
-    else signs in at POST /api/login with an access code - see ``LoginRequest``.
+    else signs in at POST /api/login with a password - see ``LoginRequest``.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -143,18 +143,45 @@ class SessionRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    """Signing in: a login ID and the access code the Internal Team issued.
+    """Signing in: which desk's tab, a login ID and the password chosen for this portal.
 
-    Both are plain strings with no constraints here, on purpose. The route checks
-    the code's shape itself, so that a refusal can say what an access code looks
-    like without echoing back what was typed - which, when it is not a code, is
-    most likely somebody's UMS password (design rules §2, rule 5).
+    The strings carry no constraints here, on purpose. A validation error from this
+    layer repeats the value it refused, and the value may be a password; the routes
+    check lengths and shapes themselves and never echo what was typed.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: Role
+    login_id: str = ""
+    password: str = ""
+
+
+class RegisterRequest(BaseModel):
+    """A student creating their own account: a registration number and a password.
+
+    Unconstrained for the same reason as ``LoginRequest``.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     login_id: str = ""
-    access_code: str = ""
+    password: str = ""
+
+
+class ActivateRequest(BaseModel):
+    """Choosing a password with the one-time setup code the Internal Team issued.
+
+    How every staff account is first opened, and how any forgotten password is
+    replaced. Unconstrained for the same reason as ``LoginRequest``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: Role
+    login_id: str = ""
+    setup_code: str = ""
+    password: str = ""
 
 
 class IdentityIn(BaseModel):

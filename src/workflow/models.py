@@ -48,6 +48,11 @@ class Role(str, Enum):
     # and takes no part in the nomination workflow: there is no transition in
     # TRANSITIONS for this role, so it cannot submit, approve or return anything.
     ADMIN = "admin"
+    # The Head of School. Above every other desk, and not a reviewer: the Head of
+    # School gets a portal of their own for oversight (recorded 25 September 2026).
+    # Like ADMIN there is no transition for this role, so it can open a session
+    # and nothing else until that portal is built.
+    HOS = "hos"
 
 
 ROLE_LABELS: dict[Role, str] = {
@@ -55,6 +60,7 @@ ROLE_LABELS: dict[Role, str] = {
     Role.COMMITTEE: "Standing Committee",
     Role.INCHARGE: "Category Incharge",
     Role.ADMIN: "Internal Team",
+    Role.HOS: "Head of School",
 }
 
 
