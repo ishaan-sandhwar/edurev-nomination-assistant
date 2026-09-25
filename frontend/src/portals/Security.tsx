@@ -22,7 +22,9 @@ const REFRESH_MS = 15_000;
 /* Plain words for each kind of refusal. A kind this build does not know is shown
    as it is named, rather than hidden. */
 const KIND_LABELS: Record<string, string> = {
-  sign_in_failed: "Wrong access code",
+  sign_in_failed: "Wrong password or setup code",
+  account_registered: "A student created an account",
+  password_set: "Password chosen with a setup code",
   sign_in_locked: "Device locked out of a login ID",
   sign_in_while_locked: "Sign-in tried while locked",
   account_locked: "Login ID locked everywhere",

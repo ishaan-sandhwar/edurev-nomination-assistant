@@ -58,7 +58,9 @@ export function StudentStartHub({
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
-  const studentName = identity?.full_name || identity?.display_name || "Student";
+  /* A student who created their own account has no name on record yet, and the
+     empty identity's display name is a placeholder ("Not stated"), not a name. */
+  const studentName = identity?.full_name || (identity?.is_supplied ? identity.display_name : "");
 
   return (
     <div className="start-hub">
@@ -69,7 +71,7 @@ export function StudentStartHub({
           <span>Academic Policy Cycle 2026–27 Live</span>
         </div>
         <h1 className="start-hub__title">
-          <span>Welcome, {studentName}</span>
+          <span>{studentName ? `Welcome, ${studentName}` : "Welcome"}</span>
           <span className="start-hub__subtitle">Where would you like to start your academic nomination?</span>
         </h1>
         <p className="start-hub__desc">

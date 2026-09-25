@@ -22,6 +22,7 @@ import type {
   SessionResponse,
 } from "./api/types";
 import { AdminPortal } from "./portals/AdminPortal";
+import { HeadOfSchoolPortal } from "./portals/HeadOfSchool";
 import { ReviewPortal } from "./portals/ReviewPortal";
 import { SignIn } from "./portals/SignIn";
 import { StudentPortal } from "./portals/StudentPortal";
@@ -53,6 +54,9 @@ export default function App() {
      the effect saves a render and, more usefully, means the sign-in screen never
      flashes a "checking your session" line at someone who has no session. */
   const [checking, setChecking] = useState(() => Boolean(readToken()));
+  /* Why the last session ended, in the server's words - signed in somewhere else,
+     or expired - for the sign-in screen to say. Cleared by the next sign-in. */
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!readToken()) return;
@@ -75,16 +79,24 @@ export default function App() {
   }, []);
 
   /* A session can end while the tab is open: idle past its limit, past its
-     absolute lifetime, or signed out by the Internal Team. The client clears the
-     token when the server says so and raises this; the screen goes back to the
-     sign-in form rather than showing panels it can no longer refresh. */
+     absolute lifetime, signed out by the Internal Team, or replaced by a sign-in
+     to the same account somewhere else. The client clears the token when the
+     server says so and raises this with the server's sentence; the screen goes
+     back to the sign-in form, saying why, rather than showing panels it can no
+     longer refresh. */
   useEffect(() => {
-    const ended = () => setIdentity(null);
+    const ended = (event: Event) => {
+      setIdentity(null);
+      setNotice(
+        event instanceof CustomEvent && typeof event.detail === "string" ? event.detail : null,
+      );
+    };
     window.addEventListener(SESSION_ENDED, ended);
     return () => window.removeEventListener(SESSION_ENDED, ended);
   }, []);
 
   const enter = useCallback((session: SessionResponse) => {
+    setNotice(null);
     setIdentity({
       role: session.role,
       roleLabel: session.role_label,
@@ -98,6 +110,7 @@ export default function App() {
 
   const leave = useCallback(async () => {
     await signOut();
+    setNotice(null);
     setIdentity(null);
     window.location.hash = "";
   }, []);
@@ -110,7 +123,7 @@ export default function App() {
     );
   }
 
-  if (!identity) return <SignIn onSignedIn={enter} />;
+  if (!identity) return <SignIn onSignedIn={enter} notice={notice} />;
 
   return (
     <>
@@ -147,7 +160,9 @@ export default function App() {
               {identity.account
                 ? identity.role === "committee"
                   ? `${identity.account.name} · ${identity.account.designation}`
-                  : identity.account.name
+                  : /* A student who made their own account gave no name: their
+                       registration number is how they know themselves here. */
+                    identity.account.name || identity.account.login_id
                 : identity.subjectId}
             </span>
             {identity.account?.is_demo && <span className="masthead__demo">demo account</span>}
@@ -167,6 +182,7 @@ export default function App() {
           />
         )}
         {identity.role === "admin" && <AdminPortal subjectId={identity.subjectId} />}
+        {identity.role === "hos" && <HeadOfSchoolPortal />}
         {(identity.role === "committee" || identity.role === "incharge") && (
           <ReviewPortal
             role={identity.role}

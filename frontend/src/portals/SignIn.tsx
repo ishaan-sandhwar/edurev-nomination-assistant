@@ -1,279 +1,749 @@
-/* Signing in.
+/* Signing in, creating an account, and choosing a password with a setup code.
  *
- * A login ID and an access code, and nothing else. Which desk you land on - and,
- * for a Category Incharge, the one category you hold - comes from the account the
- * Internal Team issued, so there is no desk to pick here and no way to pick the
- * wrong one.
+ * Every desk has its own tab: a student, a Head of Department, a Category
+ * Incharge, the Head of School and the Internal Team each sign in on theirs. The
+ * tabs are drawn the way the University's own UMS sidebar draws its items - an
+ * icon over a short name - so the page reads as part of UMS. The server refuses a
+ * right password on the wrong tab and names the account's own; this page then
+ * switches to it, keeping what was typed.
  *
- * The code has a fixed shape (EDU-XXXX-XXXX). This form checks it before sending,
- * so a UMS password typed into the box by mistake never leaves the browser; the
- * server refuses it again if it somehow arrives (design rules §2, rule 5).
+ * Three things can happen here:
+ *   - signing in with a login ID and password;
+ *   - a student creating their own account from a registration number;
+ *   - anybody using a one-time setup code from the Internal Team to choose a
+ *     password - how a staff account is first opened, and how a forgotten password
+ *     is replaced.
  *
- * The demo helper under the form lists the published demo accounts and fills the
- * two fields. It is empty on a server started with PORTAL_DEMO_ACCOUNTS=0.
+ * A new password is checked against the server's rules before it is sent, so a
+ * mistake shows at once; the server stays the judge, and also refuses the most
+ * common passwords. A setup code must have its fixed shape before it leaves the
+ * browser, so a password typed into the code box is never sent.
+ *
+ * The page fits one screen on a phone and on a laptop: it is the first thing a
+ * student sees, and a sign-in that scrolls loses people.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import crest from "../assets/lpu-crest.png";
-import { ApiError, fetchDemoAccounts, logIn, normaliseAccessCode } from "../api/client";
-import type { DemoAccount, RecordSource, SessionResponse } from "../api/types";
+import {
+  ApiError,
+  activateAccount,
+  logIn,
+  normaliseAccessCode,
+  registerStudent,
+  wrongDesk,
+} from "../api/client";
+import type { Role, SessionResponse } from "../api/types";
 import "./SignIn.css";
 
-const NOT_A_CODE =
-  "That is not an access code. The code from the Internal Team looks like EDU-4K7P-Q9XM. " +
-  "Never type your UMS password here.";
+type Mode = "signin" | "create" | "code";
+type FieldName = "login_id" | "password" | "confirm" | "setup_code";
+type FieldErrors = Partial<Record<FieldName, string>>;
 
-export function SignIn({ onSignedIn }: { onSignedIn: (session: SessionResponse) => void }) {
+interface Message {
+  tone: "info" | "error";
+  text: string;
+  /* An offer attached to the message, such as signing in instead. */
+  action?: { label: string; run: () => void };
+}
+
+interface Desk {
+  role: Role;
+  /* The tab's name, and a shorter one for a narrow phone. */
+  label: string;
+  short: string;
+  /* The desk's full name and what it is for, under the tabs. Spelling the name
+     out there is what lets the tabs say "HoD" and "HoS". */
+  title: string;
+  purpose: string;
+  idLabel: string;
+  idPlaceholder: string;
+  icon: ReactNode;
+}
+
+/* Teachers and Heads sign in with their own University registration number,
+   shorter than a student's. */
+const STAFF_ID_PLACEHOLDER = "e.g. 30648";
+
+/* Line icons on a 24-unit grid, drawn in the tab's own colour. */
+function Icon({ children }: { children: ReactNode }) {
+  return (
+    <svg
+      className="auth__desk-icon"
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {children}
+    </svg>
+  );
+}
+
+const DESKS: readonly Desk[] = [
+  {
+    role: "student",
+    label: "Student",
+    short: "Student",
+    title: "Student",
+    purpose: "Turn your certificates into a nomination and follow it through review.",
+    idLabel: "Registration number",
+    idPlaceholder: "e.g. 12416912",
+    icon: (
+      <Icon>
+        <path d="M22 10 12 5 2 10l10 5 10-5Z" />
+        <path d="M6 12v5c3.3 2.7 8.7 2.7 12 0v-5" />
+      </Icon>
+    ),
+  },
+  {
+    role: "committee",
+    label: "HoD",
+    short: "HoD",
+    title: "Head of Department",
+    purpose: "Review the nominations routed to you. Standing Committee members sign in here too.",
+    idLabel: "Registration number",
+    idPlaceholder: STAFF_ID_PLACEHOLDER,
+    icon: (
+      <Icon>
+        <rect x="8" y="2.5" width="8" height="4" rx="1" />
+        <path d="M16 4.5h2a2 2 0 0 1 2 2V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2h2" />
+        <path d="m9 14 2 2 4-4" />
+      </Icon>
+    ),
+  },
+  {
+    role: "incharge",
+    label: "Incharge",
+    short: "Incharge",
+    title: "Category Incharge",
+    purpose: "Work through the nominations in the category you hold.",
+    idLabel: "Registration number",
+    idPlaceholder: STAFF_ID_PLACEHOLDER,
+    icon: (
+      <Icon>
+        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+        <path d="M8 13h8" />
+      </Icon>
+    ),
+  },
+  {
+    role: "hos",
+    label: "HoS",
+    short: "HoS",
+    title: "Head of School",
+    purpose: "Oversee EDU Revolution across your school.",
+    idLabel: "Registration number",
+    idPlaceholder: STAFF_ID_PLACEHOLDER,
+    icon: (
+      <Icon>
+        <path d="M3 21h18" />
+        <path d="M12 3 4 8h16Z" />
+        <path d="M6 11v7M10 11v7M14 11v7M18 11v7" />
+      </Icon>
+    ),
+  },
+  {
+    role: "admin",
+    label: "Internal Team",
+    short: "Team",
+    title: "Internal Team",
+    purpose: "Accounts, the benefit catalogue and the portal's settings.",
+    idLabel: "Registration number",
+    idPlaceholder: STAFF_ID_PLACEHOLDER,
+    icon: (
+      <Icon>
+        <circle cx="9" cy="8" r="3.5" />
+        <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+        <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8" />
+        <path d="M18.5 14.2A6.5 6.5 0 0 1 21.5 20" />
+      </Icon>
+    ),
+  },
+];
+
+/* A link can open one desk directly: .../#hod, #incharge, #hos, #team, #student. */
+const DESK_LINKS: Record<string, Role> = {
+  student: "student",
+  hod: "committee",
+  committee: "committee",
+  incharge: "incharge",
+  hos: "hos",
+  team: "admin",
+  admin: "admin",
+};
+
+const DESK_KEY = "edurev.desk";
+const PASSWORD_MIN = 8;
+const PASSWORD_MAX = 128;
+/* A student's registration number has 8 digits; staff numbers are shorter and
+   come to this portal through the Internal Team. */
+const REGISTRATION_NUMBER = /^[0-9]{8}$/;
+
+function deskOf(role: Role): Desk {
+  return DESKS.find((desk) => desk.role === role) ?? DESKS[0];
+}
+
+/* The desk a link asked for, else the one this browser last signed in at, else
+   Student. The remembered desk is a convenience and may be unavailable. */
+function initialDesk(): Role {
+  const linked = DESK_LINKS[window.location.hash.replace(/^#/, "").toLowerCase()];
+  if (linked) return linked;
+  try {
+    const remembered = window.localStorage.getItem(DESK_KEY);
+    if (remembered && DESKS.some((desk) => desk.role === remembered)) return remembered as Role;
+  } catch {
+    /* Site data blocked: start on Student. */
+  }
+  return "student";
+}
+
+function rememberDesk(role: Role): void {
+  try {
+    window.localStorage.setItem(DESK_KEY, role);
+  } catch {
+    /* Not remembered next time; nothing else depends on it. */
+  }
+}
+
+/* The server's rules that can be checked here. The list of common passwords is
+   the server's alone. */
+function passwordProblem(password: string, loginId: string): string | null {
+  const normalised = password.normalize("NFKC");
+  const length = [...normalised].length;
+  if (normalised.trim().length === 0 || length < PASSWORD_MIN) {
+    return `Use at least ${PASSWORD_MIN} characters. A short phrase is easy to remember.`;
+  }
+  if (length > PASSWORD_MAX) return `Use at most ${PASSWORD_MAX} characters.`;
+  const typedId = loginId.trim().toLowerCase();
+  if (typedId.length >= 4 && normalised.toLowerCase().includes(typedId)) {
+    return "Leave your registration number out of the password.";
+  }
+  return null;
+}
+
+/* A refusal from the server naming the field it is about, or null. */
+function fieldRefusal(error: unknown): { field: FieldName; message: string } | null {
+  if (!(error instanceof ApiError) || error.status !== 422) return null;
+  const detail = error.detail as { field?: unknown; message?: unknown } | null;
+  if (!detail || typeof detail.field !== "string" || typeof detail.message !== "string") return null;
+  const known: FieldName[] = ["login_id", "password", "confirm", "setup_code"];
+  const field = known.find((name) => name === detail.field);
+  return field ? { field, message: detail.message } : null;
+}
+
+export function SignIn({
+  onSignedIn,
+  notice = null,
+}: {
+  onSignedIn: (session: SessionResponse) => void;
+  /* Why the last session ended, when the server said: signed in elsewhere, or
+     expired. Shown above the form until the next attempt. Read once: the page
+     is mounted afresh every time a session ends. */
+  notice?: string | null;
+}) {
+  const [role, setRole] = useState<Role>(initialDesk);
+  const [mode, setMode] = useState<Mode>("signin");
+  /* Whether the setup-code form is replacing a forgotten password or opening a
+     new account. Same request either way; different words. */
+  const [resetting, setResetting] = useState(false);
   const [loginId, setLoginId] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [code, setCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [reveal, setReveal] = useState(false);
+  const [capsLock, setCapsLock] = useState(false);
+  const [message, setMessage] = useState<Message | null>(
+    notice ? { tone: "info", text: notice } : null,
+  );
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [pending, setPending] = useState(false);
-  const [demo, setDemo] = useState<DemoAccount[]>([]);
-  /* Which record the portal compares stated figures with. "demo" until the
-     Division grants a UMS read, and the feature list below says so. */
-  const [recordSource, setRecordSource] = useState<RecordSource>("demo");
 
+  const firstField = useRef<HTMLInputElement>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const ids = useId();
+  const desk = deskOf(role);
+  const isStudent = role === "student";
+  const choosing = mode !== "signin";
+
+  /* A new form gets the cursor in its first box. Not on the first paint: a phone
+     would open its keyboard over the page before anybody chose a desk. Keyed on
+     the form shown rather than on a first-run flag, which a development build's
+     double-run effects would spend. */
+  const shownForm = useRef(`${mode}:${resetting}`);
   useEffect(() => {
-    const abort = new AbortController();
-    fetchDemoAccounts(abort.signal)
-      .then((response) => {
-        setDemo(response.accounts);
-        setRecordSource(response.record_source ?? "demo");
-      })
-      .catch(() => undefined);
-    return () => abort.abort();
-  }, []);
+    const now = `${mode}:${resetting}`;
+    if (now === shownForm.current) return;
+    shownForm.current = now;
+    firstField.current?.focus();
+  }, [mode, resetting]);
 
-  /* There is one Incharge per category, so they get a picker of their own rather
-     than a button each. */
-  const quick = useMemo(() => demo.filter((item) => item.role !== "incharge"), [demo]);
-  const incharges = useMemo(() => demo.filter((item) => item.role === "incharge"), [demo]);
-
-  function fill(account: DemoAccount): void {
-    setLoginId(account.login_id);
-    setCode(account.access_code);
-    setError(null);
+  function clearFeedback(): void {
+    setErrors({});
+    setMessage(null);
   }
 
-  async function submit(event: React.FormEvent): Promise<void> {
-    event.preventDefault();
-    setError(null);
-    const canonical = normaliseAccessCode(code);
-    if (canonical === null) {
-      /* Refused here, before any request: what failed the shape is most likely a
-         password, and it is not ours to send anywhere. */
-      setError(NOT_A_CODE);
-      return;
+  function chooseDesk(next: Role): void {
+    if (next === role) return;
+    setRole(next);
+    setLoginId("");
+    setPassword("");
+    setConfirm("");
+    setCode("");
+    clearFeedback();
+    /* Creating an account is a student's; staff open theirs with a setup code. */
+    if (mode === "create" && next !== "student") {
+      setMode("code");
+      setResetting(false);
     }
+  }
+
+  function openMode(next: Mode, reset = false): void {
+    setMode(next);
+    setResetting(reset);
+    setPassword("");
+    setConfirm("");
+    setCode("");
+    clearFeedback();
+  }
+
+  function onTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number): void {
+    const last = DESKS.length - 1;
+    const target =
+      event.key === "ArrowRight"
+        ? (index + 1) % DESKS.length
+        : event.key === "ArrowLeft"
+          ? (index - 1 + DESKS.length) % DESKS.length
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? last
+              : null;
+    if (target === null) return;
+    event.preventDefault();
+    chooseDesk(DESKS[target].role);
+    tabRefs.current[target]?.focus();
+  }
+
+  function watchCaps(event: KeyboardEvent<HTMLInputElement>): void {
+    setCapsLock(event.getModifierState("CapsLock"));
+  }
+
+  /* What the browser can check before anything is sent. */
+  function problems(): FieldErrors {
+    const found: FieldErrors = {};
+    const typed = loginId.trim();
+    if (!typed) {
+      found.login_id = `Enter your ${desk.idLabel.toLowerCase()}.`;
+    } else if (mode === "create" && !REGISTRATION_NUMBER.test(typed)) {
+      found.login_id =
+        "A student registration number has 8 digits, like 12416912. Staff accounts are added by the Internal Team.";
+    }
+    if (mode === "signin") {
+      if (!password) found.password = "Enter your password.";
+      return found;
+    }
+    if (mode === "code" && normaliseAccessCode(code) === null) {
+      found.setup_code = "A setup code looks like EDU-4K7P-Q9XM.";
+    }
+    const weak = passwordProblem(password, typed);
+    if (weak) found.password = weak;
+    else if (password !== confirm) found.confirm = "The two passwords are not the same.";
+    return found;
+  }
+
+  async function submit(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    if (pending) return;
+    const found = problems();
+    setErrors(found);
+    setMessage(null);
+    if (Object.keys(found).length > 0) return;
     setPending(true);
     try {
-      onSignedIn(await logIn(loginId, canonical));
+      let session: SessionResponse;
+      if (mode === "signin") {
+        session = await logIn(role, loginId, password);
+      } else if (mode === "create") {
+        session = await registerStudent(loginId, password);
+      } else {
+        session = await activateAccount(role, loginId, normaliseAccessCode(code) ?? "", password);
+      }
+      rememberDesk(session.role);
+      onSignedIn(session);
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Could not sign in.");
+      handleRefusal(cause);
     } finally {
       setPending(false);
     }
   }
 
+  function handleRefusal(cause: unknown): void {
+    const elsewhere = wrongDesk(cause);
+    if (elsewhere) {
+      /* The secret was right, so everything typed is kept: one more press opens
+         the account on its own tab. */
+      const own = deskOf(elsewhere.desk);
+      setRole(own.role);
+      setErrors({});
+      setMessage({
+        tone: "info",
+        text: `That is a ${own.title} account, so the ${own.title} tab is open now. Press "${submitLabel()}" again.`,
+      });
+      return;
+    }
+    const refusal = fieldRefusal(cause);
+    if (refusal) {
+      setErrors({ [refusal.field]: refusal.message });
+      return;
+    }
+    if (cause instanceof ApiError && cause.status === 409 && mode === "create") {
+      setMessage({
+        tone: "error",
+        text: cause.message,
+        action: { label: "Sign in instead", run: () => openMode("signin") },
+      });
+      return;
+    }
+    setMessage({
+      tone: "error",
+      text: cause instanceof ApiError ? cause.message : "Could not reach the portal. Try again.",
+    });
+  }
+
+  function heading(): string {
+    if (mode === "create") return "Create your account";
+    if (mode === "code") return resetting ? "Reset your password" : "Set up your account";
+    return "Sign in";
+  }
+
+  /* One line under the heading: what this form needs from the person. */
+  function subheading(): string {
+    if (mode === "create") return "For students. Staff accounts are made by the Internal Team.";
+    if (mode === "code") {
+      return resetting
+        ? "A new setup code from the Internal Team replaces your password."
+        : "Use the setup code the Internal Team gave you.";
+    }
+    return "Choose your desk, then enter your details.";
+  }
+
+  function submitLabel(): string {
+    if (mode === "create") return "Create account";
+    if (mode === "code") return resetting ? "Set new password" : "Set password and sign in";
+    return "Sign in";
+  }
+
+  function busyLabel(): string {
+    if (mode === "create") return "Creating your account…";
+    if (mode === "code") return "Saving your password…";
+    return "Signing in…";
+  }
+
+  const tabId = (role: Role) => `${ids}-tab-${role}`;
+  const panelId = `${ids}-panel`;
+  /* The length rule sits in the empty box itself, so it costs no line of its
+     own; Caps Lock, when on, is worth one. */
+  const passwordNote = capsLock ? "Caps Lock is on." : undefined;
+
+  const passwordInput = (
+    <Field
+      id={`${ids}-password`}
+      label={choosing ? "New password" : "Password"}
+      error={errors.password}
+      hint={passwordNote}
+      aside={
+        mode === "signin" ? (
+          <button type="button" className="auth__link" onClick={() => openMode("code", true)}>
+            Forgot password?
+          </button>
+        ) : undefined
+      }
+    >
+      {(described) => (
+        <div className="auth__secret">
+          <input
+            id={`${ids}-password`}
+            className="auth__input auth__input--secret"
+            type={reveal ? "text" : "password"}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            onKeyDown={watchCaps}
+            onKeyUp={watchCaps}
+            autoComplete={choosing ? "new-password" : "current-password"}
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder={choosing ? `${PASSWORD_MIN}+ characters` : undefined}
+            aria-invalid={Boolean(errors.password)}
+            aria-describedby={described}
+            maxLength={PASSWORD_MAX * 2}
+          />
+          <button
+            type="button"
+            className="auth__reveal"
+            aria-pressed={reveal}
+            aria-label={reveal ? "Hide password" : "Show password"}
+            onClick={() => setReveal((shown) => !shown)}
+          >
+            {reveal ? "Hide" : "Show"}
+          </button>
+        </div>
+      )}
+    </Field>
+  );
+
   return (
-    <div className="signin-page">
-      <div className="signin-container">
-        {/* Left Hero Pane: Institutional Prestige & Policy Engine */}
-        <div className="signin-hero">
-          <div className="signin-hero__glow" />
-          <div className="signin-hero__header">
-            <div className="signin-hero__crest-wrap">
-              <img className="signin-hero__crest" src={crest} alt="LPU Crest" />
-              <div className="signin-hero__crest-halo" />
-            </div>
-            <div className="signin-hero__univ">
-              <span className="signin-hero__univ-name">Lovely Professional University</span>
-              <span className="signin-hero__univ-sub">Division of Academic Affairs</span>
-            </div>
+    <div className="auth">
+      <aside className="auth__identity">
+        <img className="auth__watermark" src={crest} alt="" aria-hidden="true" />
+        <div className="auth__institution">
+          <img className="auth__crest" src={crest} alt="" width={48} height={48} />
+          <p className="auth__university">
+            <b>Lovely Professional University</b>
+            <span>Division of Academic Affairs</span>
+          </p>
+        </div>
+
+        <div className="auth__statement">
+          <h1 className="auth__wordmark">EDU Revolution</h1>
+          <p className="auth__purpose">
+            Your certificates, internships and projects, counted toward your degree.
+          </p>
+        </div>
+
+        <div className="auth__closing">
+          <ol className="auth__steps">
+            <li>
+              <b>Upload what you achieved</b>
+              <span>Certificates, offer letters, project reports.</span>
+            </li>
+            <li>
+              <b>Get your nomination ready</b>
+              <span>The portal reads your documents and prepares it with you.</span>
+            </li>
+            <li>
+              <b>Your school reviews it</b>
+              <span>People decide. The portal never approves anything on its own.</span>
+            </li>
+          </ol>
+          <p className="auth__motto">Transforming Education, Transforming India</p>
+        </div>
+      </aside>
+
+      <main className="auth__main">
+        <div className="auth__card">
+          <header className="auth__head">
+            <h2 className="auth__title">{heading()}</h2>
+            <p className="auth__subtitle">{subheading()}</p>
+          </header>
+
+          <div className="auth__desks" role="tablist" aria-label="Desk">
+            {DESKS.map((item, index) => (
+              <button
+                key={item.role}
+                ref={(element) => {
+                  tabRefs.current[index] = element;
+                }}
+                id={tabId(item.role)}
+                type="button"
+                role="tab"
+                aria-selected={item.role === role}
+                aria-controls={panelId}
+                tabIndex={item.role === role ? 0 : -1}
+                className="auth__desk"
+                onClick={() => chooseDesk(item.role)}
+                onKeyDown={(event) => onTabKey(event, index)}
+                aria-label={item.title}
+                title={item.title}
+              >
+                {item.icon}
+                <span className="auth__desk-long" aria-hidden="true">
+                  {item.label}
+                </span>
+                <span className="auth__desk-short" aria-hidden="true">
+                  {item.short}
+                </span>
+              </button>
+            ))}
           </div>
 
-          <div className="signin-hero__body">
-            <div className="signin-hero__status-badge">
-              <span className="status-dot pulse" />
-              <span>Academic Policy Cycle 2026–27 Live</span>
-            </div>
-
-            <h1 className="signin-hero__title">
-              EDU Revolution
-              <span className="signin-hero__subtitle">Nomination & Merit Portal</span>
-            </h1>
-
-            <p className="signin-hero__desc">
-              Turn your achievements into academic benefits: upload your certificates, and we
-              read them, check them and prepare your nomination for review.
+          {!choosing && (
+            <p className="auth__caption">
+              <b>{desk.title}.</b> {desk.purpose}
             </p>
+          )}
 
-            <div className="signin-hero__features">
-              <div className="feature-item">
-                <div className="feature-icon">⚡</div>
-                <div className="feature-text">
-                  <strong>Reads your documents</strong>
-                  <span>Finds the name, photo, signature and details on your certificates for you.</span>
-                </div>
-              </div>
-              <div className="feature-item">
-                <div className="feature-icon">🔒</div>
-                <div className="feature-text">
-                  {recordSource === "ums" ? (
-                    <>
-                      <strong>Checked against UMS</strong>
-                      <span>Your CGPA, attendance and year are compared with your UMS record.</span>
-                    </>
-                  ) : (
-                    <>
-                      <strong>Checked against your record</strong>
-                      <span>Your CGPA, attendance and year are compared with a sample record until UMS is connected.</span>
-                    </>
-                  )}
-                </div>
-              </div>
-              <div className="feature-item">
-                <div className="feature-icon">🏛️</div>
-                <div className="feature-text">
-                  <strong>Two-step review</strong>
-                  <span>The Standing Committee checks your nomination first, then the Category Incharge decides.</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="signin-hero__footer">
-            <div className="univ-motto">
-              <span className="univ-motto__text">Transforming Education, Transforming India</span>
-              <span className="univ-motto__tag">Accredited by NAAC A++ Grade</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Pane: signing in */}
-        <div className="signin-terminal">
-          <form className="signin-terminal__card" onSubmit={submit} noValidate>
-            <div className="terminal-header">
-              <h2 className="terminal-title">Sign in</h2>
-              <p className="terminal-subtitle">
-                Use the login ID and access code the Internal Team gave you. Your desk is
-                set by your account.
-              </p>
-            </div>
-
-            <div className="field-group">
-              <label className="field-label" htmlFor="login-id-input">
-                Login ID
-              </label>
-              <input
-                id="login-id-input"
-                className="terminal-input"
-                value={loginId}
-                onChange={(e) => setLoginId(e.target.value)}
-                autoComplete="username"
-                autoCapitalize="none"
-                spellCheck={false}
-                placeholder="Registration number or staff ID, e.g. 12416912"
-                required
-              />
-            </div>
-
-            <div className="field-group">
-              <label className="field-label" htmlFor="access-code-input">
-                Access code
-              </label>
-              <input
-                id="access-code-input"
-                className="terminal-input terminal-input--code"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                autoComplete="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-                placeholder="EDU-XXXX-XXXX"
-                required
-              />
-              <span className="field-hint">
-                Not your UMS password. The code comes from the Internal Team.
-              </span>
-            </div>
-
-            {error && (
-              <div className="terminal-error" role="alert">
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              className="terminal-submit-btn"
-              disabled={pending || !loginId.trim() || !code.trim()}
-            >
-              {pending ? (
-                <span className="loading-spinner">Signing in…</span>
-              ) : (
-                <>
-                  <span>Sign in</span>
-                  <span className="btn-arrow">→</span>
-                </>
-              )}
-            </button>
-
-            {demo.length > 0 && (
-              <section className="demo-accounts" aria-label="Demo accounts">
-                <p className="demo-accounts__title">Demo accounts</p>
-                <p className="demo-accounts__note">
-                  Fills the form with a published demo account. Their codes are public, so
-                  nothing done with them proves who did it.
-                </p>
-                <div className="demo-accounts__chips">
-                  {quick.map((item) => (
-                    <button
-                      type="button"
-                      key={item.login_id}
-                      className="chip-btn demo-chip"
-                      onClick={() => fill(item)}
-                    >
-                      <span className="demo-chip__name">{item.display_name}</span>
-                      <span className="demo-chip__role">
-                        {item.role === "committee" ? item.designation : item.role_label}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                {incharges.length > 0 && (
-                  <label className="demo-accounts__incharge">
-                    <span className="field-label">Category Incharge</span>
-                    <select
-                      className="terminal-select"
-                      value=""
-                      onChange={(e) => {
-                        const chosen = incharges.find((item) => item.login_id === e.target.value);
-                        if (chosen) fill(chosen);
-                      }}
-                    >
-                      <option value="">Choose a category…</option>
-                      {incharges.map((item) => (
-                        <option key={item.login_id} value={item.login_id}>
-                          {item.category_label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+          <form
+            id={panelId}
+            role="tabpanel"
+            aria-labelledby={tabId(role)}
+            className={`auth__form ${choosing ? "auth__form--choosing" : ""}`}
+            onSubmit={submit}
+            noValidate
+          >
+            {message && (
+              <div
+                className={`auth__message auth__message--${message.tone}`}
+                role={message.tone === "error" ? "alert" : "status"}
+              >
+                <span>{message.text}</span>
+                {message.action && (
+                  <button type="button" className="auth__link" onClick={message.action.run}>
+                    {message.action.label}
+                  </button>
                 )}
-              </section>
+              </div>
             )}
 
-            <div className="terminal-footer">
-              <span className="security-icon">🔒</span>
-              <span>
-                This portal never asks for your UMS password and never stores one. Codes are
-                issued by the Internal Team and stored in a form nobody can read back.
-              </span>
+            <div className={mode === "code" ? "auth__pair" : undefined}>
+              <Field id={`${ids}-login`} label={desk.idLabel} error={errors.login_id}>
+                {(described) => (
+                  <input
+                    ref={firstField}
+                    id={`${ids}-login`}
+                    className="auth__input"
+                    value={loginId}
+                    onChange={(event) => setLoginId(event.target.value)}
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    /* A student's number is only ever digits. A staff account made
+                       for testing may hold letters, so staff keep the full keyboard. */
+                    inputMode={isStudent ? "numeric" : "text"}
+                    placeholder={desk.idPlaceholder}
+                    aria-invalid={Boolean(errors.login_id)}
+                    aria-describedby={described}
+                    maxLength={64}
+                  />
+                )}
+              </Field>
+
+              {mode === "code" && (
+                <Field id={`${ids}-code`} label="Setup code" error={errors.setup_code}>
+                  {(described) => (
+                    <input
+                      id={`${ids}-code`}
+                      className="auth__input auth__input--code"
+                      value={code}
+                      onChange={(event) => setCode(event.target.value.toUpperCase())}
+                      autoComplete="one-time-code"
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      placeholder="EDU-XXXX-XXXX"
+                      aria-invalid={Boolean(errors.setup_code)}
+                      aria-describedby={described}
+                      maxLength={20}
+                    />
+                  )}
+                </Field>
+              )}
             </div>
+
+            {choosing ? (
+              <div className="auth__pair">
+                {passwordInput}
+                <Field id={`${ids}-confirm`} label="Type it again" error={errors.confirm}>
+                  {(described) => (
+                    <input
+                      id={`${ids}-confirm`}
+                      className="auth__input"
+                      type={reveal ? "text" : "password"}
+                      value={confirm}
+                      onChange={(event) => setConfirm(event.target.value)}
+                      onKeyDown={watchCaps}
+                      onKeyUp={watchCaps}
+                      autoComplete="new-password"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      aria-invalid={Boolean(errors.confirm)}
+                      aria-describedby={described}
+                      maxLength={PASSWORD_MAX * 2}
+                    />
+                  )}
+                </Field>
+              </div>
+            ) : (
+              passwordInput
+            )}
+
+            <button type="submit" className="auth__submit" disabled={pending} aria-busy={pending}>
+              {pending ? busyLabel() : submitLabel()}
+            </button>
           </form>
+
+          <p className="auth__switch">
+            {mode === "signin" && isStudent && (
+              <>
+                New here?{" "}
+                <button type="button" className="auth__link" onClick={() => openMode("create")}>
+                  Create an account
+                </button>
+              </>
+            )}
+            {mode === "signin" && !isStudent && (
+              <>
+                First time here?{" "}
+                <button type="button" className="auth__link" onClick={() => openMode("code")}>
+                  Set up your account
+                </button>
+              </>
+            )}
+            {mode !== "signin" && (
+              <button type="button" className="auth__link" onClick={() => openMode("signin")}>
+                Back to sign in
+              </button>
+            )}
+          </p>
         </div>
+
+        <p className="auth__assurance">
+          Nobody can read your password back, the Internal Team included.
+        </p>
+      </main>
+    </div>
+  );
+}
+
+/* One labelled box, its hint or error underneath, and an optional control beside
+   the label. The input itself is passed as a function of the ids that describe it. */
+function Field({
+  id,
+  label,
+  error,
+  hint,
+  aside,
+  children,
+}: {
+  id: string;
+  label: string;
+  error?: string;
+  hint?: string;
+  aside?: ReactNode;
+  children: (describedBy: string | undefined) => ReactNode;
+}) {
+  const note = error ?? hint;
+  const noteId = note ? `${id}-note` : undefined;
+  return (
+    <div className="auth__field">
+      <div className="auth__label-row">
+        <label className="auth__label" htmlFor={id}>
+          {label}
+        </label>
+        {aside}
       </div>
+      {children(noteId)}
+      {note && (
+        <p id={noteId} className={error ? "auth__note auth__note--error" : "auth__note"}>
+          {note}
+        </p>
+      )}
     </div>
   );
 }

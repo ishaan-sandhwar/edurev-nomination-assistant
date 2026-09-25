@@ -19,7 +19,6 @@ import type {
   AccountInput,
   AccountList,
   AdminCategoryList,
-  DemoAccountList,
   IssuedCode,
   SessionAccount,
   DiscoveredRecipe,
@@ -54,6 +53,7 @@ import type {
   StatementReading,
   SessionResponse,
   WorkflowAction,
+  WrongDeskDetail,
 } from "./types";
 
 /* Where the API is.
@@ -170,18 +170,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /* Fired when the server says the session behind this tab's token is over - it
-   expired, went idle, or the Internal Team signed the account out. The app listens
-   and returns to the sign-in screen instead of leaving every panel showing
-   "This session is not open" beside data it can no longer refresh. */
+   expired, went idle, the Internal Team signed the account out, or the same
+   account signed in somewhere else. The app listens and returns to the sign-in
+   screen instead of leaving every panel showing "This session is not open" beside
+   data it can no longer refresh. The event's detail is the server's sentence, so
+   the sign-in screen can say which of those it was. */
 export const SESSION_ENDED = "edurev:session-ended";
 
 /* FastAPI reports a refusal as {"detail": "..."}. Surfacing that sentence beats
    "Request failed": it is the one written to be read by whoever hit it. */
 async function toError(response: Response, path: string): Promise<ApiError> {
-  if (response.status === 401 && readToken() !== null) {
-    writeToken(null);
-    window.dispatchEvent(new Event(SESSION_ENDED));
-  }
+  const endsSession = response.status === 401 && readToken() !== null;
   const body = await response.text();
   let message = body || `Request to ${path} failed`;
   let detail: unknown = null;
@@ -214,6 +213,10 @@ async function toError(response: Response, path: string): Promise<ApiError> {
     }
   } catch {
     /* Not JSON. The raw body is the better message. */
+  }
+  if (endsSession) {
+    writeToken(null);
+    window.dispatchEvent(new CustomEvent<string>(SESSION_ENDED, { detail: message }));
   }
   return new ApiError(message, response.status, detail);
 }
@@ -265,9 +268,9 @@ export function prepare(body: PrepareRequest, signal?: AbortSignal): Promise<Pre
 
 /* ------------------------------------------------------------------ portals */
 
-/* The shape every access code has. Mirrors ACCESS_CODE_SHAPE on the server; the
- * sign-in form refuses to send anything that fails it, so a UMS password typed
- * into the box never leaves this browser (design rules §2, rule 5). */
+/* The shape every setup code has. Mirrors ACCESS_CODE_SHAPE on the server; the
+ * sign-in page refuses to send anything that fails it, so a password typed into
+ * the code box never leaves this browser. */
 const ACCESS_CODE_SHAPE = /^EDU-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 
 /* The code as the server stores it, or null when what was typed is not a code.
@@ -280,23 +283,69 @@ export function normaliseAccessCode(raw: string): string | null {
   return ACCESS_CODE_SHAPE.test(folded) ? folded : null;
 }
 
-/* Sign in with a login ID and the access code the Internal Team issued.
+/* Sign in on one desk's tab with a login ID and password.
  *
- * The role, and for a Category Incharge the one category held, come from the
- * account on the server; nothing here chooses a desk. */
-export async function logIn(loginId: string, accessCode: string): Promise<SessionResponse> {
-  const session = await request<SessionResponse>("/api/login", {
-    method: "POST",
-    body: JSON.stringify({ login_id: loginId.trim(), access_code: accessCode }),
-  });
+ * The desk must be the account's own - the server answers 409 with the right one
+ * otherwise (see `wrongDesk`). A Category Incharge's category comes from the
+ * account; nothing here chooses it. Signing in ends the account's other session. */
+export async function logIn(
+  role: Role,
+  loginId: string,
+  password: string,
+): Promise<SessionResponse> {
+  return opened(
+    request<SessionResponse>("/api/login", {
+      method: "POST",
+      body: JSON.stringify({ role, login_id: loginId.trim(), password }),
+    }),
+  );
+}
+
+/* A student creates their own account from a registration number and a password,
+ * and is signed in to it. */
+export async function registerStudent(
+  loginId: string,
+  password: string,
+): Promise<SessionResponse> {
+  return opened(
+    request<SessionResponse>("/api/accounts/register", {
+      method: "POST",
+      body: JSON.stringify({ login_id: loginId.trim(), password }),
+    }),
+  );
+}
+
+/* Choose a password with the one-time setup code the Internal Team issued, and be
+ * signed in. How a staff account is first opened, and how any forgotten password
+ * is replaced. `setupCode` must already be in its canonical shape. */
+export async function activateAccount(
+  role: Role,
+  loginId: string,
+  setupCode: string,
+  password: string,
+): Promise<SessionResponse> {
+  return opened(
+    request<SessionResponse>("/api/accounts/activate", {
+      method: "POST",
+      body: JSON.stringify({ role, login_id: loginId.trim(), setup_code: setupCode, password }),
+    }),
+  );
+}
+
+/* Keep the token a sign-in returned, for every later request from this tab. */
+async function opened(pending: Promise<SessionResponse>): Promise<SessionResponse> {
+  const session = await pending;
   writeToken(session.token);
   return session;
 }
 
-/* The published demo accounts, for the helper under the sign-in form. Empty on a
- * server started with PORTAL_DEMO_ACCOUNTS=0. */
-export function fetchDemoAccounts(signal?: AbortSignal): Promise<DemoAccountList> {
-  return request<DemoAccountList>("/api/login/demo-accounts", { signal });
+/* The desk an account belongs to, when a sign-in was refused for being on another
+ * desk's tab; null for any other refusal. */
+export function wrongDesk(error: unknown): WrongDeskDetail | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const detail = error.detail as Partial<WrongDeskDetail> | null;
+  if (!detail || typeof detail.desk !== "string") return null;
+  return { message: detail.message ?? error.message, desk: detail.desk };
 }
 
 /* Mark one check point confirmed, or clear it.
@@ -708,8 +757,9 @@ export function reviewDiscovered(
 
 /* ------------------------------------------------------ admin: people and access
  *
- * Who may sign in to which desk. A code is generated by the server and returned
- * once, by `createAccount` and `issueNewCode`; nothing can read one back. */
+ * Who may sign in to which desk. A one-time setup code is generated by the server
+ * and returned once, by `createAccount` and `issueNewCode`; nothing can read one
+ * back. The person uses it to choose their password. */
 
 export async function listAccounts(signal?: AbortSignal): Promise<AccountList> {
   return request<AccountList>("/api/admin/accounts", { signal });
@@ -732,7 +782,8 @@ export async function updateAccount(
   });
 }
 
-/* Replaces the code. The person is signed out everywhere and needs the new one. */
+/* Resets the account: a new setup code, the password cleared, the person signed
+ * out everywhere. They use the new code to choose a new password. */
 export async function issueNewCode(loginId: string): Promise<IssuedCode> {
   return request<IssuedCode>(`/api/admin/accounts/${encodeURIComponent(loginId)}/code`, {
     method: "POST",
@@ -750,8 +801,9 @@ export async function setAccountActive(
   );
 }
 
-/* What the server refused - wrong codes, locks, floods, drafts changed in the
-   browser - for the Internal Team's security panel. Handles only, never codes. */
+/* What the server refused - wrong passwords and codes, locks, floods, drafts
+   changed in the browser - for the Internal Team's security panel. Handles only,
+   never a password or a code. */
 export function listSecurityEvents(
   limit = 200,
   signal?: AbortSignal,

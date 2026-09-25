@@ -60,10 +60,10 @@ function routeLabel(routing: RoutingSummary | null | undefined): string | null {
 }
 
 /* The roles that actually reach this screen. `admin` maintains the benefit
-   catalogue and takes no part in the nomination workflow — it holds no transition
-   in the server's table — so it is excluded from the type rather than given a
-   label it could never show. */
-type ReviewRole = Exclude<Role, "admin">;
+   catalogue and `hos` has a portal of its own; neither takes part in the
+   nomination workflow - neither holds a transition in the server's table - so both
+   are excluded from the type rather than given a label they could never show. */
+type ReviewRole = Exclude<Role, "admin" | "hos">;
 
 const APPROVE_LABEL: Record<ReviewRole, string> = {
   student: "Submit",

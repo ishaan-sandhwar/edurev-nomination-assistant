@@ -312,7 +312,7 @@ export interface PrepareRequest {
 
 /* ------------------------------------------------------------------ portals */
 
-export type Role = "student" | "committee" | "incharge" | "admin";
+export type Role = "student" | "committee" | "incharge" | "admin" | "hos";
 
 /* ------------------------------------------------------- admin: the catalogue */
 
@@ -1046,25 +1046,15 @@ export interface DiscoveryRunResult {
 
 /* ------------------------------------------------------ signing in, and people */
 
-/* One published demo account, for the sign-in screen's helper. */
-export interface DemoAccount {
-  login_id: string;
-  access_code: string;
-  role: Role;
-  role_label: string;
-  display_name: string;
-  designation: string;
-  category_label: string | null;
+/* A refusal from signing in that names the desk the account belongs to: the
+   password or code was right, the tab was not. The sign-in page switches to it. */
+export interface WrongDeskDetail {
+  message: string;
+  desk: Role;
 }
 
-export interface DemoAccountList {
-  accounts: DemoAccount[];
-  note: string;
-  /* Which record the portal's comparisons run against, for the sign-in screen. */
-  record_source?: RecordSource;
-}
-
-/* An account as the Internal Team sees it. Never carries a code or its hash. */
+/* An account as the Internal Team sees it. Never carries a password, a code or
+   their hashes. */
 export interface Account {
   login_id: string;
   role: Role;
@@ -1079,7 +1069,12 @@ export interface Account {
   is_demo: boolean;
   locked: boolean;
   locked_until: string | null;
-  code_issued_at: string;
+  code_issued_at: string | null;
+  /* A setup code is waiting to be used: a new staff account, or a reset. */
+  code_outstanding: boolean;
+  /* Whether the person has chosen a password yet, and when. */
+  password_set: boolean;
+  password_set_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1100,10 +1095,10 @@ export interface AccountInput {
   category?: string | null;
 }
 
-/* A code, shown once. */
+/* A one-time setup code, shown once. */
 export interface IssuedCode {
   account: Account;
-  access_code: string;
+  setup_code: string;
   note: string;
 }
 
