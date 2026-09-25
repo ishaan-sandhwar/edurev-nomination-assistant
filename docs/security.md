@@ -42,21 +42,32 @@ Every row has a test in `tests/test_hardening.py`, written as the attack.
 
 ### Signing in (`src/workflow/accounts.py`)
 
+Every desk signs in on its own tab with a login ID and a password chosen for this
+portal. Students create their own accounts; every other account is made by the
+Internal Team and opened with a one-time setup code (design rules §2, rule 5, as
+changed on 24 September 2026: at deployment the University connects UMS sign-in).
+
 | Attack | What happens |
 |---|---|
 | Use a published demo code (`team.admin`, `hod.cse`…) | Refused. Demo accounts are **off unless `PORTAL_DEMO_ACCOUNTS` is set**; `students` opens only the student demo desks. |
-| Brute-force a code | Each attempt is written **before** its code is compared, under `BEGIN IMMEDIATE`, so fifty parallel requests are fifty counted attempts. Five wrong codes lock that device out of that login ID for 15 minutes. |
-| Lock the Head of Department out | Does not work. The lock is on (login ID, device), not the ID. Another device with the right code signs in. |
-| Guess from many devices | 30 wrong codes for one ID from anywhere in an hour lock it everywhere, until a new code is issued; the Internal Team sees a critical event. |
-| Try many IDs from one device | 20 wrong codes across IDs from one device throttle that device for 15 minutes. |
-| Find out which login IDs exist | An unknown ID is counted and locked exactly like a real one; the answers are identical, and so is the time taken (a dummy scrypt). |
-| Read what people typed | A failed attempt is stored as a keyed hash of the typed ID, never the text — it might be a UMS password in the wrong box (rule 5). Codes are scrypt hashes; nothing reads one back. |
+| Make yourself a Head of Department | No route creates a staff account except the Internal Team's, behind its own session. "Create an account" takes only a student's 8-digit registration number and makes a student account, so no staff number (30648) or ID (`hod.cse`) can be claimed first. |
+| Brute-force a password or a setup code | Each attempt is written **before** it is compared, under `BEGIN IMMEDIATE`, so fifty parallel requests are fifty counted attempts. Five wrong tries - passwords and codes counted together - lock that device out of that login ID for 15 minutes. |
+| Crack a stolen database | Passwords are salted scrypt at N=2^15, r=8, p=3 (OWASP's equal of N=2^17, p=1, at 32 MB), the cost stored with each hash so it can be raised at the next sign-in. The most common passwords, anything under 8 characters and anything containing the login ID are refused when chosen. |
+| Use one setup code twice | The code is spent in the same write that sets the password, and that write names the code it matched: of several requests racing with one code, exactly one wins. |
+| Lock the Head of Department out | Does not work. The lock is on (login ID, device), not the ID. Another device with the right password signs in. |
+| Guess from many devices | 30 wrong tries for one ID from anywhere in an hour lock it everywhere, until the Internal Team resets the account; the Internal Team sees a critical event. |
+| Try many IDs from one device | 20 wrong tries across IDs from one device throttle that device for 15 minutes. |
+| Claim registration numbers in bulk | One address creates at most 30 student accounts an hour, and each creation is in the security log. Nothing proves a registration number belongs to the person typing it until UMS sign-in is connected; the Internal Team resets an account whose rightful holder turns up. |
+| Find out which login IDs exist | An unknown ID, and an account with no password yet, are counted and locked exactly like a real one; the answers are identical, and so is the time taken (a dummy scrypt at the password cost). Creating an account does say a registration number is taken - unavoidable for self sign-up. |
+| Read what people typed | A failed attempt is stored as a keyed hash of the typed ID, never the text. A password is never logged or echoed back; the request models carry no length limits of their own, because a validation error from that layer would repeat the value. |
 
 ### Sessions (`src/workflow/store.py`)
 
 256-bit tokens, stored only as SHA-256. They end after **60 minutes idle** or **12 hours**
 from sign-in, whichever is first (`PORTAL_SESSION_IDLE_MINUTES`, `PORTAL_SESSION_MAX_HOURS`),
-and at sign-out, code reissue or account disable. One account holds at most 20 at once.
+and at sign-out, reset or account disable. **One account holds one live session**: a
+sign-in ends the account's other sessions in the same write, and the window left behind
+is told it was signed in somewhere else (a newer sign-in is not logged as an attack).
 Sessions from older builds, stored in the clear, are deleted on start. The browser keeps
 its token in `sessionStorage` (per tab), sends it as a header — never a cookie, so there is
 nothing for a cross-site request to borrow — and goes back to the sign-in screen when the
@@ -97,7 +108,7 @@ stated, and says so.
 * **Host check.** A request naming a host the server is not gets 400 — the defence against
   DNS rebinding. Loopback and private addresses are accepted; public names only when listed
   in `PORTAL_ALLOWED_HOSTS`.
-* **Rate limits.** Token buckets per device and kind of request: sign-in 10 a minute,
+* **Rate limits.** Token buckets per device and kind of request: sign-in (and account creation and setup codes) 10 a minute,
   uploads 30, model calls 20, other writes 60, reads 600. A 429 carries `Retry-After`.
 * **Body limits.** 13 MB for uploads, 6 MB for a draft, 1 MB for anything else; refused
   from `Content-Length` before the route reads a byte, and counted when there is no length.
@@ -168,27 +179,30 @@ a student's nomination (rule 8).
 ```bash
 npm --prefix frontend run build                          # once, after any frontend change
 
-# Real codes for every staff desk. Demo accounts are off by default.
+# A setup code for the first Internal Team account; it adds everyone else from its
+# People and access page. Demo accounts are off by default.
 python scripts/issue_access_code.py create --role admin --login-id team.lead --name "Internal Team"
-python scripts/issue_access_code.py reissue --login-id hod.cse    # a demo account gets a private code
+python scripts/issue_access_code.py reissue --login-id hod.cse    # reset: a private setup code
 python scripts/issue_access_code.py list
 
 python scripts/make_tls_cert.py                          # note the fingerprint it prints
 python scripts/serve.py --tls --red-team                 # https://<laptop-ip>:8443
 ```
 
-* Give the red team student access only: issue a student code (`create --role student`)
-  and hand that out. `--red-team` switches every published demo account off for that run,
-  whatever `.env` says, so the sign-in page lists none of their codes and the everyday
-  `.env` needs no edit. (`PORTAL_DEMO_ACCOUNTS=students` also works, but it hands out the
-  demo students' own desks.)
+* The red team gets student access by creating their own accounts on the Student tab;
+  every staff desk needs a setup code only the Internal Team can issue. `--red-team`
+  switches every published demo account off for that run, whatever `.env` says, so no
+  published code opens anything and the everyday `.env` needs no edit.
+  (`PORTAL_DEMO_ACCOUNTS=students` also works, but it hands out the demo students' own
+  desks.)
 * **Do not** run the Vite dev server on the network, set `PORTAL_OPEN_SIGN_IN`, or set
   `PORTAL_API_DOCS`. `serve.py` refuses the first and warns about the others.
 * Keep the Internal Team's page open: the Security log shows the attempts as they happen.
 * A room behind one address (a NAT, a tunnel) shares one rate-limit bucket. Raise it with
   `PORTAL_RATE_LIMIT_SCALE=5`; behind a tunnel on this machine pass
   `--forwarded-header cf-connecting-ip --allowed-host <tunnel name>`.
-* Afterwards: `reissue` every code that was used, and read the log.
+* Afterwards: reset (`reissue`) every staff account the red team could have seen used,
+  disable the student accounts they created, and read the log.
 
 ### Environment switches
 

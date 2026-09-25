@@ -33,15 +33,18 @@ keeps a picture of it."
 
 **[Open the portal. The sign-in page is on screen.]**
 
-> Every person signs in with a login ID and an access code: students, committee
-> members, category incharges and the internal team. The Internal Team issues the
-> code. We never ask for the UMS password — and the box will not even accept one.
+> Every desk has its own tab: student, Head of Department, Category Incharge, Head of
+> School and the Internal Team. A student creates their own account with a registration
+> number and a password. Nobody can make themselves a Head of Department: staff
+> accounts are made by the Internal Team, which hands over a one-time setup code.
 
-**[Type your login ID and something like a password in the code box. Press Sign in.
-The red message appears, and nothing is sent to the server.]**
+**[Type a Head of Department's login ID and password on the Student tab. Press Sign in.
+The page moves to the HoD tab by itself and keeps what you typed.]**
 
-> When this runs inside UMS, this screen will go away, because UMS already knows who
-> you are.
+> One account is signed in at one place at a time: sign in somewhere else and the old
+> window says so. Passwords are stored in a form nobody can read back. When this runs
+> inside UMS, the University connects UMS sign-in here - a click from UMS, or the UMS
+> password - so students will not need a separate account.
 
 ## 4. Example 1 — Infosys Springboard certificate — 1.5 minutes
 
@@ -168,16 +171,16 @@ Infosys nomination.]**
 
 ## 10. The Internal Team — 1.5 minutes
 
-**[Sign out → Demo accounts → Internal Team → Sign in. Scroll to People and access.]**
+**[Sign out → Internal Team tab → Sign in. Open People and access.]**
 
 > Last, the Internal Team — the people who run the scheme. Three things.
 >
-> One: **people and access.** They add a committee member and choose the designation —
-> Head of School, Head of Department or Faculty Member. The system creates the access
-> code and shows it only once. They can issue a new code or disable an account at
-> any time.
+> One: **people and access.** They add a person to a desk - Head of Department,
+> Category Incharge, Head of School or the Internal Team. The system creates a one-time
+> setup code and shows it only once; the person uses it to choose their own password.
+> They can reset a password or disable an account at any time.
 
-**[Add a person → show the code → Done.]**
+**[Add a person → show the setup code → Done.]**
 
 > Two: **the benefit catalogue** — every benefit on offer, per category, and every
 > change to it is recorded.
@@ -215,7 +218,7 @@ Infosys nomination.]**
 | If the HOD passed it, won't the Incharge just accept? | The Incharge still sees every document and every checked point. The name only tells them who took responsibility, like a signature on a file. |
 | What does it cost? | Most documents are read on this laptop for free. A paid AI model is used only for a scan the laptop cannot read. |
 | Why an attendance benefit for an application form? | The rules need the student to have appeared. The form is the first document; the admit card and result card follow after the exam, and the Committee decides only then. |
-| What if someone loses their code? | The Internal Team issues a new one in one click. The old one stops working at once. |
+| What if someone forgets their password? | The Internal Team resets the account in one click. The old password stops working at once, and a new setup code lets them choose another. |
 
 ## Do not say
 
@@ -240,14 +243,17 @@ Infosys nomination.]**
 
 ## Demo accounts
 
-The "Demo accounts" box under the sign-in form fills these for you.
+Only when the server runs with `PORTAL_DEMO_ACCOUNTS` set. Open each once: pick its
+tab, choose "Set up your account" (a student: "Forgot password?"), type the login ID
+and the setup code below, and choose a password. After that, sign in with that
+password. A Head of School account is added from People and access; there is no demo
+one.
 
-| Who | Login ID | Access code |
+| Who | Login ID | Setup code |
 |---|---|---|
 | Student — Ishaan Sandhwar | `12416912` | `EDU-DEMO-0417` |
 | Head of Department — Dr. Neha Kapoor | `hod.cse` | `EDU-DEMO-HOD1` |
 | Head of Department — Dr. Anil Bhatia | `hod.eee` | `EDU-DEMO-HOD2` |
-| Head of School — Dr. Rajiv Menon | `hos.cse` | `EDU-DEMO-HOS1` |
 | Faculty Member — Mr. Arjun Mehta | `faculty.cse` | `EDU-DEMO-FAC1` |
 | Incharge — NPTEL / Proctored MOOC | `incharge.nptel` | `EDU-INCH-NPTL` |
 | Incharge — 10% Attendance Benefit | `incharge.attendance` | `EDU-INCH-ATTN` |

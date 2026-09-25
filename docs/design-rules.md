@@ -56,6 +56,15 @@ These are not preferences. Code that breaks one is wrong.
 3. **The system never submits a nomination.** It drafts; a human confirms and submits.
 4. **The system never writes to UMS or any institutional system.** Read-only at most.
 5. **The system never collects, stores, or transmits UMS credentials.**
+   *Changed 24 September 2026 by the supervising faculty, for deployment:* sign-in is
+   to be connected to UMS in two ways, as LPU Live already is - a click from UMS that
+   opens the portal signed in, and a sign-in page that takes the UMS registration
+   number and password. Building and running that connection is the University's.
+   Until it exists the portal keeps accounts of its own: students create one with a
+   registration number and a password chosen for the portal, every other desk is made
+   by the Internal Team and opened with a one-time setup code, and a password is stored
+   only as a salted scrypt hash - never logged, never sent anywhere
+   (`src/workflow/accounts.py`).
 6. **Every terminal action requires explicit human confirmation.**
 7. **Prediction output is remediation guidance, never discouragement.** "Adding X raises the
    likelihood", never "do not apply". The system must not become a self-fulfilling filter.
@@ -336,10 +345,13 @@ The system was asked to withstand a red team of students with accounts, the same
 browser tools. The full threat model, every control with the attack it answers, how to run a
 session and what is not claimed are in [`security.md`](security.md). In short:
 
-- **Sign-in.** Demo accounts off unless switched on; attempts counted before they are compared;
-  locks on (login ID, device) so no stranger can lock a desk out; unknown IDs treated exactly like
-  real ones; typed IDs kept only as keyed hashes.
-- **Sessions.** Tokens stored as hashes, 60 minutes idle and 12 hours at most.
+- **Sign-in.** A tab per desk and a password per account (rule 5 as changed); staff accounts only
+  from the Internal Team, opened with a one-time setup code; students self-register with an
+  8-digit registration number only (staff numbers are shorter). Demo accounts off unless switched on; attempts counted before they are compared; locks on
+  (login ID, device) so no stranger can lock a desk out; unknown IDs treated exactly like real ones;
+  typed IDs kept only as keyed hashes; passwords as salted scrypt with the cost stored.
+- **Sessions.** Tokens stored as hashes, 60 minutes idle and 12 hours at most; one live session
+  per account, the older window told it was signed in elsewhere.
 - **What reviewers read.** Everything the server prepares for the browser to carry back is sealed
   (HMAC, per student and category); a draft whose sealed parts were changed is refused and logged.
   Pages attach to drafts only; a decision is compare-and-set.

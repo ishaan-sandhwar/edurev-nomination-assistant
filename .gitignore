@@ -38,6 +38,13 @@ outputs/reports/*
 *.csv
 !docs/**/*.png
 
+# Screen recordings of UMS and other University portals show a student's name,
+# ID, photo and chat groups. They are reference material, never repository content.
+*.mp4
+*.mov
+*.mkv
+*.webm
+
 # Interface assets are not evidence. The rules above exist to keep scans and
 # certificate pages out of the repository; the University crest the masthead
 # imports is neither, and leaving it ignored breaks the build on a fresh clone -

@@ -144,36 +144,54 @@ from the page it was served, so no configuration is needed on the phone.
 
 **Several people at once is the intended way to demonstrate this.** The session
 token lives in `sessionStorage`, which is per tab, so every tab is an independent
-sign-in — two students in one browser, the Committee in another, the Head of
-School on a phone, all at the same time. Queues poll every four seconds and only
+sign-in — two students in one browser, a Head of Department in another, the
+Category Incharge on a phone, all at the same time. One account holds one live
+session: signing in to the same account again ends the older one, and its tab says
+so. Queues poll every four seconds and only
 re-render when something actually changed, so a submission appears on the
 reviewer's screen without anyone reloading.
 
 Measured with 20 students and 6 reviewers acting simultaneously: 88 requests per
 second, queue reads at 6ms median and 15ms at the 95th percentile.
 
-**Signing in** takes a login ID and an access code, nothing else
-(`src/workflow/accounts.py`). The code is issued by the system, shaped
-`EDU-XXXX-XXXX`, shown once and stored only as a scrypt hash; five wrong codes from
-one device lock that device out of that login ID for fifteen minutes, and thirty from
-anywhere lock the ID until the Internal Team issues a new code. The form and the server both refuse anything not
-shaped like a code before it is sent or hashed, so a UMS password cannot enter the
-system (design rules §2, rule 5). The desk — and an Incharge's one category — comes
-from the account, not from the screen.
+**Signing in** (`src/workflow/accounts.py`). Each desk has its own tab — Student,
+Head of Department, Category Incharge, Head of School, Internal Team — and signs in
+with a University registration number (a student's has 8 digits; a teacher's or a
+Head's is shorter, such as 30648) and a password chosen for this portal. A right password on the wrong
+tab opens nothing and says which tab is the account's own.
 
-The **Demo accounts** box under the form fills a published demo account in one
-click. Their codes are in `src/workflow/accounts.py`, so they prove nothing about who
-acted and are tagged "demo account" wherever they appear. **They are off unless the
-server is started with `PORTAL_DEMO_ACCOUNTS=1`** (every desk) or `=students` (the
-student desks only, for letting people try the portal while every staff desk needs a
-real code). Real codes come from the Internal Team's panel, or from the server's own
-terminal: `python scripts/issue_access_code.py create --role admin --login-id team.lead
---name "Internal Team"`.
+* **Students create their own account** under "Create an account": an 8-digit
+  registration number and a password. Staff numbers are shorter, so no student can claim
+  one before the Internal Team adds its holder.
+* **Every other desk is added by the Internal Team** under People and access, which
+  shows a one-time setup code once. The person opens their tab, chooses "Set up your
+  account" and uses the code to choose a password. Nobody can make themselves a Head
+  of Department.
+* **A forgotten password**: the Internal Team resets the account, which clears the
+  password and issues a new setup code; the person uses it under "Forgot password?".
+* Passwords are 8 to 128 characters, not the login ID, not one of the most common
+  passwords, and stored only as a salted scrypt hash (N=2^15, r=8, p=3) with the cost
+  written beside it. Five wrong tries from one device lock that device out of that ID
+  for fifteen minutes; thirty from anywhere lock the ID until a reset. A setup code is
+  shaped `EDU-XXXX-XXXX`, works once, and anything else typed into its box is refused
+  before it is sent.
 
-| Demo account | Login ID | Code |
+The first Internal Team account comes from the server's own terminal:
+`python scripts/issue_access_code.py create --role admin --login-id team.lead
+--name "Internal Team"` prints its setup code. At deployment the University connects
+UMS sign-in in place of these accounts (design rules §2, rule 5, as changed on
+24 September 2026).
+
+**Demo accounts** are off unless the server is started with `PORTAL_DEMO_ACCOUNTS=1`
+(every desk) or `=students` (the student desks only). Their setup codes are published
+in `src/workflow/accounts.py`, so they prove nothing about who acted and are tagged
+"demo account" wherever they appear; the first person to use one chooses its
+password. Turn them off before the portal faces real people.
+
+| Demo account | Login ID | Setup code |
 |---|---|---|
 | Student — Ishaan Sandhwar | `12416912` | `EDU-DEMO-0417` |
-| Committee — Head of Department / Head of School / Faculty Member | `hod.cse` / `hos.cse` / `faculty.cse` | `EDU-DEMO-HOD1` / `-HOS1` / `-FAC1` |
+| Committee — Head of Department / Faculty Member | `hod.cse` / `faculty.cse` | `EDU-DEMO-HOD1` / `-FAC1` |
 | Committee — a second Head of Department, for routing demos | `hod.eee` | `EDU-DEMO-HOD2` |
 | Category Incharge, one per category | `incharge.nptel`, `incharge.grade`, `incharge.attendance`, … | `EDU-INCH-NPTL`, `-GRAD`, `-ATTN`, … |
 | Internal Team | `team.admin` | `EDU-DEMO-TEAM` |
@@ -199,9 +217,10 @@ Sign in three times, in three browser profiles or windows, to walk the chain:
 | Sign in as | You get | You can |
 |---|---|---|
 | Student | Prepare, upload evidence, drafts | Save a draft, confirm and submit, reopen a returned one |
-| Standing Committee | The submitted queue | Pass to the Category Incharge, or return with a reason |
+| Head of Department (Standing Committee) | The submitted queue | Pass to the Category Incharge, or return with a reason |
 | Category Incharge | Only what the Committee passed on, in the one category they hold | Accept, reject, or return with a reason; download the decision sheet |
-| Internal Team | The benefit catalogue, verification methods, people and access | Add, update and remove benefits; approve discovered methods; add people, issue codes, disable accounts |
+| Head of School | A page of their own; the oversight portal is built next | Nothing in the nomination workflow |
+| Internal Team | The benefit catalogue, verification methods, people and access | Add, update and remove benefits; approve discovered methods; add people, reset passwords, disable accounts |
 
 A nomination the Committee returns stops there. It is absent from the Category
 Incharge's queue, unreachable by id, and refused if requested anyway — enforced by
