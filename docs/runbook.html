@@ -504,8 +504,8 @@
       there are good answers for all of them.
     </p>
     <div class="stamp">
-      <span><b>Updated</b> 25 September 2026</span>
-      <span><b>Tests</b> 1,941 passing, 1 skipped</span>
+      <span><b>Updated</b> 26 September 2026</span>
+      <span><b>Tests</b> 2,084 passing, 1 skipped</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
       <span><b>Issuers</b> 21 of 21 routed, 1 checked by signature</span>
     </div>
@@ -792,6 +792,23 @@
             student's own grade card, uploaded and read like any other document, and that is
             the next piece of work.
           </p>
+          <p>
+            Then show the eligibility check the supervising faculty asked for. Open the profile
+            from the student&rsquo;s name and set the CGPA to <b>3.5</b>. On the home page,
+            Grade Upgradation, RPL, Projects and the 10% Attendance Benefit go grey and cannot be
+            opened, each saying why: <b>&ldquo;You can&rsquo;t apply. Needs a CGPA of 5.0. Yours
+            is 3.50.&rdquo;</b> Revenue Generation and NPTEL stay open, because the Manual sets
+            Revenue no CGPA and partial NPTEL equivalence none. Clear the CGPA and those tiles
+            say <b>Add your CGPA first</b> instead: a blank figure is not a way past a bar. Put
+            the CGPA back to 7.6 before going on.
+          </p>
+          <p class="say">
+            Teachers were receiving forms from students who could never qualify. Now a
+            nomination that misses a bar the Manual publishes cannot be saved or sent, and the
+            student is told which bar, their own figure and what it needs. Where the Manual
+            leaves room &mdash; an internship of outstanding quality below 6.0, attendance
+            measured at the end of the term &mdash; the student is warned and nothing is stopped.
+          </p>
         </li>
 
         <li>
@@ -859,6 +876,15 @@
             Stage B, and it is a rule engine with no model in it. Every criterion is either
             met, unmet with a stated reason, or unknown. Point at an unmet one and read the
             reason aloud — that reason is the product.
+          </p>
+          <p>
+            The same rules decide whether the form may be saved. A claim that misses a
+            published bar keeps <b>Save as draft</b> off, with the reason in red beside it: on
+            NPTEL, choose <b>Complete course equivalence</b> with a CGPA under 7.0 and it reads
+            &ldquo;Partial equivalence has no CGPA bar: choose it to apply&rdquo;. A warning
+            (revenue under &#8377;5,000 so far, an organisation without 80G) shows in the same
+            place and stops nothing. The server refuses the send as well, from what it sealed
+            into the draft, so a request sent around the portal gets the same answer.
           </p>
           <p class="say">
             No machine learning here on purpose. The thresholds are published and exact, so a
@@ -1101,7 +1127,8 @@
             <dt>CGPA</dt><dd>No minimum</dd>
             <dt>Gate</dt><dd>≥ 60% attendance for attendance benefits; must still sit the End Term Exam</dd>
             <dt>Slabs</dt><dd>₹5,000 upward, to complete course equivalence above ₹1,25,000</dd>
-            <dt>Excluded</dt><dd>Family-business income</dd>
+            <dt>Excluded</dt><dd>Family-business income &mdash; the one thing that stops a revenue claim. Under ₹5,000, the end-term exam and attendance only warn: the slabs are read on verified revenue proven later, and the exam is an obligation after registering.</dd>
+            <dt>Open</dt><dd>Grade Upgradation through revenue below CGPA 5.0. Revenue sets no CGPA, but its Grade Upgradation follows a sheet that asks 5.0. The student is warned; the committee decides.</dd>
             <dt>Demo note</dt><dd>The published slabs overlap and leave gaps. The engine flags the conflict instead of picking a reading — good thing to show.</dd>
           </dl>
         </article>
@@ -1110,8 +1137,8 @@
           <h3>NPTEL / Proctored MOOC</h3>
           <p>A recognised online course, converted into credit or into partial relief in an existing course.</p>
           <dl>
-            <dt>CGPA</dt><dd>≥ 7.0 for complete equivalence; none for partial</dd>
-            <dt>Needs</dt><dd>Undertaking form, registration proof, completion proof</dd>
+            <dt>CGPA</dt><dd>≥ 7.0 for complete equivalence; none for partial. Below 7.0 the form offers partial.</dd>
+            <dt>Needs</dt><dd>Undertaking form, registration proof, completion proof &mdash; for every claim; exam registration proof too for complete</dd>
             <dt>Benefit</dt><dd>One course fully, or partial equivalence up to 40% of courses per UGC</dd>
             <dt>Demo note</dt><dd>Cleanest category to demonstrate — a single certificate drives the whole flow.</dd>
           </dl>
@@ -1125,6 +1152,7 @@
             <dt>Gate</dt><dd>≥ 65% attendance for Duty Leave; in-class-hours projects need prior approval</dd>
             <dt>Benefit</dt><dd>Up to 2 courses equivalent, or CA equivalence in 3, or 10% attendance / 30 hours Duty Leave</dd>
             <dt>Evaluated by</dt><dd>ETP neutral panel; viva for CA</dd>
+            <dt>Needs</dt><dd>The project&rsquo;s details. The Manual names no other document; a position and a host tier belong to the Grade Upgradation table, not here.</dd>
           </dl>
         </article>
 
@@ -1143,7 +1171,7 @@
           <h3>Recognition of Prior Learning</h3>
           <p>Knowledge the student already had — a language certificate, a cloud or security certification, prior industry training.</p>
           <dl>
-            <dt>CGPA</dt><dd>≥ 5.0; or the CPE path at ≥ 6.5 with a B+ average</dd>
+            <dt>CGPA</dt><dd>≥ 5.0. For a CPE course, a first-year student may be considered on 80% in a relevant Class 10, 12 or graduation subject instead, and CGPA ≥ 6.5 with a B+ average needs no document.</dd>
             <dt>Window</dt><dd>Before the term, or within 2 weeks of classes starting</dd>
             <dt>Caps</dt><dd>2 applications a term, exemption in 1 course</dd>
             <dt>Catch</dt><dd>A waiver still means sitting the RPL exam and scoring ≥ B+</dd>
@@ -1159,6 +1187,7 @@
             <dt>Ladder</dt><dd>Granted patent or Q1 Scopus paper → O grade; filed patent or Q3/Q4 → one grade up</dd>
             <dt>Hackathons</dt><dd>Tiered I / II / III, and only 1st, 2nd or 3rd place counts</dd>
             <dt>Say this</dt><dd>Participation alone earns nothing. The system says so rather than leaving the student to find out.</dd>
+            <dt>Elsewhere</dt><dd>A qualified recruitment exam, a full-term paid internship or an AMCAT-type assessment is applied for in UMS, Placement Services, Special Academic Benefit. The portal stops it and says where.</dd>
           </dl>
         </article>
 
@@ -1167,8 +1196,8 @@
           <p>Volunteering with a registered organisation, credited against the CDP course.</p>
           <dl>
             <dt>Hours</dt><dd>≥ 80 in the term</dd>
-            <dt>Organisation</dt><dd>80G-registered or university-approved</dd>
-            <dt>Needs</dt><dd>Geo-tagged photographs, activity details, NGO certificate</dd>
+            <dt>Organisation</dt><dd>80G-registered or recognised by the University; a &ldquo;no&rdquo; to 80G is a note for the committee</dd>
+            <dt>Needs</dt><dd>A report (activities, beneficiaries, outcomes), geo-tagged photographs, the NGO certificate</dd>
             <dt>Benefit</dt><dd>First-year UG: exemption in CDP. Everyone else: one grade up in CDP.</dd>
           </dl>
         </article>
@@ -1177,8 +1206,8 @@
           <h3>10% Attendance Benefit</h3>
           <p>Attendance relief for time spent on a competitive exam or an approved activity.</p>
           <dl>
-            <dt>CGPA</dt><dd>≥ 7.5 by end of term</dd>
-            <dt>Attendance</dt><dd>≥ 65% excluding bonus</dd>
+            <dt>CGPA</dt><dd>≥ 7.5 by end of term; the form stops below it</dd>
+            <dt>Attendance</dt><dd>≥ 65% excluding bonus, by end of term; below it today is a warning</dd>
             <dt>Also</dt><dd>No indiscipline record; pre-final or final year only</dd>
             <dt>Say this</dt><dd>It is "up to" 10%, not automatically 10%, and the student cannot choose which course receives it.</dd>
           </dl>
@@ -1188,8 +1217,9 @@
           <h3>Duty Leave</h3>
           <p>Leave for exam days, travel, or a national or international event.</p>
           <dl>
-            <dt>Attendance</dt><dd>≥ 60% excluding bonus and Duty Leave</dd>
-            <dt>Caps</dt><dd>Max 3 days for competitive exams; not for first-year students</dd>
+            <dt>Attendance</dt><dd>≥ 60% excluding bonus and Duty Leave; no indiscipline record</dd>
+            <dt>Caps</dt><dd>Max 3 days for competitive exams (a warning, not a stop); first-year students barred for competitive exams only</dd>
+            <dt>Documents</dt><dd>Three lists: an exam, a national or international event, LPU NEST</dd>
             <dt>Events</dt><dd>Host must be NIRF-ranked or a leading corporate; formal attire and University ID</dd>
             <dt>Say this</dt><dd>Applying does not guarantee it. Only the Standing Committee grants it.</dd>
           </dl>
@@ -1271,6 +1301,11 @@
               <td>Standing on screen</td>
               <td>CGPA and attendance compared against a record</td>
               <td><span class="chip chip--unknown">example record, no UMS read</span></td>
+            </tr>
+            <tr>
+              <td>Eligibility check</td>
+              <td>A nomination that misses a published bar is not saved or sent</td>
+              <td><span class="chip chip--unknown">working; reads the CGPA the student types until UMS or the grade card</span></td>
             </tr>
             <tr>
               <td>B — eligibility</td>
@@ -1468,6 +1503,23 @@
         </div>
 
         <div>
+          <p class="qa__q">Can a student with a CGPA of 3.5 still apply?</p>
+          <p class="qa__a">
+            Not for a category whose published criteria set a CGPA above it: Grade
+            Upgradation and RPL need 5.0, Projects 6.0, complete NPTEL equivalence 7.0, the 10%
+            Attendance Benefit 7.5. Those tiles are closed with the reason, Save stays off, and
+            the server refuses the send. Revenue Generation, partial NPTEL, Community Service and
+            Duty Leave set no CGPA, so they stay open; an internship below 6.0 is warned, because
+            the Manual lets the committee accept one of outstanding quality.
+          </p>
+          <p class="qa__a">
+            Be exact about the limit: until UMS or the grade card feeds it, the CGPA is the one
+            the student types. A student who types a false one gets through, and the Head of
+            Department&rsquo;s check against UMS is still what catches it.
+          </p>
+        </div>
+
+        <div>
           <p class="qa__q">Does it decide who gets the benefit?</p>
           <p class="qa__a">
             No, and it cannot. There is no approve path in the code for the system itself.
@@ -1598,7 +1650,7 @@
         <div>
           <p class="qa__q">How much of this is tested?</p>
           <p class="qa__a">
-            1,595 tests. The interesting ones are not the happy paths — they are the ones that
+            2,084 tests. The interesting ones are not the happy paths — they are the ones that
             assert a hard rule holds: that no route writes to an institutional system, that
             nothing moves without confirmation, that a returned nomination cannot reach the
             Category Incharge, that one Incharge cannot see another's category, that a
@@ -1622,7 +1674,7 @@
         <li><span><b>"It submits automatically."</b> It drafts. A person confirms and submits.</span></li>
         <li><span><b>"It logs into UMS."</b> It never signs in to any institutional system and never writes to one.</span></li>
         <li><span><b>"It predicts your chances."</b> Stage D has no data. Do not imply a number exists.</span></li>
-        <li><span><b>"It tells you not to apply."</b> Output is remediation guidance only — what to add, never discouragement.</span></li>
+        <li><span><b>"It rejects ineligible students."</b> It stops a nomination that misses a bar the Manual publishes and says which bar and what it needs. Where the Manual leaves room it only warns. Every nomination that goes through is decided by a person, and prediction output is still guidance, never discouragement.</span></li>
         <li><span><b>"Accuracy is 95%."</b> Never quote a metric without the baseline it beat. Several figures here are deliberately gated as not reportable.</span></li>
         <li><span><b>"It verifies every certificate automatically."</b> It asks every issuer that publishes a way to be asked. Oracle waits on a share, and some documents have no register anywhere.</span></li>
         <li><span><b>"It reads your CGPA from UMS."</b> The standing on screen is an example record for the handle. The system never signs in to UMS.</span></li>
@@ -1639,6 +1691,52 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">26 Sep 2026 (evening)</div>
+          <p class="log__what">
+            <b>A nomination that misses a published bar is no longer sent, and the Manual was
+            read again page by page.</b> Asked for by the supervising faculty after teachers
+            received forms from students who could not qualify (a CGPA of 3.5). A category the
+            student&rsquo;s standing misses a bar for is greyed on the home page and the list, with
+            the reason; in the form Save is off with the reason beside it; and the server refuses
+            the send from the sealed draft, including one saved with an empty payload. A blank
+            CGPA behind a bar asks for the CGPA. Only bars the Manual publishes without discretion
+            stop anything; an internship below 6.0, attendance for the 10% benefit, revenue under
+            &#8377;5,000, the end-term exam, 80G and more than three days of Duty Leave only warn.
+            Hard rule 7 carries the change (<code>src/eligibility/gate.py</code>). The re-read
+            (all 37 pages, the ten flow charts, the cheat sheet) found the transcription right
+            and the encoding wrong in places, now fixed: Duty Leave&rsquo;s first-year bar applied
+            to every duty leave (the Manual puts it on exams only) and its indiscipline bar was
+            missing; the lowest revenue slab was quoted as &#8377;1,25,001; a three-year
+            programme&rsquo;s second year passed the Attendance Benefit; a first-year student
+            claiming an RPL CPE course has a route with no CGPA; Grade Upgradation for a
+            recruitment exam, a full-term internship or an AMCAT-type test is sent to UMS
+            Placement Services; Projects had a position and host-tier row borrowed from the
+            hackathon table; NPTEL asks every claim for the undertaking and registration; Duty
+            Leave&rsquo;s documents split into exam, event and LPU NEST lists; Community Service
+            gains its report and accepts a University-recognised organisation; revenue lists
+            client conversation and salary slips. Two contradictions in the Manual itself are
+            recorded in <code>criteria.md</code> &sect;12. <b>2,084 tests.</b>
+          </p>
+        </div>
+        <div class="log__entry">
+          <div class="log__date">26 Sep 2026</div>
+          <p class="log__what">
+            <b>A compact redesign, charts, and notes that learn how each reviewer writes.</b>
+            Every desk redrawn to fit a 1396 &times; 612 laptop screen: one top bar, popups and
+            drawers for secondary steps, halves of equal height, a light theme and a warm dark
+            one, the college crest as a faint watermark. Analytics gained charts &mdash;
+            decisions each week, where nominations stand, acceptance and days to decide by
+            category, waiting by desk &mdash; and its filters moved into a drawer. <b>Write it
+            properly</b> now reads desk shorthand (&ldquo;no marks sheet&rdquo;) into a full
+            sentence without the model, and keeps each reviewer&rsquo;s own confirmed phrasing
+            so the next note sounds like them; it never keeps a student&rsquo;s name, number or
+            contact, and the reviewer can see and forget their lines. Reading fixes found on his
+            own files: &ldquo;Programming Using C++&rdquo; lost its &ldquo;++&rdquo;, ligature
+            glyphs broke &ldquo;certificate&rdquo;, and the GATE application form&rsquo;s title
+            read as a declaration. <b>Give more time</b> can no longer shorten a hold.
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">25 Sep 2026 (evening)</div>
           <p class="log__what">
@@ -2402,7 +2500,7 @@
 
   <footer>
     Prepared for the EDU Revolution nomination assistant · Ishaan, Reg. 12416912, B.Tech CSE (AI &amp; ML).
-    Figures in this document are current as of 17 September 2026 and go stale as the build moves.
+    Figures in this document are current as of 26 September 2026 and go stale as the build moves.
   </footer>
 
 </div>
