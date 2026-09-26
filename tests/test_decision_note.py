@@ -39,13 +39,13 @@ class _Model:
 class TestWriting:
     def test_a_few_words_become_a_message(self) -> None:
         model = _Model(
-            "Your nomination was rejected because no valid proof of the achievement was submitted."
+            "Not accepted: The certificate is from a course that is not on the list."
         )
         written = write_note(
-            "reject no proof", Action.REJECT, "NPTEL / Proctored MOOC", model=model
+            "reject, course not on the list", Action.REJECT, "NPTEL / Proctored MOOC", model=model
         )
         assert written.method == "assistant" and written.changed
-        assert "no valid proof" in written.message
+        assert "not on the list" in written.message
         assert "rejected" in model.prompts[0] and "NPTEL" in model.prompts[0]
 
     def test_a_number_the_reviewer_wrote_must_survive(self) -> None:
@@ -70,18 +70,19 @@ class TestWriting:
 
     def test_with_the_model_off_the_words_are_kept_and_tidied(self, monkeypatch) -> None:
         monkeypatch.setenv("POLISH_LOCAL", "0")
-        written = write_note("undertaking form missing", Action.HOLD)
-        assert written.method == "kept" and written.message == "Undertaking form missing."
+        written = write_note("dates differ from the offer letter", Action.HOLD)
+        assert written.method == "kept" and written.message == "Dates differ from the offer letter."
 
     def test_no_answer_keeps_the_words(self) -> None:
-        assert write_note("add receipt", Action.HOLD, model=_Model(None)).method == "kept"
+        written = write_note("receipt amount differs", Action.HOLD, model=_Model(None))
+        assert written.method == "kept"
 
     def test_a_busy_card_answers_at_once_with_the_words_kept(self, monkeypatch) -> None:
         from src.committee import local_polish
 
         busy = ProviderReply(error=local_polish.BUSY)
         monkeypatch.setattr(local_polish, "respond_within", lambda *args, **kwargs: busy)
-        written = write_note("no proof", Action.REJECT, model=_Model("unused"))
+        written = write_note("internship not in 6th sem", Action.REJECT, model=_Model("unused"))
         assert written.method == "kept" and "busy" in written.note
 
     def test_the_card_is_waited_for_only_so_long(self) -> None:
@@ -130,7 +131,10 @@ class TestTheRoute:
             headers={"X-Session-Token": committee["token"]},
         )
         assert response.status_code == 200
-        assert response.json()["message"] == "No proof."
+        # A standard phrase, written out on the server with the model switched off.
+        assert response.json()["message"] == (
+            "Not accepted: The nomination did not include proof of the achievement."
+        )
         assert get_store().get(nomination).stage.value == "committee_review"
 
     def test_a_student_is_refused_and_an_unseen_nomination_is_not_found(self) -> None:

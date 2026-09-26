@@ -16,6 +16,7 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.committee.decision_note import MAX_NOTE
 from src.committee.draft import MAX_READINGS, Reading, SignedFacts
 from src.committee.note import MAX_NOTE_CHARS
 from src.schemas import Achievement, Category, StudentProfile
@@ -340,3 +341,8 @@ class ActionRequest(BaseModel):
     # reviewer - see ``reuse_block`` in portal.py for why it stops the student
     # rather than deciding against them.
     reuse_note: str = Field(default="", max_length=2000)
+    # What a reviewer typed before pressing "Write it properly", when they did: the
+    # few words the confirmed message was written from. Kept with that message so
+    # the writer learns how this reviewer writes (src/committee/note_style.py).
+    # Empty when they wrote the message themselves, and on every student move.
+    note_from: str = Field(default="", max_length=MAX_NOTE)

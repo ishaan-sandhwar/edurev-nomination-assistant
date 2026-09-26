@@ -79,6 +79,7 @@ from src.api.serialize import (
     to_json,
     verification_to_json,
 )
+from src.committee import note_style
 from src.committee.draft import draft_claim
 from src.committee.draft import to_json as draft_to_json
 from src.committee.names import NameCrossMatch, cross_match
@@ -2152,6 +2153,9 @@ def act_on_nomination(
     except LimitReached as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
 
+    if session.role in (Role.COMMITTEE, Role.INCHARGE) and request.reason.strip():
+        _learn_how_they_write(session.subject_id, request, before)
+
     # A submission is routed to one Head of Department (src/routing). A Committee
     # decision closes a form, which is room for one that was waiting. Either way the
     # queue is moved now, not on some later request. A held nomination sent back is
@@ -2166,6 +2170,35 @@ def act_on_nomination(
         **_serialise(updated, session.role),
         "outcome": _outcome_note(request.action, updated, from_hold=from_hold),
     }
+
+
+def _learn_how_they_write(
+    reviewer: str, request: ActionRequest, before: Nomination | None
+) -> None:
+    """Keep the message a reviewer confirmed, so the note writer learns how they write.
+
+    After the decision is recorded, never instead of it: a line that cannot be kept
+    costs the reviewer nothing. The student's name, registration number and contact
+    details are passed so that no line carrying them is kept (``note_style``).
+    """
+    avoid: list[str] = []
+    if before is not None:
+        identity = before.identity
+        avoid = [
+            before.student_id,
+            identity.full_name,
+            identity.registration_number,
+            identity.email,
+            identity.phone,
+        ]
+    try:
+        note_style.remember(
+            reviewer, request.action, request.note_from, request.reason, avoid=avoid
+        )
+    except Exception as error:  # noqa: BLE001 - learning never fails a decision
+        logger.warning(
+            "A confirmed note could not be kept for the writer: %s", type(error).__name__
+        )
 
 
 # A hold's deadline given as a date means the end of that day where the University

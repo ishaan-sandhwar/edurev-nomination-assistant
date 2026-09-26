@@ -355,6 +355,10 @@ class TestHardRules:
         # and changes nothing; the decision is still the action route's, with its
         # confirmation (rule 6).
         ("post", "/api/review/note"),
+        # A reviewer forgetting what the note writer kept of how they write - one
+        # line, or all of them. Their own lines only, in this system's own database.
+        ("delete", "/api/review/note-style/{line_id}"),
+        ("delete", "/api/review/note-style"),
     }
 
     def test_every_write_route_is_on_this_system_s_own_resources(

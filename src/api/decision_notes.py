@@ -3,7 +3,9 @@
 One route, for the two reviewing desks. It takes the few words a reviewer typed and
 the move they are about to make, and returns a message for the student - which
 the reviewer can change, and which goes nowhere until they confirm the decision
-through the ordinary action route (design rules §2, rule 6).
+through the ordinary action route (design rules §2, rule 6). Beside it, each
+reviewer's phrasebook: what the writer has learned of how they write, which they
+can read and forget, line by line or all at once.
 
 Scoped like every reviewer route: a nomination the caller cannot see is a 404, so
 nobody can use this to learn a category or a stage they have no business with.
@@ -19,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 
 from src.analytics.facts import category_label
 from src.api.security import ReviewerSession
+from src.committee import note_style
 from src.committee.decision_note import MAX_NOTE, write_note
 from src.workflow.models import Action
 from src.workflow.store import get_store
@@ -47,9 +50,39 @@ async def write_out(session: ReviewerSession, body: NoteIn) -> dict[str, Any]:
     if record is None:  # pragma: no cover - can_see found it a moment ago
         raise HTTPException(status_code=404, detail="No such nomination.")
     written = await run_in_threadpool(
-        write_note, body.text, body.action, category_label(record.category)
+        write_note,
+        body.text,
+        body.action,
+        category_label(record.category),
+        None,
+        session.subject_id,
     )
     return written.to_json()
+
+
+# A reviewer's phrasebook: what the writer has kept of how they write. Each reviewer
+# reads and forgets only their own lines; nobody else's are reachable from here.
+
+
+@router.get("/api/review/note-style")
+async def my_phrasebook(session: ReviewerSession) -> dict[str, Any]:
+    """Every line the writer keeps for this reviewer, newest first."""
+    kept = await run_in_threadpool(note_style.lines, session.subject_id)
+    return {"lines": kept, "limit": note_style.KEEP_PER_REVIEWER}
+
+
+@router.delete("/api/review/note-style/{line_id}")
+async def forget_line(session: ReviewerSession, line_id: int) -> dict[str, Any]:
+    """Forget one of this reviewer's lines. Another reviewer's line is not found."""
+    if not await run_in_threadpool(note_style.forget, session.subject_id, line_id):
+        raise HTTPException(status_code=404, detail="No such line.")
+    return {"forgotten": 1}
+
+
+@router.delete("/api/review/note-style")
+async def forget_everything(session: ReviewerSession) -> dict[str, Any]:
+    """Forget every line kept for this reviewer."""
+    return {"forgotten": await run_in_threadpool(note_style.forget_all, session.subject_id)}
 
 
 __all__ = ["router"]
