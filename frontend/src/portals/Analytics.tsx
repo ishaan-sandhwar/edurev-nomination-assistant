@@ -29,8 +29,18 @@ import type {
   StudentRow,
   Summary,
 } from "../api/types";
-import { Bars, Figure, Funnel, LineChart, StackedBars, StatTile } from "../components/Charts";
-import { OUTCOME_SEGMENTS, days, percent } from "../components/chartKit";
+import {
+  Bars,
+  ColumnChart,
+  Figure,
+  Funnel,
+  LineChart,
+  ShareBar,
+  StackedBars,
+  StatTile,
+} from "../components/Charts";
+import { OUTCOME_SEGMENTS, days, percent, type Segment } from "../components/chartKit";
+import { Overlay } from "../components/Overlay";
 import { Assistant } from "./Assistant";
 import { whenDay } from "./Shared";
 import "./Analytics.css";
@@ -50,6 +60,23 @@ const SECTIONS: { key: Section; label: string }[] = [
 
 const AGE_TONES = ["good", "warning", "serious", "critical"];
 
+/* The moves a reviewer makes, in the order the outcome bars read: good to bad. */
+const DECISION_SEGMENTS: Segment[] = [
+  { key: "accepted", label: "Accepted", glyph: "✓", tone: "good" },
+  { key: "held", label: "Put on hold", glyph: "Ⅱ", tone: "warning" },
+  { key: "returned", label: "Returned", glyph: "↩", tone: "serious" },
+  { key: "rejected", label: "Rejected", glyph: "✕", tone: "critical" },
+];
+
+const REVIEWER_SEGMENTS: Segment[] = [
+  { key: "passed", label: "Passed on or accepted", glyph: "✓", tone: "good" },
+  { key: "held", label: "Put on hold", glyph: "Ⅱ", tone: "warning" },
+  { key: "returned", label: "Returned", glyph: "↩", tone: "serious" },
+  { key: "rejected", label: "Rejected", glyph: "✕", tone: "critical" },
+];
+
+const UNIT_WORD: Record<string, string> = { day: "day", week: "week", month: "month" };
+
 export function AnalyticsPortal({ embedded = false }: { embedded?: boolean }) {
   const [filters, setFilters] = useState<AnalyticsFilters>(START);
   const [data, setData] = useState<AnalyticsOverview | null>(null);
@@ -60,6 +87,7 @@ export function AnalyticsPortal({ embedded = false }: { embedded?: boolean }) {
   const [section, setSection] = useState<Section>("overview");
   const [summary, setSummary] = useState<Summary | null>(null);
   const [writing, setWriting] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const wanted = JSON.stringify(filters);
   const loading = loadedFor !== wanted;
@@ -101,35 +129,99 @@ export function AnalyticsPortal({ embedded = false }: { embedded?: boolean }) {
   }
 
   const school = data.viewer.reach === "school";
+  const applied = appliedFilters(data, filters);
   return (
     <div className={`analytics ${embedded ? "analytics--embedded" : ""}`}>
       <header className="analytics__head">
         <div>
-          <p className="eyebrow">EDU Revolution analytics</p>
           <h2 className="analytics__title">{data.viewer.scope_label}</h2>
-          <p className="fineprint">
-            {data.viewer.name} · {data.viewer.designation} · counted {whenDay(data.generated_at)}
-            {data.headline.samples > 0 &&
-              ` · includes ${data.headline.samples} sample nominations for demonstration`}
+          <p className="analytics__meta">
+            <span>
+              {data.viewer.name}, {data.viewer.designation}
+            </span>
+            <span>Counted {whenDay(data.generated_at)}</span>
+            {data.headline.samples > 0 && (
+              <span>Includes {data.headline.samples} sample nominations for demonstration</span>
+            )}
           </p>
         </div>
       </header>
 
-      <FilterRow data={data} filters={filters} onChange={setFilters} />
+      {/* The sections and the filters on one row. The filters scope every section
+          and every download, so the button stays in reach on each of them - but
+          they are chosen now and then, and a whole row of them above the page
+          pushed every chart down on a laptop screen. */}
+      <div className="analytics__bar">
+        <nav className="tabs analytics__tabs" aria-label="Analytics sections">
+          {SECTIONS.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              className={`tab ${section === item.key ? "tab--on" : ""}`}
+              onClick={() => setSection(item.key)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+        <button
+          className={`analytics__filter-button ${applied.length > 0 ? "analytics__filter-button--on" : ""}`}
+          type="button"
+          onClick={() => setFiltersOpen(true)}
+          aria-haspopup="dialog"
+        >
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <path d="M3 5h14M6 10h8M9 15h2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+          Filters
+          {applied.length > 0 && <span className="analytics__filter-count">{applied.length}</span>}
+        </button>
+      </div>
+
+      {applied.length > 0 && (
+        <div className="analytics__applied" aria-label="Filters applied">
+          {applied.map((chip) => (
+            <span key={chip.key} className="analytics__chip">
+              {chip.label}
+              <button
+                type="button"
+                className="analytics__chip-remove"
+                aria-label={`Remove the filter ${chip.label}`}
+                onClick={() => setFilters(chip.without)}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          <button className="linkish analytics__clear" type="button" onClick={() => setFilters(START)}>
+            Clear all
+          </button>
+        </div>
+      )}
       {error && <p className="notice notice--gap">{error}</p>}
 
-      <nav className="tabs analytics__tabs" aria-label="Analytics sections">
-        {SECTIONS.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            className={`tab ${section === item.key ? "tab--on" : ""}`}
-            onClick={() => setSection(item.key)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
+      <Overlay
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        title="Filters"
+        subtitle="They apply to every section and to every download."
+        kind="drawer"
+        size="sm"
+        footer={
+          <>
+            {applied.length > 0 && (
+              <button className="button button--quiet" type="button" onClick={() => setFilters(START)}>
+                Clear filters
+              </button>
+            )}
+            <button className="button button--primary" type="button" onClick={() => setFiltersOpen(false)}>
+              Done
+            </button>
+          </>
+        }
+      >
+        <FilterFields data={data} filters={filters} onChange={setFilters} />
+      </Overlay>
 
       <div className={`analytics__body ${loading ? "analytics__body--loading" : ""}`} aria-busy={loading}>
         {section === "overview" && <Overview data={data} />}
@@ -145,7 +237,46 @@ export function AnalyticsPortal({ embedded = false }: { embedded?: boolean }) {
   );
 }
 
-function FilterRow({
+/* What is narrowing the counts, as chips a person can read and remove one by one. */
+function appliedFilters(
+  data: AnalyticsOverview,
+  filters: AnalyticsFilters,
+): { key: string; label: string; without: AnalyticsFilters }[] {
+  const options = data.options;
+  const chips: { key: string; label: string; without: AnalyticsFilters }[] = [];
+  if (filters.period !== "all") {
+    const named = options.periods.find((period) => period.key === filters.period)?.label ?? filters.period;
+    const label =
+      filters.period === "custom"
+        ? `${filters.from || "the start"} to ${filters.to || "today"}`
+        : named;
+    chips.push({ key: "period", label, without: { ...filters, period: "all", from: undefined, to: undefined } });
+  }
+  for (const category of filters.categories) {
+    chips.push({
+      key: `category-${category}`,
+      label: options.categories.find((option) => option.value === category)?.label ?? category,
+      without: { ...filters, categories: filters.categories.filter((value) => value !== category) },
+    });
+  }
+  for (const department of filters.departments) {
+    chips.push({
+      key: `department-${department}`,
+      label: department,
+      without: { ...filters, departments: filters.departments.filter((value) => value !== department) },
+    });
+  }
+  for (const outcome of filters.outcomes) {
+    chips.push({
+      key: `outcome-${outcome}`,
+      label: options.outcomes.find((option) => option.value === outcome)?.label ?? outcome,
+      without: { ...filters, outcomes: filters.outcomes.filter((value) => value !== outcome) },
+    });
+  }
+  return chips;
+}
+
+function FilterFields({
   data,
   filters,
   onChange,
@@ -155,13 +286,8 @@ function FilterRow({
   onChange: (next: AnalyticsFilters) => void;
 }) {
   const options = data.options;
-  const narrowed =
-    filters.period !== "all" ||
-    filters.categories.length > 0 ||
-    filters.departments.length > 0 ||
-    filters.outcomes.length > 0;
   return (
-    <div className="analytics__filters" role="group" aria-label="Filters for everything below">
+    <div className="analytics__filter-fields" role="group" aria-label="Filters">
       <label className="field analytics__filter">
         <span className="field__label">Period</span>
         <select
@@ -254,11 +380,6 @@ function FilterRow({
           ))}
         </select>
       </label>
-      {narrowed && (
-        <button className="button button--quiet analytics__reset" type="button" onClick={() => onChange(START)}>
-          Clear filters
-        </button>
-      )}
     </div>
   );
 }
@@ -297,6 +418,18 @@ function Overview({ data }: { data: AnalyticsOverview }) {
         <StatTile label="Returned for changes" value={top.returned} tone="serious" />
         <StatTile label="Days to a decision" value={top.median_days_to_decision ?? "—"} note="median" />
       </div>
+
+      <ShareBar
+        label="Where every submitted nomination stands"
+        segments={OUTCOME_SEGMENTS}
+        values={{
+          accepted: top.accepted,
+          in_review: top.in_review,
+          on_hold: top.on_hold,
+          returned: top.returned,
+          rejected: top.rejected,
+        }}
+      />
 
       {needs > 0 && (
         <section className="panel analytics__attention" aria-labelledby="attention-title">
@@ -381,6 +514,36 @@ function Overview({ data }: { data: AnalyticsOverview }) {
 
       <div className="analytics__grid">
         <Figure
+          title={`Decisions each ${UNIT_WORD[data.timeline.unit] ?? "period"}`}
+          caption="What reviewers did, by when they did it: accepted, put on hold, returned or rejected."
+          table={<TimelineTable data={data} />}
+        >
+          <ColumnChart buckets={buckets} segments={DECISION_SEGMENTS} />
+        </Figure>
+        <Figure
+          title="Acceptance by category"
+          caption="Accepted, out of the nominations decided in each category."
+          table={<CategoryTable data={data} />}
+        >
+          <Bars
+            tone="good"
+            scale={100}
+            rows={data.by_category
+              .filter((row) => row.acceptance_rate !== null)
+              .map((row) => ({
+                key: row.category,
+                label: row.label,
+                value: Math.round((row.acceptance_rate ?? 0) * 100),
+                note: `of ${row.accepted + row.rejected} decided`,
+              }))}
+            format={(value) => `${value}%`}
+            emptyText="Nothing has been decided in this selection."
+          />
+        </Figure>
+      </div>
+
+      <div className="analytics__grid">
+        <Figure
           title="How far students get"
           caption="Students, not nominations: registered, started one, submitted one, had one decided, had one accepted."
           table={
@@ -428,6 +591,37 @@ function Overview({ data }: { data: AnalyticsOverview }) {
               </li>
             ))}
           </ul>
+        </Figure>
+      </div>
+
+      <div className="analytics__grid">
+        <Figure
+          title="Waiting now, by desk"
+          caption="Nominations in review today, by the desk they are waiting at."
+          table={
+            <SimpleTable
+              head={["Waiting at", "Nominations"]}
+              rows={data.aging.where.map((row) => [row.where, String(row.count)])}
+            />
+          }
+        >
+          <Bars
+            rows={data.aging.where.map((row) => ({ key: row.where, label: row.where, value: row.count }))}
+            emptyText="Nothing is waiting for a decision."
+          />
+        </Figure>
+        <Figure
+          title="Days to a decision, by category"
+          caption="The median, from submission to the final decision."
+          table={<CategoryTable data={data} />}
+        >
+          <Bars
+            rows={data.by_category
+              .filter((row) => row.median_days !== null)
+              .map((row) => ({ key: row.category, label: row.label, value: row.median_days ?? 0 }))}
+            format={(value) => days(value)}
+            emptyText="Nothing has been decided in this selection."
+          />
         </Figure>
       </div>
 
@@ -638,18 +832,48 @@ function Reasons({
         ))}
       </div>
 
-      {reasons.by_category.length > 0 && (
-        <SimpleTable
-          caption="By category"
-          head={["Category", "Reasons", "Most common", "Then"]}
-          rows={reasons.by_category.map((row) => [
-            row.label,
-            String(row.count),
-            row.themes[0]?.label ?? "",
-            row.themes[1]?.label ?? "",
-          ])}
-        />
-      )}
+      <div className="analytics__grid">
+        <Figure
+          title="Reasons by category"
+          caption="Reasons given for rejections, returns and holds, by the category of the nomination."
+          table={
+            <SimpleTable
+              head={["Category", "Reasons", "Most common", "Then"]}
+              rows={reasons.by_category.map((row) => [
+                row.label,
+                String(row.count),
+                row.themes[0]?.label ?? "",
+                row.themes[1]?.label ?? "",
+              ])}
+            />
+          }
+        >
+          <Bars
+            rows={reasons.by_category.map((row) => ({
+              key: row.label,
+              label: row.label,
+              value: row.count,
+              note: row.themes[0] ? `· mostly ${row.themes[0].label.toLowerCase()}` : undefined,
+            }))}
+            emptyText="No reasons in this selection."
+          />
+        </Figure>
+        <Figure
+          title="Where rejections are made"
+          caption="The desk each rejection was made at."
+          table={
+            <SimpleTable
+              head={["Desk", "Rejections"]}
+              rows={reasons.rejected_at.map((row) => [row.desk, String(row.count)])}
+            />
+          }
+        >
+          <Bars
+            rows={reasons.rejected_at.map((row) => ({ key: row.desk, label: row.desk, value: row.count }))}
+            emptyText="Nothing was rejected in this selection."
+          />
+        </Figure>
+      </div>
     </>
   );
 }
@@ -688,8 +912,8 @@ function Accepted({ data }: { data: AnalyticsOverview }) {
       </Figure>
 
       {categories.length > 0 && shown && (
-        <section className="panel" aria-labelledby="accepted-category">
-          <header className="panel__head">
+        <section className="analytics__section" aria-labelledby="accepted-category">
+          <header className="analytics__section-head">
             <h3 className="panel__title" id="accepted-category">
               In one category
             </h3>
@@ -707,26 +931,74 @@ function Accepted({ data }: { data: AnalyticsOverview }) {
             </select>
           </header>
           <div className="analytics__grid">
-            <SimpleTable
-              caption="Issuers"
-              head={["Issuer", "Nominations", "Accepted", "Acceptance"]}
-              rows={shown.issuers.map((row) => [row.name, String(row.submitted), String(row.accepted), percent(row.acceptance_rate)])}
-            />
-            <SimpleTable
-              caption="Kinds of document"
-              head={["Kind", "Nominations", "Accepted", "Acceptance"]}
-              rows={shown.kinds.map((row) => [row.name, String(row.submitted), String(row.accepted), percent(row.acceptance_rate)])}
-            />
+            <Figure
+              title="Issuers"
+              caption={`Accepted, out of the nominations in ${shown.label}.`}
+              table={
+                <SimpleTable
+                  head={["Issuer", "Nominations", "Accepted", "Acceptance"]}
+                  rows={shown.issuers.map((row) => [row.name, String(row.submitted), String(row.accepted), percent(row.acceptance_rate)])}
+                />
+              }
+            >
+              <Bars
+                tone="good"
+                rows={shown.issuers.map((row) => ({
+                  key: row.name,
+                  label: row.name,
+                  value: row.accepted,
+                  note: `of ${row.submitted}`,
+                }))}
+              />
+            </Figure>
+            <Figure
+              title="Kinds of document"
+              caption={`Accepted, out of the nominations in ${shown.label}.`}
+              table={
+                <SimpleTable
+                  head={["Kind", "Nominations", "Accepted", "Acceptance"]}
+                  rows={shown.kinds.map((row) => [row.name, String(row.submitted), String(row.accepted), percent(row.acceptance_rate)])}
+                />
+              }
+            >
+              <Bars
+                tone="good"
+                rows={shown.kinds.map((row) => ({
+                  key: row.name,
+                  label: row.name,
+                  value: row.accepted,
+                  note: `of ${row.submitted}`,
+                }))}
+              />
+            </Figure>
           </div>
         </section>
       )}
 
       {data.courses.length > 0 && (
-        <SimpleTable
-          caption="Courses claims were matched to - the Head of School decides the actual mapping"
-          head={["Course", "Nominations", "Accepted"]}
-          rows={data.courses.map((row) => [row.course, String(row.submitted), String(row.accepted)])}
-        />
+        <Figure
+          title="Courses claims were matched to"
+          caption="The Head of School decides the actual mapping; this is where claims pointed."
+          table={
+            <SimpleTable
+              head={["Course", "Nominations", "Accepted"]}
+              rows={data.courses.map((row) => [row.course, String(row.submitted), String(row.accepted)])}
+            />
+          }
+        >
+          <StackedBars
+            rows={data.courses.map((row) => ({
+              key: row.course,
+              label: row.course,
+              values: { accepted: row.accepted, other: Math.max(0, row.submitted - row.accepted) },
+              endLabel: `${row.submitted}`,
+            }))}
+            segments={[
+              { key: "accepted", label: "Accepted", glyph: "✓", tone: "good" },
+              { key: "other", label: "Not accepted, or not yet", glyph: "◷", tone: "neutral" },
+            ]}
+          />
+        </Figure>
       )}
     </>
   );
@@ -807,6 +1079,49 @@ function People({ data, filters, school }: { data: AnalyticsOverview; filters: A
             />
           </Figure>
 
+          <div className="analytics__grid">
+            <Figure
+              title="Reviewers' moves in this period"
+              caption="What each reviewer decided, by kind of move."
+              table={<StaffTable rows={working} />}
+            >
+              <StackedBars
+                rows={working
+                  .filter((row) => row.decided > 0 || row.held > 0)
+                  .map((row) => ({
+                    key: `${row.name}-${row.desk}`,
+                    label: row.name,
+                    values: {
+                      passed: row.passed_on + row.accepted,
+                      held: row.held,
+                      returned: row.returned,
+                      rejected: row.rejected,
+                    },
+                  }))}
+                segments={REVIEWER_SEGMENTS}
+                emptyText="No reviewer has made a move in this period."
+              />
+            </Figure>
+            <Figure
+              title="On their desks now"
+              caption="Nominations waiting with each reviewer today, against the most a Head of Department holds."
+              table={<StaffTable rows={working} />}
+            >
+              <Bars
+                rows={[...working]
+                  .filter((row) => row.open_now > 0)
+                  .sort((first, second) => second.open_now - first.open_now)
+                  .map((row) => ({
+                    key: `${row.name}-${row.desk}`,
+                    label: row.name,
+                    value: row.open_now,
+                    note: row.capacity ? `of ${row.capacity}` : undefined,
+                  }))}
+                emptyText="Nothing is waiting on any desk."
+              />
+            </Figure>
+          </div>
+
           <section className="panel" aria-labelledby="staff-title">
             <header className="panel__head">
               <h3 className="panel__title" id="staff-title">
@@ -817,19 +1132,7 @@ function People({ data, filters, school }: { data: AnalyticsOverview; filters: A
               Every Head of Department, Committee member and Category Incharge: what is on their desk
               now and the moves they made in this period.
             </p>
-            <SimpleTable
-              head={["Name", "Desk", "Department or category", "On desk", "Oldest (days)", "Decisions", "Put on hold", "Median days"]}
-              rows={staffRows.map((row) => [
-                row.name,
-                row.desk,
-                row.department,
-                row.capacity ? `${row.open_now} of ${row.capacity}` : String(row.open_now),
-                row.oldest_open_days === null ? "—" : row.oldest_open_days.toFixed(1),
-                String(row.decided),
-                String(row.held),
-                days(row.median_days),
-              ])}
-            />
+            <StaffTable rows={staffRows} />
             {idle > 0 && (
               <button className="button button--quiet" type="button" onClick={() => setEveryone((prior) => !prior)}>
                 {everyone ? "Hide reviewers with nothing yet" : `Show ${idle} reviewers with nothing yet`}
@@ -854,12 +1157,43 @@ function People({ data, filters, school }: { data: AnalyticsOverview; filters: A
             <StatTile label="Rejected" value={data.own_desk.rejected ?? 0} tone="critical" />
             <StatTile label="Your median" value={days(data.own_desk.median_days)} note="to decide" />
           </div>
+          <ShareBar
+            label="Your moves in this period"
+            segments={[
+              { key: "passed", label: "Passed on", glyph: "✓", tone: "good" },
+              { key: "returned", label: "Returned", glyph: "↩", tone: "serious" },
+              { key: "rejected", label: "Rejected", glyph: "✕", tone: "critical" },
+            ]}
+            values={{
+              passed: data.own_desk.passed_on ?? 0,
+              returned: data.own_desk.returned ?? 0,
+              rejected: data.own_desk.rejected ?? 0,
+            }}
+          />
           <p className="fineprint">
             Everything on your desk, including claims routed to you from other departments.
           </p>
         </section>
       )}
     </>
+  );
+}
+
+function StaffTable({ rows }: { rows: AnalyticsOverview["staff"] }) {
+  return (
+    <SimpleTable
+      head={["Name", "Desk", "Department or category", "On desk", "Oldest (days)", "Decisions", "Put on hold", "Median days"]}
+      rows={rows.map((row) => [
+        row.name,
+        row.desk,
+        row.department,
+        row.capacity ? `${row.open_now} of ${row.capacity}` : String(row.open_now),
+        row.oldest_open_days === null ? "—" : row.oldest_open_days.toFixed(1),
+        String(row.decided),
+        String(row.held),
+        days(row.median_days),
+      ])}
+    />
   );
 }
 

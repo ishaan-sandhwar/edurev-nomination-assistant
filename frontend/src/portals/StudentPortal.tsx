@@ -17,11 +17,14 @@
  *   red mark for something nobody could have supplied.
  */
 
+import { ShareBar } from "../components/Charts";
+import { OUTCOME_SEGMENTS, outcomeCounts } from "../components/chartKit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   actOnNomination,
   attachEvidence,
+  cannotApply,
   createNomination,
   draftClaim,
   extractDocument,
@@ -30,12 +33,13 @@ import {
   listNominations,
   fetchGradeUpRoutes,
   needsReuseNote,
+  openCategories,
   prepare,
   readNomination,
   researchAgain,
   updateNomination,
 } from "../api/client";
-import type { NeedsDeclaration } from "../api/client";
+import type { CannotApply, NeedsDeclaration } from "../api/client";
 import type {
   AchievementIn,
   CategoryOption,
@@ -49,12 +53,13 @@ import type {
   ProfileIn,
   ResearchAgain,
   ResearchFinding,
+  SubmissionGate,
   SuggestionSet,
 } from "../api/types";
 import { EMPTY_IDENTITY } from "../api/types";
 import { Tally } from "../components/Ledger";
 import { NameCheck } from "../components/NameCheck";
-import { CourseMapping, DocumentPacket, RecordEvidence } from "../components/Panels";
+import { DocumentPacket, RecordEvidence } from "../components/Panels";
 import type { RowAttachment } from "../components/Panels";
 import { NoteField } from "../components/StudentNote";
 import { PriorClaims } from "../components/PriorClaims";
@@ -66,7 +71,9 @@ import { Evidence } from "./Evidence";
 import { History, StageBadge, whenMoment } from "./Shared";
 import { JourneyStepper } from "../components/JourneyStepper";
 import { EvidenceViewer } from "../components/EvidenceViewer";
-import { CategoryGrid } from "../components/CategoryGrid";
+import { CategoryHeader, CategoryPicker } from "../components/CategoryGrid";
+import { GateNotice } from "../components/GateNotice";
+import { Overlay } from "../components/Overlay";
 import { StudentStartHub } from "../components/StudentStartHub";
 import { documentTypeLabel } from "../plain";
 
@@ -164,8 +171,19 @@ export function StudentPortal({
   subjectId,
   example,
   standing,
+  profileOpen,
+  onProfileOpen,
+  onProfileClose,
+  onSignOut,
 }: {
   subjectId: string;
+  /* The profile box, opened from the student's name in the top bar or from the
+     standing line beside the claim. It holds the standing the rules read, so
+     it belongs to this portal even though the top bar opens it. */
+  profileOpen: boolean;
+  onProfileOpen: () => void;
+  onProfileClose: () => void;
+  onSignOut: () => void;
   /* The server's worked example for this handle. Seeds the form so a
      demonstration does not open on somebody typing their own name; every field
      stays editable, because in production the student is still the source. */
@@ -214,6 +232,16 @@ export function StudentPortal({
   const [reuseAsk, setReuseAsk] = useState<
     ({ id: string } & NeedsDeclaration) | null
   >(null);
+  /* Set when a send was stopped because the draft misses a published bar - a
+     CGPA below the category's floor, say. The reasons are shown in the panel for
+     that nomination rather than as an error with no way on. */
+  const [cannotSend, setCannotSend] = useState<({ id: string } & CannotApply) | null>(null);
+  /* Which categories the student's standing can apply under, by category, asked
+     of the server whenever the standing changes. Empty until the first answer:
+     nothing is closed on the strength of a guess, and the server checks again
+     when a draft is saved and when it is sent. */
+  const [gates, setGates] = useState<Record<string, SubmissionGate>>({});
+  const [whyOpen, setWhyOpen] = useState(false);
   /* Carried across nominations within a session: a student filling their second
      one should not retype their own name and registration number. */
   const [identity, setIdentity] = useState<Identity>(example ?? EMPTY_IDENTITY);
@@ -247,6 +275,19 @@ export function StudentPortal({
       .catch(() => undefined);
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      openCategories(profile, controller.signal)
+        .then((body) => setGates(body.categories))
+        .catch(() => undefined);
+    }, DEBOUNCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [profile]);
 
   /* `open` is read inside the poll but must not restart it, or the interval is
      torn down and recreated on every change to the panel. A ref keeps the poll
@@ -329,7 +370,10 @@ export function StudentPortal({
 
   useEffect(() => {
     const latest = draftInputs.current;
-    if (!readingsKey || (latest.titleEdited && latest.descriptionEdited)) return;
+    /* No category yet - the start page, or just after "All categories" - is
+       nothing to draft for: the server refuses a draft without one (a 422 in the
+       log each time the student stepped back, 26 September 2026). */
+    if (!readingsKey || !latest.category || (latest.titleEdited && latest.descriptionEdited)) return;
     const controller = new AbortController();
     /* Waits for a burst of uploads to settle, so three files dropped together
        ask the model once rather than three times. */
@@ -752,7 +796,7 @@ export function StudentPortal({
   }, [profile, claim, suppliedCodes, statedCodes, run]);
 
   async function saveDraft(): Promise<void> {
-    if (!result) return;
+    if (!result || result.gate?.can_apply === false) return;
     try {
       const body = {
         category: achievement.category,
@@ -825,6 +869,7 @@ export function StudentPortal({
       const moved = await actOnNomination(id, action, "", reuseNote);
       setNotice(moved.outcome);
       setReuseAsk(null);
+      setCannotSend(null);
       await refreshMine();
       if (open?.id === id) setOpen(await readNomination(id));
     } catch (cause) {
@@ -835,6 +880,12 @@ export function StudentPortal({
       if (asking) {
         setError(null);
         setReuseAsk({ id, ...asking });
+        return;
+      }
+      const stopped = cannotApply(cause);
+      if (stopped) {
+        setError(null);
+        setCannotSend({ id, ...stopped });
         return;
       }
       setError(cause instanceof ApiError ? cause.message : "That could not be done.");
@@ -869,6 +920,7 @@ export function StudentPortal({
     setResult(null);
     setEditingId(detail.id);
     setEditingHold(detail.stage === "on_hold");
+    setCannotSend(null);
     setNotice(null);
     setError(null);
     setTab("prepare");
@@ -897,6 +949,18 @@ export function StudentPortal({
       setResult(null);
     }
   }
+
+  /* The published bars this claim misses, standing and claim together, as the
+     server read them on the last prepare. Save stays off while there are any. */
+  const stoppedBy: SubmissionGate | null =
+    result?.gate && !result.gate.can_apply ? result.gate : null;
+  /* A caution the claim adds that the standing banner above does not already say -
+     more than three days asked for an exam, an organisation without 80G. */
+  const claimCaution =
+    result?.gate?.cautions.find(
+      (caution) =>
+        !(gates[achievement.category]?.cautions ?? []).some((shown) => shown.code === caution.code),
+    ) ?? null;
 
   function handleResetCategory() {
     setEditingId(null);
@@ -969,36 +1033,29 @@ export function StudentPortal({
 
       {tab === "prepare" ? (
         !achievement.category ? (
-          <>
-            <StudentStartHub
-              identity={identity}
-              onSelectCategory={handleSelectCategory}
-              onUploadDocument={handleSmartStartUpload}
-              onOpenAllCategories={() => setIsCatModalOpen(true)}
-              isUploading={isStartingUpload}
-              categoryCount={categories.length}
-            />
-
-            <CategoryGrid
-              categories={categories}
-              selectedCategory={achievement.category}
-              onSelectCategory={handleSelectCategory}
-              onResetCategory={handleResetCategory}
-              isModalOpen={isCatModalOpen}
-              onOpenModal={() => setIsCatModalOpen(true)}
-              onCloseModal={() => setIsCatModalOpen(false)}
-            />
-          </>
+          <StudentStartHub
+            identity={identity}
+            onSelectCategory={handleSelectCategory}
+            onUploadDocument={handleSmartStartUpload}
+            onOpenAllCategories={() => setIsCatModalOpen(true)}
+            isUploading={isStartingUpload}
+            categoryCount={categories.length}
+            gates={gates}
+          />
         ) : (
           <>
-            <CategoryGrid
+            <CategoryHeader
               categories={categories}
               selectedCategory={achievement.category}
-              onSelectCategory={handleSelectCategory}
-              onResetCategory={handleResetCategory}
-              isModalOpen={isCatModalOpen}
-              onOpenModal={() => setIsCatModalOpen(true)}
-              onCloseModal={() => setIsCatModalOpen(false)}
+              onBack={handleResetCategory}
+            >
+              {result && <Tally rows={result.eligibility} />}
+            </CategoryHeader>
+
+            <GateNotice
+              gate={gates[achievement.category]}
+              onProfile={onProfileOpen}
+              onChooseCategory={() => setIsCatModalOpen(true)}
             />
 
             {editingId && (
@@ -1006,7 +1063,7 @@ export function StudentPortal({
                 {editingHold
                   ? "Adding what your Head of Department asked for. Pages already there stay unless you remove them; saving keeps it on hold, and you send it back from My nominations."
                   : `Editing draft ${editingId}. Pages it already holds stay with it unless you remove them here; saving replaces the draft and submits nothing.`}{" "}
-                <button className="cat-repick-link" type="button" onClick={handleResetCategory}>
+                <button className="linkish" type="button" onClick={handleResetCategory}>
                   Stop editing
                 </button>
               </p>
@@ -1062,33 +1119,14 @@ export function StudentPortal({
                 )
               )}
               <span className="field__note">
-                Used to suggest candidate courses. The Head of School decides the mapping.
+                Your reviewers use it to find the matching course. The Head of School decides
+                the mapping.
               </span>
             </label>
 
-            <ProfileForm profile={profile} onChange={setProfile} />
+            <StandingLine profile={profile} onEdit={onProfileOpen} />
           </section>
-          </div>
 
-          <div className="stack">
-            {result && <Tally rows={result.eligibility} />}
-            {result && (
-              <RecordEvidence
-                stated={result.packet.stated_on_record}
-                pending={result.packet.pending}
-              />
-            )}
-            {/* The checklist sits directly above the drop zone on purpose: what
-                the packet needs, then the place you attach it. It used to sit
-                three panels below, with its own list duplicated up here. */}
-            {result && (
-              <DocumentPacket
-                packet={result.packet}
-                onAttach={attachToRow}
-                onDetach={detachRow}
-                attachments={attachments}
-              />
-            )}
             {/* Automatic Document Intelligence settles the achievement type and tier */}
             {result && isGradeUp && (
               <GradeUpBranch
@@ -1138,6 +1176,40 @@ export function StudentPortal({
                 </div>
               </section>
             )}
+            {/* Beside the claim rather than under the evidence. The note is about
+                the documents - which page, which minute, which client - and it is
+                written by a person for a person. */}
+            <NoteField
+              achievement={achievement}
+              note={result?.note}
+              english={noteEnglish}
+              claims={noteClaims}
+              confirmed={noteConfirmed}
+              onChange={setAchievement}
+              onEnglishChange={setNoteEnglish}
+              onClaimsChange={setNoteClaims}
+              onConfirmedChange={setNoteConfirmed}
+            />
+
+          </div>
+
+          <div className="stack">
+            {result && (
+              <RecordEvidence
+                stated={result.packet.stated_on_record}
+                pending={result.packet.pending}
+              />
+            )}
+            {/* The checklist sits directly above what was read from each file:
+                what the packet needs, then what it holds. */}
+            {result && (
+              <DocumentPacket
+                packet={result.packet}
+                onAttach={attachToRow}
+                onDetach={detachRow}
+                attachments={attachments}
+              />
+            )}
             {result && (
               <Evidence
                 results={evidence}
@@ -1160,6 +1232,10 @@ export function StudentPortal({
                 onReceipt={addReceipt}
               />
             )}
+            {/* No suggested courses here. They are ranked for the reviewers, who
+                see them on their desk; on this screen they were a list of guesses
+                beside a course the student had already chosen, and the author found them
+                of little use (26 September 2026). */}
             {/* The criteria ledger is not here, and that is deliberate. The
                 University publishes the criteria as its own document, so a student
                 reading this screen already has them; reproducing the thresholds
@@ -1171,47 +1247,101 @@ export function StudentPortal({
                 The reviewer portal keeps the ledger. Checking a claim against the
                 published criteria is the Standing Committee's actual job, and
                 theirs is the screen where the thresholds belong. */}
-            {/* Beside the evidence rather than in the claim form on the left. The
-                note is about the documents - which page, which minute, which
-                client - and it is written by a person for a person, which the
-                claim form's fields are not. */}
-            <NoteField
-              achievement={achievement}
-              note={result?.note}
-              english={noteEnglish}
-              claims={noteClaims}
-              confirmed={noteConfirmed}
-              onChange={setAchievement}
-              onEnglishChange={setNoteEnglish}
-              onClaimsChange={setNoteClaims}
-              onConfirmedChange={setNoteConfirmed}
-            />
-
-            {result && <CourseMapping mapping={result.mapping} />}
-
-            <button
-              className="button button--primary"
-              type="button"
-              onClick={saveDraft}
-              disabled={!result || !noteConfirmed}
-            >
-              {editingId ? "Save changes to the draft" : "Save as draft"}
-            </button>
-            <p className="fineprint">
-              {noteConfirmed
-                ? "Saving does not submit. You confirm and submit from “My nominations”."
-                : "Write your note and confirm its English version above, then you can save."}
-            </p>
           </div>
         </div>
+
+        {/* The one action on this screen, in view wherever the student has
+            scrolled to: it used to sit under the last panel on the right. */}
+        <div className="savebar">
+          {stoppedBy ? (
+            /* Why Save cannot be pressed, beside it: the first published bar this
+               claim misses, with the rest a click away. It covers what the claim
+               adds as well as the standing - a revenue amount under the lowest
+               slab is said here, not in a banner that jumps as they type. */
+            <p
+              className={`savebar__hint ${stoppedBy.is_closed ? "savebar__hint--gap" : "savebar__hint--unknown"}`}
+              role="status"
+            >
+              {stoppedBy.reasons[0]?.text}{" "}
+              {stoppedBy.reasons.length > 1 ? (
+                <button className="linkish" type="button" onClick={() => setWhyOpen(true)}>
+                  See all {stoppedBy.reasons.length}
+                </button>
+              ) : (
+                stoppedBy.reasons[0]?.where === "profile" && (
+                  <button className="linkish" type="button" onClick={onProfileOpen}>
+                    Open your profile
+                  </button>
+                )
+              )}
+            </p>
+          ) : (
+            <p className={`savebar__hint ${claimCaution && noteConfirmed ? "savebar__hint--unknown" : ""}`}>
+              {!noteConfirmed
+                ? "Write your note and confirm its English version, then you can save."
+                : claimCaution
+                  ? claimCaution.text
+                  : "Saving does not submit. You confirm and submit from My nominations."}
+            </p>
+          )}
+          <button
+            className="button button--primary"
+            type="button"
+            onClick={saveDraft}
+            disabled={!result || !noteConfirmed || Boolean(stoppedBy)}
+          >
+            {editingId ? "Save changes to the draft" : "Save as draft"}
+          </button>
+        </div>
+
+        <Overlay
+          open={whyOpen && Boolean(stoppedBy)}
+          onClose={() => setWhyOpen(false)}
+          title={stoppedBy?.is_closed ? "Why you can’t apply" : "What your profile still needs"}
+          size="sm"
+          footer={
+            <>
+              {stoppedBy?.reasons.some((reason) => reason.where === "profile") && (
+                <button
+                  className="button"
+                  type="button"
+                  onClick={() => {
+                    setWhyOpen(false);
+                    onProfileOpen();
+                  }}
+                >
+                  Open your profile
+                </button>
+              )}
+              <button className="button button--primary" type="button" onClick={() => setWhyOpen(false)}>
+                Close
+              </button>
+            </>
+          }
+        >
+          <ul className="gate__list">
+            {stoppedBy?.reasons.map((reason) => (
+              <li key={reason.code}>{reason.text}</li>
+            ))}
+          </ul>
+        </Overlay>
         </>
         )
       ) : (
-        <div className="grid">
-          <section className="panel">
+        <div className="grid grid--list">
+          <section className="panel pane-sticky">
             <header className="panel__head">
               <h2 className="panel__title">My nominations</h2>
             </header>
+            {mine.filter((item) => item.stage !== "draft").length > 1 && (
+              <ShareBar
+                label="Where your nominations stand"
+                segments={OUTCOME_SEGMENTS}
+                values={outcomeCounts(mine.map((item) => item.stage))}
+                showEmpty={false}
+                compact
+              />
+            )}
             {mine.length === 0 && <p className="readout__empty">Nothing saved yet.</p>}
             <ul className="queue">
               {mine.map((item) => (
@@ -1233,7 +1363,10 @@ export function StudentPortal({
 
           <div className="stack">
             {open ? (
-              <>
+              /* Two halves: where it stands and what to do on one side, the pages
+                 it holds on the other - not one long column beside a short list. */
+              <div className="grid">
+              <div className="stack">
               <JourneyStepper stage={open.stage} stageLabel={open.stage_label} history={open.history} />
 
               <section className="panel">
@@ -1321,15 +1454,39 @@ export function StudentPortal({
                   />
                 )}
 
+                {/* The send was stopped: the draft misses a published bar. Said in
+                    place, with the way on, rather than as an error. */}
+                {cannotSend?.id === open.id && (
+                  <div className="gate gate--closed" role="status">
+                    <p className="gate__title">This can&rsquo;t be sent to a reviewer yet.</p>
+                    <ul className="gate__list">
+                      {cannotSend.reasons.map((reason) => (
+                        <li key={reason.code}>{reason.text}</li>
+                      ))}
+                    </ul>
+                    {/* The check reads what the draft was saved with, so a figure
+                        corrected in the profile counts once the draft is opened
+                        and saved again. */}
+                    <p className="gate__after">
+                      Put right what is listed, then open the draft and save it again.
+                    </p>
+                    <div className="gate__actions">
+                      {(open.stage === "draft" || open.stage === "on_hold") && (
+                        <button className="linkish" type="button" onClick={() => editDraft(open)}>
+                          Open the draft
+                        </button>
+                      )}
+                      {cannotSend.reasons.some((reason) => reason.where === "profile") && (
+                        <button className="linkish" type="button" onClick={onProfileOpen}>
+                          Your profile
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 <History entries={open.history} />
               </section>
-
-              <EvidenceViewer
-                key={`student-evidence-${open.id}`}
-                nominationId={open.id}
-                readings={(open.payload as any)?.evidence ?? []}
-                studentIdentity={open.identity}
-              />
 
               {/* Shown to the student too, and shown before they submit rather
                   than raised at them afterwards. Knowing a certificate is already
@@ -1347,7 +1504,18 @@ export function StudentPortal({
                   same wording the reviewer reads, and it settles nothing about
                   either document. */}
               <NameCheck check={open.name_check} />
-              </>
+              </div>
+
+              <div className="stack">
+              <EvidenceViewer
+                key={`student-evidence-${open.id}`}
+                nominationId={open.id}
+                readings={(open.payload as any)?.evidence ?? []}
+                studentIdentity={open.identity}
+              />
+
+              </div>
+              </div>
             ) : (
               <section className="panel">
                 <p className="readout__empty">Choose a nomination to see its history.</p>
@@ -1356,6 +1524,84 @@ export function StudentPortal({
           </div>
         </div>
       )}
+
+      <CategoryPicker
+        categories={categories}
+        selectedCategory={achievement.category}
+        gates={gates}
+        open={isCatModalOpen}
+        onClose={() => setIsCatModalOpen(false)}
+        onSelectCategory={handleSelectCategory}
+      />
+
+      {/* The student's own record: who they are, and the standing every rule
+          reads. It opens from their name in the top bar, the way a profile does
+          in any app, rather than sitting in the middle of the claim form. */}
+      <Overlay
+        open={profileOpen}
+        onClose={onProfileClose}
+        kind="drawer"
+        size="md"
+        title={identity.full_name || (identity.is_supplied ? identity.display_name : "Your profile")}
+        subtitle={identity.programme || undefined}
+        footer={
+          <>
+            <button className="button" type="button" onClick={onSignOut}>
+              Sign out
+            </button>
+            <button className="button button--primary" type="button" onClick={onProfileClose}>
+              Done
+            </button>
+          </>
+        }
+      >
+        <dl className="facts">
+          <div>
+            <dt>Registration number</dt>
+            <dd>{identity.registration_number || subjectId}</dd>
+          </div>
+          {identity.school && (
+            <div>
+              <dt>School</dt>
+              <dd>{identity.school}</dd>
+            </div>
+          )}
+          {identity.email && (
+            <div>
+              <dt>Email</dt>
+              <dd>{identity.email}</dd>
+            </div>
+          )}
+        </dl>
+        <h3 className="profile__heading">Your standing</h3>
+        <p className="fineprint profile__why">
+          Every benefit checks some of these. They are filled from your record where
+          one is held; the Head of Department confirms them against UMS before
+          deciding.
+        </p>
+        <ProfileForm profile={profile} onChange={setProfile} />
+      </Overlay>
+    </div>
+  );
+}
+
+/* The standing the rules are reading, in one line under the claim, with the way
+   to change it. The fields themselves live in the profile box. */
+function StandingLine({ profile, onEdit }: { profile: ProfileIn; onEdit: () => void }) {
+  const shown = (value: unknown, suffix = "") =>
+    value === null || value === undefined || value === "" ? "not given" : `${value}${suffix}`;
+  return (
+    <div className="standing">
+      <span className="standing__label">Your standing</span>
+      <span className="standing__facts">
+        <span>CGPA {shown(profile.cgpa)}</span>
+        <span>Attendance {shown(profile.attendance_excluding_bonus, "%")}</span>
+        <span>Year {shown(profile.year_of_study)}</span>
+        <span>Backlogs {shown(profile.active_backlogs)}</span>
+      </span>
+      <button className="linkish standing__edit" type="button" onClick={onEdit}>
+        Change
+      </button>
     </div>
   );
 }
@@ -1410,25 +1656,20 @@ function GradeUpBranch({
     return (
       <section className="panel auto-intel-panel">
         <header className="panel__head">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span style={{ fontSize: "1.2rem" }}>⚡</span>
-              <h2 className="panel__title" style={{ margin: 0 }}>Your achievement</h2>
-            </div>
-            <span className="auto-intel-pill">✓ Read from your document</span>
-          </div>
+          <h2 className="panel__title">Your achievement</h2>
+          <span className="auto-intel-pill">✓ Read from your document</span>
         </header>
 
         <div className="auto-intel-grid">
           <div className="auto-intel-item">
-            <span className="auto-intel-item__label">Achievement Type</span>
+            <span className="auto-intel-item__label">Achievement type</span>
             <strong className="auto-intel-item__val">
               {chosen?.label ?? detected.route}
             </strong>
           </div>
 
           <div className="auto-intel-item">
-            <span className="auto-intel-item__label">Recognised Merit Level</span>
+            <span className="auto-intel-item__label">Recognised level</span>
             {level ? (
               <strong className="auto-intel-item__val auto-intel-item__val--highlight">{level}</strong>
             ) : levelOptions.length > 0 ? (

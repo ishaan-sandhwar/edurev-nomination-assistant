@@ -35,6 +35,7 @@ import {
   wrongDesk,
 } from "../api/client";
 import type { Role, SessionResponse } from "../api/types";
+import { ThemeToggle } from "../components/ThemeToggle";
 import "./SignIn.css";
 
 type Mode = "signin" | "create" | "code";
@@ -553,6 +554,7 @@ export function SignIn({
       </aside>
 
       <main className="auth__main">
+        <ThemeToggle className="auth__theme" />
         <div className="auth__card">
           <header className="auth__head">
             <h2 className="auth__title">{heading()}</h2>

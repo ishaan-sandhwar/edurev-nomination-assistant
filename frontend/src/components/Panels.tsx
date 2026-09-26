@@ -104,6 +104,7 @@ export function DocumentPacket({
   const labels = new Map(meter.required.map((item) => [item.code, item.label]));
   const applicable = meter.required.length;
   const percent = Math.round(meter.ratio * 100);
+  const attachable = onAttach !== undefined;
 
   return (
     <section className="panel">
@@ -133,16 +134,12 @@ export function DocumentPacket({
           </p>
         ) : (
           <>
-            <div className="packet-ai-banner">
-              <div className="packet-ai-banner__icon">⚡</div>
-              <div className="packet-ai-banner__content">
-                <div className="packet-ai-banner__title">We read your documents</div>
-                <div className="packet-ai-banner__desc">
-                  Upload each document on its row below. We read the name, photo, signature and
-                  roll number on it, so the Standing Committee can compare them.
-                </div>
-              </div>
-            </div>
+            {attachable && (
+              <p className="packet__how">
+                Upload each document on its own row. The name, photo, signature and roll
+                number on it are read, so the Standing Committee can compare them.
+              </p>
+            )}
 
             <div className="meter">
               <div className="meter__line">
@@ -163,7 +160,6 @@ export function DocumentPacket({
                    The reading then confirms it, or says what it looks like
                    instead. (Until 14 September 2026 the rows no classifier types
                    had an "I have this" tick, which gave a reviewer nothing to open.) */
-                const attachable = onAttach !== undefined;
                 const attachment = attachments[document.code];
                 const readsElse = attachment?.readsAs.find(
                   (code) => code !== document.code && labels.has(code),
@@ -228,7 +224,7 @@ export function DocumentPacket({
                             }
                           }}
                         />
-                        <span>{busyCode === document.code ? "Reading…" : "Upload & Scan 📤"}</span>
+                        <span>{busyCode === document.code ? "Reading…" : "Upload"}</span>
                       </label>
                     ) : (
                       /* Never the same mark for both. "Read" is this system's

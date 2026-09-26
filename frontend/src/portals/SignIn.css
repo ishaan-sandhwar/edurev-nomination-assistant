@@ -36,11 +36,11 @@
   gap: 32px;
   padding: 44px 52px 36px;
   background:
-    radial-gradient(640px circle at 0% 0%, rgb(234 88 12 / 0.18), transparent 62%),
-    radial-gradient(520px circle at 100% 100%, rgb(245 158 11 / 0.1), transparent 60%),
-    linear-gradient(160deg, #090d16 0%, #0f172a 55%, #1e293b 100%);
+    radial-gradient(640px circle at 0% 0%, color-mix(in srgb, var(--brand) 10%, transparent), transparent 62%),
+    radial-gradient(520px circle at 100% 100%, color-mix(in srgb, var(--brand-gold) 10%, transparent), transparent 60%),
+    linear-gradient(160deg, var(--paper) 0%, var(--brand-wash) 100%);
   border-right: 3px solid var(--brand);
-  color: #ffffff;
+  color: var(--ink);
 }
 
 /* The University's crest, very large and very faint, behind the words: the one
@@ -86,7 +86,7 @@
 
 .auth__university span {
   font-size: 12.5px;
-  color: rgb(255 255 255 / 0.62);
+  color: var(--ink-soft);
 }
 
 .auth__wordmark {
@@ -103,7 +103,7 @@
   margin: 16px 0 0;
   font-size: 17px;
   line-height: 1.5;
-  color: rgb(255 255 255 / 0.74);
+  color: var(--ink-soft);
 }
 
 .auth__closing {
@@ -138,7 +138,7 @@
   height: 28px;
   border: 1.5px solid var(--brand);
   border-radius: 50%;
-  background: rgb(234 88 12 / 0.12);
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
   color: var(--brand-bright);
   font-size: 13px;
   font-weight: 700;
@@ -153,15 +153,15 @@
 .auth__steps span {
   font-size: 13.5px;
   line-height: 1.45;
-  color: rgb(255 255 255 / 0.6);
+  color: var(--ink-faint);
 }
 
 .auth__motto {
   margin: 0;
   padding-top: 18px;
-  border-top: 1px solid rgb(255 255 255 / 0.1);
+  border-top: 1px solid var(--rule);
   font-size: 12.5px;
-  color: rgb(255 255 255 / 0.5);
+  color: var(--ink-faint);
 }
 
 /* -------------------------------------------------------------------- form */
@@ -172,6 +172,28 @@
   align-items: center;
   justify-content: center;
   padding: 20px 24px;
+  position: relative;
+}
+
+/* Light or dark, before signing in too. */
+.auth__theme {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.auth__theme:hover {
+  color: var(--ink);
+  border-color: var(--rule-strong);
 }
 
 .auth__card {
@@ -383,7 +405,7 @@
 .auth__input:focus-visible {
   outline: none;
   border-color: var(--brand);
-  box-shadow: 0 0 0 3px rgb(234 88 12 / 0.18);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent);
 }
 
 .auth__input[aria-invalid="true"] {
@@ -396,7 +418,7 @@
 
 /* A setup code is read character by character off a slip of paper. */
 .auth__input--code {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 15px;
   letter-spacing: 0.08em;
 }
@@ -459,19 +481,19 @@
   border-color: var(--gap-border);
   border-left-color: var(--gap);
   background: var(--gap-wash);
-  color: #991b1b;
+  color: var(--gap);
 }
 
 .auth__submit {
-  height: 48px;
+  height: 40px;
   margin-top: 2px;
   border: 0;
   border-radius: 10px;
   background: var(--brand);
-  color: #ffffff;
-  font-size: 15.5px;
+  color: var(--brand-ink);
+  font-size: 15px;
   font-weight: 700;
-  box-shadow: 0 6px 16px -8px rgb(234 88 12 / 0.7);
+  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--brand) 70%, transparent);
   cursor: pointer;
   transition:
     background-color 120ms var(--ease),
@@ -480,7 +502,7 @@
 
 .auth__submit:hover {
   background: var(--brand-deep);
-  box-shadow: 0 8px 20px -8px rgb(194 65 12 / 0.75);
+  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--brand) 75%, transparent);
 }
 
 .auth__submit:disabled {
@@ -579,7 +601,7 @@
   .auth__university b {
     font-size: 12px;
     font-weight: 500;
-    color: rgb(255 255 255 / 0.68);
+    color: var(--ink-soft);
   }
 
   .auth__watermark,

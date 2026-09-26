@@ -30,6 +30,12 @@ export interface ReadValue {
 
 export type ReadValues = Partial<Record<NumberKey | AnswerKey, ReadValue>>;
 
+/* An exam's own documents. One of these uploaded answers "For a competitive
+   exam?": the claim is for that exam. It was asked of a student who had just
+   uploaded GATE's application form (26 September 2026). Still editable, and shown
+   as read from that file, like every value here. */
+const EXAM_DOCUMENTS = new Set(["admit_card", "application_form", "score_card"]);
+
 function number(raw: string | null): number | null {
   if (!raw) return null;
   const cleaned = raw.replace(/[^\d.]/g, "");
@@ -56,6 +62,9 @@ export function readClaimValues(evidence: ExtractionResult[]): ReadValues {
     }
     if (answers.has("ORG_80G_CERTIFICATE") && read.organization_has_80g_registration === undefined) {
       read.organization_has_80g_registration = { value: true, ...origin };
+    }
+    if (EXAM_DOCUMENTS.has(item.document_type) && read.is_competitive_exam === undefined) {
+      read.is_competitive_exam = { value: true, ...origin };
     }
   }
   return read;

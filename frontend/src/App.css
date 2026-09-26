@@ -1,6 +1,212 @@
-/* App-level chrome that is not a component.
+/* The top bar: the only chrome above every screen.
+ *
+ * One row, pinned. The service's name on the left; on the right, the desk, the
+ * person (which opens their profile or account), what the service is, and the
+ * way out. Per-portal navigation sits in each portal's own strip below it.
+ */
 
-   The status line that used to live here belonged to the single-page layout and
-   nothing renders it now. Per-portal chrome is in portals/Portal.css; shared
-   primitives are in styles/base.css.
-*/
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: var(--topbar-height);
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule);
+}
+
+.topbar__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 100%;
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: 0 var(--page-pad);
+}
+
+.topbar__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.topbar__crest {
+  flex: none;
+  object-fit: contain;
+}
+
+.topbar__title {
+  font-family: var(--display);
+  font-size: 1.08rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+/* Whose portal this is, beside its name: the band the University's name used
+   to take is now half a line. */
+.topbar__university {
+  padding-left: 12px;
+  margin-left: 2px;
+  border-left: 1px solid var(--rule);
+  font-size: 0.85rem;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
+.topbar__who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.topbar__role,
+.topbar__held,
+.topbar__demo {
+  font-size: 0.78rem;
+  font-weight: 500;
+  white-space: nowrap;
+  border-radius: var(--radius-full);
+  padding: 3px 10px;
+}
+
+.topbar__role {
+  color: var(--ink-soft);
+  background: var(--surface-2);
+}
+
+.topbar__held {
+  color: var(--brand-deep);
+  background: var(--brand-wash);
+}
+
+.topbar__demo {
+  color: var(--unknown);
+  background: var(--unknown-wash);
+}
+
+.topbar__person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 280px;
+  height: 34px;
+  padding: 0 10px 0 3px;
+  margin-left: 4px;
+  font: inherit;
+  font-weight: 500;
+  font-size: 0.9rem;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+
+.topbar__person:hover {
+  border-color: var(--rule-strong);
+  background: var(--surface-2);
+}
+
+.topbar__avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--brand-deep);
+  background: var(--brand-wash);
+}
+
+.topbar__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar__icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.topbar__icon:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.topbar__signout {
+  height: 34px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.topbar__signout:hover {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+
+/* Narrower: the desk labels go first; the person keeps their initials, and the
+   profile or account box they open carries everything that left, sign-out
+   included. */
+@media (max-width: 64rem) {
+  .topbar__held,
+  .topbar__role,
+  .topbar__university {
+    display: none;
+  }
+}
+
+@media (max-width: 40rem) {
+  .topbar__demo,
+  .topbar__signout,
+  .topbar__name {
+    display: none;
+  }
+
+  .topbar__person {
+    padding: 0 4px;
+    border-color: transparent;
+  }
+}
+
+/* A definition list of short facts: label above, value below, two to a row where
+   there is room. Used in the account and profile boxes. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 14px 20px;
+  margin: 0 0 16px;
+}
+
+.facts dt {
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+}
+
+.facts dd {
+  margin: 2px 0 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}

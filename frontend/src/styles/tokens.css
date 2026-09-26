@@ -1,158 +1,148 @@
-/* Design tokens for Lovely Professional University - EDU Revolution Portal.
+/* Design tokens for the EDU Revolution portal: the "Sunday" look.
  *
- * Modern, high-contrast, premium university aesthetic.
- * Rich obsidian-slate canvas, energetic LPU flame orange, university gold accents,
- * crisp Plus Jakarta Sans typography, and JetBrains Mono cryptographic code fonts.
+ * Warm and calm: a warm linen page, white surfaces with sandstone rules, espresso
+ * ink, and the University's burnt orange spent on one thing only - the primary
+ * action on each screen, the current tab and focus. Green, amber and red mean met,
+ * needs a person, and not met; nothing decorative uses them.
+ *
+ * Two themes, the same hues. Light is the default; dark is a soft warm charcoal,
+ * never pitch black, chosen by the viewer (src/theme.ts). Every text pairing was
+ * checked against WCAG AA on the surface it sits on, in both themes.
  */
 
 :root {
   color-scheme: light;
 
-  /* Canvas & Surfaces */
-  --paper: #f8fafc;
+  /* Canvas and surfaces */
+  --paper: #fffbf7;
   --surface: #ffffff;
-  --surface-2: #f1f5f9;
-  --surface-3: #e2e8f0;
-  --surface-glass: rgba(255, 255, 255, 0.85);
+  --surface-2: #f7f2ed;
+  --surface-3: #efe8e2;
+  --surface-glass: rgba(255, 251, 247, 0.92);
 
-  /* Deep crisp typography ink */
-  --ink: #0f172a;
-  --ink-soft: #334155;
-  --ink-faint: #64748b;
+  /* Ink */
+  --ink: #1c1917;
+  --ink-soft: #57534e;
+  --ink-faint: #716a65;
 
-  /* Clean geometric rules & borders */
-  --rule: #e2e8f0;
-  --rule-soft: #f1f5f9;
-  --rule-strong: #cbd5e1;
+  /* Rules */
+  --rule: #e7e5e4;
+  --rule-soft: #f2eeea;
+  --rule-strong: #d6d3d1;
 
-  /* LPU Brand Colors */
-  --brand: #ea580c;
-  --brand-bright: #ff6b00;
-  --brand-deep: #c2410c;
-  --brand-gradient: linear-gradient(135deg, #ea580c 0%, #f97316 100%);
-  --brand-wash: #fff7ed;
+  /* The University's burnt orange. Flat: a gradient on a button is decoration. */
+  --brand: #c2410c;
+  --brand-bright: #ea580c;
+  --brand-deep: #9a3412;
+  --brand-gradient: #c2410c;
+  --brand-wash: #fff1e8;
   --brand-ink: #ffffff;
-  --brand-gold: #f59e0b;
-  --brand-gold-wash: #fef3c7;
+  --brand-gold: #b45309;
+  --brand-gold-wash: #fff7e6;
 
-  /* State Palette */
-  --met: #059669;
-  --met-wash: #ecfdf5;
-  --met-border: #a7f3d0;
-  --gap: #dc2626;
+  /* A dark panel inside the light page - a document's printed-details banner. */
+  --inverse: #292524;
+  --inverse-ink: #fafaf9;
+  --inverse-soft: #d6d3d1;
+
+  /* State */
+  --met: #15803d;
+  --met-wash: #ecfdf3;
+  --met-border: #bbe5c9;
+  --gap: #b91c1c;
   --gap-wash: #fef2f2;
-  --gap-border: #fecaca;
-  --unknown: #d97706;
-  --unknown-wash: #fffbeb;
-  --unknown-border: #fde68a;
-  --pending: #475569;
-  --pending-wash: #f1f5f9;
+  --gap-border: #f5c2c2;
+  --unknown: #b45309;
+  --unknown-wash: #fff7e6;
+  --unknown-border: #f3d59b;
+  --pending: #57534e;
+  --pending-wash: #f5f0eb;
 
-  /* Elevation & Glows */
-  --shadow-sm: 0 1px 2px 0 rgb(15 23 42 / 0.05);
-  --shadow: 0 4px 12px -2px rgb(15 23 42 / 0.08), 0 2px 6px -1px rgb(15 23 42 / 0.04);
-  --shadow-lg: 0 12px 30px -4px rgb(15 23 42 / 0.12), 0 4px 12px -2px rgb(15 23 42 / 0.06);
-  --shadow-glow: 0 0 20px -3px rgba(234, 88, 12, 0.35);
+  /* Elevation. Surfaces sit on the page with a rule, not a shadow; a shadow is
+     kept for what floats above it - a menu, a drawer, a dialog. */
+  --shadow-sm: 0 1px 2px 0 rgb(28 25 23 / 0.05);
+  --shadow: 0 1px 2px 0 rgb(28 25 23 / 0.05);
+  --shadow-lg: 0 24px 48px -12px rgb(28 25 23 / 0.28), 0 4px 12px -4px rgb(28 25 23 / 0.12);
+  --shadow-glow: 0 0 0 3px rgb(194 65 12 / 0.18);
 
-  /* Typography */
-  --display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --body: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  /* The crest behind the page, barely there. */
+  --watermark-opacity: 0.045;
 
-  /* Radius */
+  /* Type */
+  --display: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+
+  /* Radius: controls, surfaces, overlays */
   --radius-sm: 6px;
-  --radius: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
   --radius-full: 9999px;
 
-  --step: 4px;
-  --sweep: 240ms;
-  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Layout */
+  --topbar-height: 48px;
+  --page-max: 1480px;
+  --page-pad: 20px;
+
+  --step: 3.5px;
+  --sweep: 180ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --paper: #090d16;
-    --surface: #111827;
-    --surface-2: #1e293b;
-    --surface-3: #334155;
-    --surface-glass: rgba(17, 24, 39, 0.85);
-
-    --ink: #f8fafc;
-    --ink-soft: #cbd5e1;
-    --ink-faint: #94a3b8;
-    --rule: #1e293b;
-    --rule-soft: #162032;
-    --rule-strong: #334155;
-
-    --brand: #f97316;
-    --brand-bright: #fb923c;
-    --brand-deep: #ea580c;
-    --brand-gradient: linear-gradient(135deg, #f97316 0%, #fb923c 100%);
-    --brand-wash: #27160c;
-    --brand-ink: #090d16;
-    --brand-gold: #fbbf24;
-    --brand-gold-wash: #2e230b;
-
-    --met: #10b981;
-    --met-wash: #064e3b;
-    --met-border: #047857;
-    --gap: #ef4444;
-    --gap-wash: #450a0a;
-    --gap-border: #991b1b;
-    --unknown: #f59e0b;
-    --unknown-wash: #451a03;
-    --unknown-border: #92400e;
-    --pending: #94a3b8;
-    --pending-wash: #1e293b;
-
-    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.5);
-    --shadow: 0 4px 14px -2px rgb(0 0 0 / 0.6), 0 2px 6px -1px rgb(0 0 0 / 0.4);
-    --shadow-lg: 0 16px 36px -6px rgb(0 0 0 / 0.8);
-    --shadow-glow: 0 0 25px -4px rgba(249, 115, 22, 0.35);
+@media (max-width: 40rem) {
+  :root {
+    --page-pad: 16px;
   }
 }
 
+/* The dark theme: the same hues on warm charcoal. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #090d16;
-  --surface: #111827;
-  --surface-2: #1e293b;
-  --surface-3: #334155;
-  --surface-glass: rgba(17, 24, 39, 0.85);
 
-  --ink: #f8fafc;
-  --ink-soft: #cbd5e1;
-  --ink-faint: #94a3b8;
-  --rule: #1e293b;
-  --rule-soft: #162032;
-  --rule-strong: #334155;
+  --paper: #1c1917;
+  --surface: #292524;
+  --surface-2: #312c29;
+  --surface-3: #3a3430;
+  --surface-glass: rgba(28, 25, 23, 0.9);
 
-  --brand: #f97316;
+  --ink: #fafaf9;
+  --ink-soft: #d6d3d1;
+  --ink-faint: #a8a29e;
+
+  --rule: #44403c;
+  --rule-soft: #35302c;
+  --rule-strong: #57534e;
+
+  --brand: #f07a3a;
   --brand-bright: #fb923c;
-  --brand-deep: #ea580c;
-  --brand-gradient: linear-gradient(135deg, #f97316 0%, #fb923c 100%);
-  --brand-wash: #27160c;
-  --brand-ink: #090d16;
+  --brand-deep: #fb923c;
+  --brand-gradient: #f07a3a;
+  --brand-wash: #3a2418;
+  --brand-ink: #1c1917;
   --brand-gold: #fbbf24;
-  --brand-gold-wash: #2e230b;
+  --brand-gold-wash: #3b2a10;
 
-  --met: #10b981;
-  --met-wash: #064e3b;
-  --met-border: #047857;
-  --gap: #ef4444;
-  --gap-wash: #450a0a;
-  --gap-border: #991b1b;
-  --unknown: #f59e0b;
-  --unknown-wash: #451a03;
-  --unknown-border: #92400e;
-  --pending: #94a3b8;
-  --pending-wash: #1e293b;
+  --inverse: #0f0d0c;
+  --inverse-ink: #fafaf9;
+  --inverse-soft: #d6d3d1;
 
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.5);
-  --shadow: 0 4px 14px -2px rgb(0 0 0 / 0.6), 0 2px 6px -1px rgb(0 0 0 / 0.4);
-  --shadow-lg: 0 16px 36px -6px rgb(0 0 0 / 0.8);
-  --shadow-glow: 0 0 25px -4px rgba(249, 115, 22, 0.35);
+  --met: #4ade80;
+  --met-wash: #0f2e1d;
+  --met-border: #1f5c3a;
+  --gap: #f87171;
+  --gap-wash: #3a1414;
+  --gap-border: #7f1d1d;
+  --unknown: #fbbf24;
+  --unknown-wash: #3b2a10;
+  --unknown-border: #78521a;
+  --pending: #d6d3d1;
+  --pending-wash: #312c29;
+
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+  --shadow: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+  --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / 0.7);
+  --shadow-glow: 0 0 0 3px rgb(240 122 58 / 0.3);
+
+  --watermark-opacity: 0.035;
 }

@@ -5,8 +5,10 @@
  *   - quick reasons, one tap each, and the packet's own missing documents as
  *     ready-made "add this" items for a hold or a return;
  *   - "Write it properly": the few words typed ("reject no proof") are written out
- *     as a clear message to the student by the local model on this server, and
- *     checked there - it may not add a reason, a number or a verdict on a document;
+ *     as a clear message to the student on this server, and checked there - it may
+ *     not add a reason, a number or a verdict on a document. It learns from the
+ *     messages this reviewer confirms, so it comes to write the way they do
+ *     ("How you write" shows what it keeps, and forgets on request);
  *   - a hold with a deadline for what is incomplete, which keeps the nomination on
  *     this desk while the student adds what was asked.
  *
@@ -18,6 +20,7 @@
 import { useMemo, useState } from "react";
 import { ApiError, actOnNomination, writeReviewNote } from "../api/client";
 import type { NominationDetail, Role, WorkflowAction } from "../api/types";
+import { NoteStyle } from "./NoteStyle";
 
 type ReviewRole = Exclude<Role, "admin" | "hos" | "cos">;
 
@@ -54,12 +57,29 @@ const QUICK: Record<string, string[]> = {
   ],
 };
 
-function dateAfter(daysAhead: number): string {
-  const moment = new Date();
-  moment.setDate(moment.getDate() + daysAhead);
+function asDate(moment: Date): string {
   const month = String(moment.getMonth() + 1).padStart(2, "0");
   const day = String(moment.getDate()).padStart(2, "0");
   return `${moment.getFullYear()}-${month}-${day}`;
+}
+
+function dateAfter(daysAhead: number, from: Date = new Date()): string {
+  const moment = new Date(from);
+  moment.setDate(moment.getDate() + daysAhead);
+  return asDate(moment);
+}
+
+/* Giving more time starts from the deadline already set, when it is still ahead:
+   a week past it, within the longest a hold may last. The server refuses anything
+   not later than the current deadline. */
+function extensionDates(holdUntil: string | undefined): { first: string; start: string } {
+  const current = holdUntil ? new Date(holdUntil) : null;
+  const ahead = current && !Number.isNaN(current.getTime()) && current > new Date();
+  if (!ahead) return { first: dateAfter(1), start: dateAfter(DEFAULT_HOLD_DAYS) };
+  const first = dateAfter(1, current);
+  const wanted = dateAfter(DEFAULT_HOLD_DAYS, current);
+  const latest = dateAfter(MAX_HOLD_DAYS);
+  return { first, start: wanted < latest ? wanted : latest };
 }
 
 export function Decision({
@@ -81,6 +101,7 @@ export function Decision({
   const [writing, setWriting] = useState(false);
   const [until, setUntil] = useState(dateAfter(DEFAULT_HOLD_DAYS));
   const [sending, setSending] = useState(false);
+  const [styleOpen, setStyleOpen] = useState(false);
 
   /* What the packet itself says is missing, as ready "add this" items. */
   const missing = useMemo(() => {
@@ -97,6 +118,7 @@ export function Decision({
     );
   }
 
+  const extension = extensionDates(open.hold?.until);
   const needsText = move === "hold" || move === "return" || move === "reject";
   const needsDate = move === "hold" || move === "extend";
   const ready = move !== null && (!needsText || text.trim().length > 0) && (!needsDate || until !== "");
@@ -105,6 +127,7 @@ export function Decision({
     setMove(next);
     setWriteNote(null);
     setOriginal(null);
+    setUntil(next === "extend" ? extension.start : dateAfter(DEFAULT_HOLD_DAYS));
   }
 
   function add(phrase: string): void {
@@ -118,9 +141,13 @@ export function Decision({
     try {
       const written = await writeReviewNote(open.id, move, text);
       if (written.method === "assistant" && written.message) {
-        setOriginal(text);
+        /* The first words typed are what the message was written from; pressing
+           it again on the written message must not replace them. */
+        if (original === null) setOriginal(text);
         setText(written.message);
-        setWriteNote("Written out by the assistant on this server. Read it, change anything, then confirm.");
+        setWriteNote(
+          `${written.note || "Written out by the assistant on this server."} Read it, change anything, then confirm.`,
+        );
       } else {
         setWriteNote(written.note || "Your words are kept as they are.");
         if (written.message) setText(written.message);
@@ -136,7 +163,16 @@ export function Decision({
     if (!move || !ready) return;
     setSending(true);
     try {
-      const moved = await actOnNomination(open.id, move, text.trim(), "", needsDate ? until : "");
+      /* Sent with the few words it was written from, so the writer learns how
+         this reviewer says it. Nothing is kept that names the student. */
+      const moved = await actOnNomination(
+        open.id,
+        move,
+        text.trim(),
+        "",
+        needsDate ? until : "",
+        original ?? "",
+      );
       setMove(null);
       setText("");
       setOriginal(null);
@@ -222,7 +258,15 @@ export function Decision({
                 Undo
               </button>
             )}
-            {writeNote && <span className="fineprint">{writeNote}</span>}
+            <button
+              className="button button--quiet decision__style"
+              type="button"
+              onClick={() => setStyleOpen(true)}
+              aria-haspopup="dialog"
+            >
+              How you write
+            </button>
+            {writeNote && <span className="fineprint decision__assist-note">{writeNote}</span>}
           </div>
 
           {needsDate && (
@@ -234,7 +278,7 @@ export function Decision({
                 className="field__input"
                 type="date"
                 value={until}
-                min={dateAfter(1)}
+                min={move === "extend" ? extension.first : dateAfter(1)}
                 max={dateAfter(MAX_HOLD_DAYS)}
                 onChange={(event) => setUntil(event.target.value)}
               />
@@ -254,6 +298,7 @@ export function Decision({
               Cancel
             </button>
           </div>
+          <NoteStyle open={styleOpen} onClose={() => setStyleOpen(false)} />
           <p className="fineprint">
             {move === "hold"
               ? "It stays in your queue. The student is shown what to add and the deadline; if they send it back in time it returns here, and after the deadline you decide."

@@ -11,6 +11,7 @@
  * a request, not a finding about a person, and it is shown to nobody but this desk.
  */
 
+import { Bars } from "../components/Charts";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, listSecurityEvents } from "../api/client";
 import type { SecurityEvent, SecurityEvents } from "../api/types";
@@ -37,11 +38,20 @@ const KIND_LABELS: Record<string, string> = {
   body_too_large: "Upload or request too large",
   host_refused: "Came through an unknown web address",
   nomination_not_found: "Asked for a nomination that does not exist",
+  report_downloaded: "Report downloaded",
+  background_budget: "Background lookup held back (daily limit)",
 };
 
 function label(kind: string): string {
   return KIND_LABELS[kind] ?? kind.replace(/_/g, " ");
 }
+
+/* A severity as a bar's colour; the word is always written beside it. */
+const SEVERITY_TONE: Record<string, string> = {
+  info: "neutral",
+  warning: "warning",
+  critical: "critical",
+};
 
 export function SecurityPanel() {
   const [data, setData] = useState<SecurityEvents | null>(null);
@@ -100,23 +110,35 @@ export function SecurityPanel() {
               </span>
             )}
           </p>
-          <ul className="security__kinds">
-            {data.summary.by_kind.map((row) => (
-              <li key={`${row.kind}-${row.severity}`} className={`sev sev--${row.severity}`}>
-                <span>{label(row.kind)}</span>
-                <b>{row.total}</b>
-                <i>
-                  from {row.clients} address{row.clients === 1 ? "" : "es"}
-                </i>
-              </li>
-            ))}
-          </ul>
-          {data.summary.busiest_clients.length > 0 && (
-            <p className="security__busiest">
-              Busiest addresses:{" "}
-              {data.summary.busiest_clients.map((row) => `${row.client} (${row.total})`).join(", ")}
-            </p>
-          )}
+          <div className="security__charts">
+            <div>
+              <p className="viz-subhead">By kind</p>
+              <Bars
+                rows={[...data.summary.by_kind]
+                  .sort((first, second) => second.total - first.total)
+                  .map((row) => ({
+                    key: `${row.kind}-${row.severity}`,
+                    label: label(row.kind),
+                    value: row.total,
+                    tone: SEVERITY_TONE[row.severity] ?? "neutral",
+                    note: `· ${row.severity === "info" ? "" : `${row.severity}, `}from ${row.clients} address${row.clients === 1 ? "" : "es"}`,
+                  }))}
+                emptyText="Nothing logged in this time."
+              />
+            </div>
+            {data.summary.busiest_clients.length > 0 && (
+              <div>
+                <p className="viz-subhead">Busiest addresses</p>
+                <Bars
+                  rows={data.summary.busiest_clients.map((row) => ({
+                    key: row.client,
+                    label: row.client,
+                    value: row.total,
+                  }))}
+                />
+              </div>
+            )}
+          </div>
         </div>
       )}
 

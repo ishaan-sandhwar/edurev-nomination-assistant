@@ -11,10 +11,9 @@
  * every control clears 44px.
  */
 
+/* The same width as every other desk: the shell sets the page's edges. */
 .admin {
-  max-width: 68rem;
-  margin: 0 auto;
-  padding: calc(var(--step) * 4) calc(var(--step) * 4) calc(var(--step) * 16);
+  padding: 20px 0 40px;
 }
 
 .admin__head {
@@ -41,7 +40,7 @@
 }
 
 .admin__who {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 0.85rem;
   color: var(--ink);
 }
@@ -195,7 +194,7 @@
 }
 
 .tab__count {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 0.75rem;
   padding: 1px calc(var(--step) * 1.5);
   border-radius: 999px;
@@ -228,7 +227,7 @@
 }
 
 .admin__toggleCount {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 0.75rem;
   padding: 1px calc(var(--step) * 1.5);
   border-radius: 999px;
@@ -239,25 +238,32 @@
 .admin__count {
   color: var(--ink-faint);
   font-size: 0.8rem;
-  font-family: var(--mono);
+  font-family: var(--body);
 }
 
 /* --------------------------------------------------------------- benefit rows */
 
+/* Benefits flow into as many columns as the screen holds, filling each column
+   to about the same depth: one long column left the right half of a wide screen
+   empty for seven screens of scrolling. */
 .admin__list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: calc(var(--step) * 3);
+  columns: 26rem 3;
+  column-gap: 16px;
+}
+
+.admin__list > li {
+  break-inside: avoid;
+  margin-bottom: 16px;
 }
 
 .benefit {
   background: var(--surface);
   border: 1px solid var(--rule);
-  border-radius: calc(var(--step) * 2);
-  padding: calc(var(--step) * 4);
-  box-shadow: var(--shadow);
+  border-radius: var(--radius-lg);
+  padding: 16px;
 }
 
 /* A retired row stays legible — it is still a record — but reads as inactive. */
@@ -293,7 +299,6 @@
   font-size: 0.7rem;
   font-family: var(--body);
   letter-spacing: 0.02em;
-  text-transform: uppercase;
   padding: 2px calc(var(--step) * 2);
   border-radius: 999px;
   white-space: nowrap;
@@ -350,7 +355,7 @@
 .benefit__meta {
   color: var(--ink-faint);
   font-size: 0.75rem;
-  font-family: var(--mono);
+  font-family: var(--body);
 }
 
 .benefit__actions {
@@ -391,7 +396,7 @@
 }
 
 .trail__diff {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 0.75rem;
   color: var(--ink-soft);
   overflow-wrap: anywhere;
@@ -404,7 +409,7 @@
 
 .trail__who {
   color: var(--ink-faint);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 0.7rem;
 }
 
@@ -540,34 +545,8 @@ textarea.field__input {
 
 /* ------------------------------------------------------------- confirm delete */
 
-.sheet {
-  position: fixed;
-  inset: 0;
-  background: rgb(26 23 19 / 55%);
-  display: grid;
-  place-items: center;
-  padding: calc(var(--step) * 4);
-  z-index: 40;
-}
 
-.sheet__card {
-  background: var(--surface);
-  border-radius: calc(var(--step) * 2);
-  padding: calc(var(--step) * 5);
-  max-width: 30rem;
-  width: 100%;
-  display: grid;
-  gap: calc(var(--step) * 3);
-  box-shadow: var(--shadow);
-}
 
-.sheet__title {
-  font-family: var(--display);
-  font-size: 1.15rem;
-  font-weight: 600;
-  margin: 0;
-  color: var(--ink);
-}
 
 .sheet__body {
   margin: 0;
@@ -579,5 +558,30 @@ textarea.field__input {
 @media (min-width: 48rem) {
   .admin {
     padding: calc(var(--step) * 8) calc(var(--step) * 6) calc(var(--step) * 16);
+  }
+}
+
+/* On a phone a benefit shows one line of what it is until it is opened, and its
+   criteria only then: thirty benefits in full were ten screens of scrolling. */
+.benefit__toggle {
+  display: none;
+  margin-top: 6px;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 40rem) {
+  .benefit__toggle {
+    display: inline-block;
+  }
+
+  .benefit:not(.benefit--open) .benefit__desc {
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .benefit:not(.benefit--open) .benefit__criteria {
+    display: none;
   }
 }

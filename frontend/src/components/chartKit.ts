@@ -2,7 +2,7 @@
  * signs and colours, and the few formatters every chart and table uses. Kept apart
  * from Charts.tsx so that file exports components only. */
 
-import type { Outcome } from "../api/types";
+import type { Outcome, Stage } from "../api/types";
 
 export interface Segment {
   key: string;
@@ -46,4 +46,21 @@ export function niceTicks(peak: number): number[] {
   const ticks: number[] = [];
   for (let value = 0; value <= peak + step - 1e-9; value += step) ticks.push(Math.round(value));
   return ticks.length > 1 ? ticks : [0, Math.max(1, Math.ceil(peak))];
+}
+
+/* How many of a list of nominations stand at each outcome - the student's own list,
+   a reviewer's queue. Drafts are nobody's decision yet and are not counted. */
+export function outcomeCounts(stages: Stage[]): Record<string, number> {
+  const counts: Record<string, number> = {
+    accepted: 0,
+    in_review: 0,
+    on_hold: 0,
+    returned: 0,
+    rejected: 0,
+  };
+  for (const stage of stages) {
+    if (stage === "committee_review" || stage === "incharge_review") counts.in_review += 1;
+    else if (stage !== "draft") counts[stage] += 1;
+  }
+  return counts;
 }

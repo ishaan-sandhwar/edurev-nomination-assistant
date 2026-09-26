@@ -19,6 +19,11 @@
  * step is a real click on a version they can edit, and their own text travels
  * with it and is shown under it in the reviewer's panel.
  *
+ * The check happens in a box over the page, not under the note: opened in place it
+ * pushed everything below it down by a screen and left the other half of the page
+ * empty beside it (26 September 2026). Once confirmed, the panel keeps one line of
+ * what the committee will read, with a way back into the box.
+ *
  * The host is printed beside every link on purpose. A reviewer should see where
  * an address goes before clicking it, and the link opens in its own tab with the
  * opener severed - it was typed by somebody outside this system, and the portal
@@ -29,6 +34,7 @@ import { useState } from "react";
 import { ApiError, polishNote } from "../api/client";
 import type { AchievementIn, NoteReading, PolishedNote } from "../api/types";
 import { safeHref } from "../api/links";
+import { Overlay } from "./Overlay";
 import "./StudentNote.css";
 
 const MAX_NOTE_CHARS = 2000;
@@ -128,6 +134,7 @@ export function NoteField({
   const [result, setResult] = useState<PolishedNote | null>(null);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
 
   const typed = achievement.student_note ?? "";
   const dropped = english.trim() ? missingFrom(typed, english) : [];
@@ -160,6 +167,7 @@ export function NoteField({
       onEnglishChange(polished.english);
       onClaimsChange(polished.claims);
       onConfirmedChange(false);
+      setChecking(true);
     } catch (cause) {
       setFailure(
         cause instanceof ApiError ? cause.message : "The note could not be checked just now.",
@@ -188,7 +196,7 @@ export function NoteField({
         <span className="field__label">What you want them to know</span>
         <textarea
           className="field__input field__input--area"
-          rows={6}
+          rows={4}
           maxLength={MAX_NOTE_CHARS}
           value={typed}
           placeholder="Where the work happened, how it was done, links, the minute of a recording that matters."
@@ -209,7 +217,47 @@ export function NoteField({
 
       {failure && <p className="notice notice--gap">{failure}</p>}
 
+      {/* One line where the box used to open: what the committee will read, and
+          the way back to it. */}
       {english && (
+        <div className={`note__summary ${confirmed ? "note__summary--done" : ""}`}>
+          <div className="note__summary-text">
+            <span className="note__summary-label">
+              {confirmed ? "The committee will read" : "English version, not confirmed yet"}
+            </span>
+            <span className="note__summary-english">{english}</span>
+          </div>
+          <button className="button button--quiet" type="button" onClick={() => setChecking(true)}>
+            {confirmed ? "Change" : "Check and confirm"}
+          </button>
+        </div>
+      )}
+
+      <Overlay
+        open={checking && Boolean(english)}
+        onClose={() => setChecking(false)}
+        title="Check the English version"
+        subtitle="Only you can say it means what you meant."
+        size="md"
+        footer={
+          <>
+            <button className="button button--quiet" type="button" onClick={() => setChecking(false)}>
+              {confirmed ? "Close" : "Not yet"}
+            </button>
+            <button
+              className="button button--primary"
+              type="button"
+              onClick={() => {
+                onConfirmedChange(true);
+                setChecking(false);
+              }}
+              disabled={confirmed || !english.trim() || dropped.length > 0}
+            >
+              {confirmed ? "Confirmed" : "This is what I mean — confirm"}
+            </button>
+          </>
+        }
+      >
         <div className="note__check">
           <p className="note__checkhead">
             {result?.rewritten
@@ -234,7 +282,7 @@ export function NoteField({
             <span className="field__label">English version</span>
             <textarea
               className="field__input field__input--area"
-              rows={6}
+              rows={Math.min(8, Math.max(3, Math.ceil(english.length / 70) + english.split("\n").length))}
               maxLength={MAX_NOTE_CHARS}
               value={english}
               onChange={(event) => editEnglish(event.target.value)}
@@ -259,22 +307,16 @@ export function NoteField({
             </p>
           )}
 
-          <div className="actions">
-            <button
-              className="button button--primary"
-              type="button"
-              onClick={() => onConfirmedChange(true)}
-              disabled={confirmed || !english.trim() || dropped.length > 0}
-            >
-              {confirmed ? "Confirmed" : "This is what I mean — confirm"}
-            </button>
-          </div>
+          <details className="note__yours">
+            <summary>What you typed</summary>
+            <p className="note__text">{typed}</p>
+          </details>
 
           <p className="fineprint">
             Your own words are stored with it and shown to the committee underneath.
           </p>
         </div>
-      )}
+      </Overlay>
 
       {note?.has_pointers && (
         <p className="fineprint">Lifted to the top of what the committee reads:</p>

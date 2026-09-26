@@ -73,7 +73,7 @@
 }
 
 .shot__meta {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 0.7rem;
   color: var(--ink-faint);
   overflow-wrap: anywhere;

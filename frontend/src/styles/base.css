@@ -1,5 +1,6 @@
-/* Element defaults and the shared layout primitives.
- * Component-specific rules live beside their component.
+/* Element defaults and the shared primitives every screen uses.
+ * Component-specific rules live beside their component; the portal layout
+ * (shell, strips, panes, panels, buttons) is in portals/Portal.css.
  */
 
 *,
@@ -8,8 +9,11 @@
   box-sizing: border-box;
 }
 
+/* The rem is 14px: sized for a laptop screen at 100% zoom, where a 16px base
+   made every panel a third taller than the window could show. The colour scheme
+   comes from the theme (styles/tokens.css). */
 html {
-  color-scheme: light dark;
+  font-size: 14px;
 }
 
 body {
@@ -17,8 +21,9 @@ body {
   background: var(--paper);
   color: var(--ink);
   font-family: var(--body);
-  font-size: 15px;
-  line-height: 1.55;
+  font-size: 14px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -27,254 +32,64 @@ body {
   color: inherit;
 }
 
-:where(button, [role="tab"], a, input, select, textarea):focus-visible {
-  /* Chrome, not state: a focus ring says where you are, and leaving it on the
-     uncertainty accent made every focused control read faintly as a warning. */
+:where(h1, h2, h3, h4) {
+  font-family: var(--display);
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+/* The University's crest behind every page, barely there: it says whose portal
+   this is without taking a row of the screen to say it. Behind the content,
+   never over it, and ignored by the pointer. */
+body::before {
+  content: "";
+  position: fixed;
+  right: -60px;
+  bottom: -60px;
+  width: 420px;
+  height: 420px;
+  background: url("../assets/lpu-crest-watermark.png") center / contain no-repeat;
+  opacity: var(--watermark-opacity);
+  pointer-events: none;
+  z-index: 0;
+}
+
+#root {
+  position: relative;
+  z-index: 1;
+}
+
+@media (max-width: 40rem) {
+  body::before {
+    width: 260px;
+    height: 260px;
+    right: -40px;
+    bottom: -40px;
+  }
+}
+
+:where(button, [role="tab"], a, input, select, textarea, summary):focus-visible {
+  /* Chrome, not state: a focus ring says where you are. */
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 
-/* ---------------------------------------------------------------
-   Masthead
-   --------------------------------------------------------------- */
-/* The masthead is the one place the brand appears at full strength, and it is
-   confined to the identity band. The service bar below it stays neutral so that
-   nothing in the chrome competes with a state chip further down the page - an
-   orange banner and an amber "needs a human" chip on the same screen would read
-   as the same signal. */
-.masthead {
-  border-bottom: 1px solid var(--rule);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-}
-
-.masthead__brand {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--step) * 3.5);
-  padding: calc(var(--step) * 3) calc(var(--step) * 8);
-  background: linear-gradient(90deg, #090d16 0%, #0f172a 50%, #1e293b 100%);
-  color: #ffffff;
-  border-bottom: 2px solid var(--brand);
-}
-
-.masthead__crest {
-  flex: none;
-  object-fit: contain;
-  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.4));
-  border-radius: 4px;
-}
-
-.masthead__university {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.25;
-  min-width: 0;
-}
-
-.masthead__university b {
-  font-family: var(--body);
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: #ffffff;
-}
-
-.masthead__university i {
-  font-family: var(--body);
-  font-size: 12px;
-  font-style: normal;
-  font-weight: 500;
-  color: #f59e0b;
-  letter-spacing: 0.02em;
-  margin-top: 1px;
-}
-
-.masthead__bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--step) * 4);
-  align-items: center;
-  justify-content: space-between;
-  padding: calc(var(--step) * 3.5) calc(var(--step) * 8);
-  background: var(--surface);
-}
-
-.masthead__service {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.masthead__division {
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--brand-deep);
-}
-
-.masthead__role {
-  font-family: var(--mono);
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: #f8fafc;
-  background: #0f172a;
-  padding: 4px calc(var(--step) * 2.5);
-  border: 1px solid #334155;
-  border-radius: var(--radius-sm);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
-}
-
-.eyebrow {
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-  color: var(--brand);
-  margin: 0 0 var(--step);
-}
-
-.masthead__title {
-  font-family: var(--display);
-  font-weight: 800;
-  font-size: clamp(22px, 2.5vw, 28px);
-  letter-spacing: -0.022em;
-  line-height: 1.15;
-  color: var(--ink);
-}
-
-.constraint {
-  margin: 0;
-  max-width: 44ch;
-  font-size: 13.5px;
-  color: var(--ink-soft);
-  border-left: 2px solid var(--rule);
-  padding-left: calc(var(--step) * 3);
-}
-
-.constraint strong {
-  color: var(--ink);
-  font-weight: 600;
-}
-
-/* ---------------------------------------------------------------
-   Tab strips — roles across the top, steps under them
-   --------------------------------------------------------------- */
-.roles {
-  display: flex;
-  gap: calc(var(--step) * 6);
-}
-
-.role {
-  background: none;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  color: var(--ink-faint);
-  padding: 0 0 calc(var(--step) * 2.5);
-  cursor: pointer;
-  display: flex;
-  align-items: baseline;
-  gap: calc(var(--step) * 2);
-  transition: color 140ms ease;
-}
-
-.role:hover {
-  color: var(--ink-soft);
-}
-
-.role[aria-selected="true"] {
-  color: var(--ink);
-  border-bottom-color: var(--ink);
-}
-
-.role__name {
-  font-weight: 600;
-  font-size: 14px;
-}
-
-.role__who {
-  font-size: 12px;
-  color: var(--ink-faint);
-}
-
-.steps {
-  display: flex;
-  border-bottom: 1px solid var(--rule);
-  margin: 0 calc(var(--step) * -8) calc(var(--step) * 6);
-  padding: 0 calc(var(--step) * 8);
-  overflow-x: auto;
-}
-
-.step {
-  background: none;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  color: var(--ink-faint);
-  padding: calc(var(--step) * 4) calc(var(--step) * 4) calc(var(--step) * 3);
-  cursor: pointer;
-  white-space: nowrap;
-  display: flex;
-  align-items: baseline;
-  gap: calc(var(--step) * 2);
-  transition: color 140ms ease;
-}
-
-.step:first-child {
-  padding-left: 0;
-}
-
-.step:hover {
-  color: var(--ink-soft);
-}
-
-.step[aria-selected="true"] {
-  color: var(--ink);
-  border-bottom-color: var(--unknown);
-}
-
-.step__ord {
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--ink-faint);
-  font-variant-numeric: tabular-nums;
-}
-
-.step__name {
-  font-size: 13.5px;
-  font-weight: 500;
-}
-
-/* The two-column shell that used to live here, with a fixed rail beside the
-   content, went with the single-page layout. `.shell` is now defined once, in
-   portals/Portal.css, as the centred page container both portals sit in.
-   `.rail__title` and `.rail__note` below are kept: ProfileForm still uses them,
-   inside whichever panel it is placed in. */
-
+/* A small label over a group of content. Sentence case, in the text colour:
+   it names the group, it does not decorate it. */
+.eyebrow,
 .rail__title {
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
-  margin: 0 0 calc(var(--step) * 3);
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-soft);
 }
 
-/* Two fields to a row. A column of eight full-width inputs is taller than the
-   panels beside it, which leaves the whole lower page with a dead gutter down
-   one side, and it makes a short form read as a long one. Single column on a
-   phone, where two number inputs side by side are two tap targets too small. */
 /* A field that follows explanatory text needs air between them, or the label
    reads as the last line of the paragraph rather than the name of the input
-   below it. Set here rather than on each panel: the paragraph-then-field shape
-   recurs wherever a field needs a sentence of context first. */
+   below it. */
 .fineprint + .field,
 .lede + .field {
-  margin-top: calc(var(--step) * 4);
+  margin-top: 16px;
 }
 
 /* A button that reads as a link, for a way back out of a mode rather than an
@@ -296,10 +111,12 @@ body {
   text-decoration-thickness: 2px;
 }
 
+/* Two fields to a row where there is room; one on a phone, where two number
+   inputs side by side are two tap targets too small. */
 .rail__grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 0 calc(var(--step) * 3);
+  gap: 0 16px;
 }
 
 @media (min-width: 26rem) {
@@ -317,136 +134,100 @@ body {
 }
 
 .rail__note {
-  font-size: 12px;
+  font-size: 0.8rem;
   line-height: 1.5;
   color: var(--ink-faint);
-  margin: calc(var(--step) * 2) 0 0;
+  margin: 8px 0 0;
 }
 
 main {
-  padding: 0 calc(var(--step) * 8) calc(var(--step) * 14);
   min-width: 0;
 }
 
 .lede {
-  margin: 0 0 calc(var(--step) * 6);
-  max-width: 66ch;
-  font-size: 14px;
+  margin: 0 0 16px;
+  max-width: 68ch;
+  font-size: 0.95rem;
   color: var(--ink-soft);
 }
 
-.section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: calc(var(--step) * 4);
-  margin: calc(var(--step) * 9) 0 calc(var(--step) * 3);
-  padding-bottom: calc(var(--step) * 2);
-  border-bottom: 1px solid var(--rule);
+/* Read by a screen reader, not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-.section-head:first-child {
-  margin-top: 0;
-}
-
-.section-head h2 {
-  font-family: var(--display);
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  margin: 0;
-  color: var(--ink);
-}
-
-.section-head p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--ink-soft);
-  max-width: 44ch;
-}
-
+/* A plain surface. Used where a block sits inside a panel and needs its own edge. */
 .card {
   background: var(--surface);
   border: 1px solid var(--rule);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
   overflow: hidden;
-  transition: all var(--sweep) var(--ease);
 }
 
-.card:hover {
-  box-shadow: var(--shadow-lg);
-  border-color: var(--rule-strong);
-}
-
-.footnote {
-  margin: calc(var(--step) * 10) 0 0;
-  padding-top: calc(var(--step) * 4);
-  border-top: 1px solid var(--rule);
-  font-size: 12.5px;
-  color: var(--ink-faint);
-  max-width: 64ch;
+/* The account signs in with a published code. Quiet, but always there, because
+   nothing done with a demo account proves who did it. */
+.demo-badge {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--unknown);
+  background: var(--unknown-wash);
+  border-radius: var(--radius-full);
+  padding: 2px 8px;
+  white-space: nowrap;
 }
 
 /* ---------------------------------------------------------------
-   Form controls in the rail
+   Form fields
    --------------------------------------------------------------- */
 .field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  margin-bottom: calc(var(--step) * 3);
+  gap: 4px;
+  margin-bottom: 10px;
 }
 
 .field__label {
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 0.82rem;
+  font-weight: 500;
   color: var(--ink-soft);
 }
 
 .field input,
 .field select {
   background: var(--surface);
-  border: 1px solid var(--rule);
+  border: 1px solid var(--rule-strong);
   border-radius: var(--radius);
-  padding: calc(var(--step) * 2) calc(var(--step) * 2.5);
-  font-family: var(--mono);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+  padding: 5px 10px;
+  min-height: 34px;
+  font-size: 0.95rem;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .field input:hover,
 .field select:hover {
-  border-color: var(--brand);
+  border-color: var(--ink-faint);
 }
 
 .field input:focus,
 .field select:focus {
   border-color: var(--brand);
   outline: none;
-  box-shadow: 0 0 0 3px var(--brand-wash);
+  box-shadow: var(--shadow-glow);
 }
 
 .field input::placeholder {
   color: var(--ink-faint);
-  font-family: var(--body);
 }
 
-/* Touch sizing, and the reason it lives in a query rather than in the rule above.
-   13px tabular mono is right on a desktop: these fields sit in a numeric column
-   under a pointer, and the mono is what keeps a CGPA aligned with the one below
-   it. On a phone the same 13px is two separate defects. Anything under 16px makes
-   iOS Safari zoom the whole page when the field takes focus, and a 34px control
-   is beneath every published minimum for a fingertip.
-
-   Width, not `pointer: coarse`: a touchscreen laptop reports a coarse pointer
-   while its owner is using a mouse, and would get phone-sized fields on a 1536px
-   screen for nothing.
-
-   The selector outranks `.field__input`, which is deliberate - that class sets
-   16px for this exact reason and has always been overridden here, so this is
-   where the intent it states actually takes effect. */
+/* Touch sizing. Anything under 16px makes iOS Safari zoom the whole page when the
+   field takes focus, and a fingertip needs 44px. Width, not `pointer: coarse`: a
+   touchscreen laptop reports a coarse pointer while its owner uses a mouse. */
 @media (max-width: 40rem) {
   .field input,
   .field select,
@@ -459,44 +240,20 @@ main {
 /* An empty numeric field is a real answer — "not supplied" — so it is marked,
    not treated as a validation failure. */
 .field input[data-empty="true"] {
-  border-color: var(--unknown);
+  border-color: var(--unknown-border);
+  background: var(--unknown-wash);
 }
 
 .field__hint {
-  font-size: 11.5px;
+  font-size: 0.78rem;
   color: var(--ink-faint);
 }
 
-/* A `.btn` system used to live here, from a design that predates the portals. It
-   is gone rather than kept: `data-kind="quiet"` was its only variant and nothing
-   uses that attribute any more, but the base rules still matched the admin
-   portal's own `.btn` and, loading after Admin.css, won. Every button on that
-   screen came out `--ink` on `--surface`, so "Seed from criteria" and "Add
-   benefit" - a quiet action and a primary one - were painted identically black
-   while the rest of the app used brand orange for a primary action.
-
-   The live systems are `.button` in portals/Portal.css and `.btn` in
+/* The live button systems are `.button` in portals/Portal.css and `.btn` in
    portals/Admin.css. */
-
 .btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
-}
-
-@media (max-width: 960px) {
-
-  main {
-    padding: 0 calc(var(--step) * 4) calc(var(--step) * 10);
-  }
-
-  .steps {
-    margin: 0 calc(var(--step) * -4) calc(var(--step) * 5);
-    padding: 0 calc(var(--step) * 4);
-  }
-
-  .masthead {
-    padding: calc(var(--step) * 5) calc(var(--step) * 4) 0;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

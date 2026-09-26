@@ -25,16 +25,14 @@
 }
 
 .reading__name {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 0.78rem;
   color: var(--ink-soft);
 }
 
 .reading__route {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 0.68rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--ink-faint);
 }
 
@@ -61,7 +59,7 @@
 .reading__row dd {
   margin: 0;
   color: var(--ink);
-  font-family: var(--mono);
+  font-family: var(--body);
   overflow-wrap: anywhere;
 }
 

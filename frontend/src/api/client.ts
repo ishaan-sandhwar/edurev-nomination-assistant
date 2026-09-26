@@ -35,12 +35,14 @@ import type {
   DocumentRequirement,
   EvidenceList,
   ExtractionResult,
+  GateReason,
   GradeUpRoutesResponse,
   CheckRecord,
   Identity,
   NominationDetail,
   NominationList,
   NominationSummary,
+  OpenCategoriesResponse,
   PolishedNote,
   PrepareRequest,
   PrepareResponse,
@@ -53,6 +55,7 @@ import type {
   StatementReading,
   SessionResponse,
   WorkflowAction,
+  NoteStyle,
   WrittenNote,
   WrongDeskDetail,
   AnalyticsFilters,
@@ -123,6 +126,24 @@ export function needsReuseNote(error: unknown): NeedsDeclaration | null {
     message: detail.message ?? "",
     needs: "reuse_note",
     documents: Array.isArray(detail.documents) ? detail.documents : [],
+  };
+}
+
+export interface CannotApply {
+  message: string;
+  reasons: GateReason[];
+}
+
+/* True when a send was stopped because the draft misses a published bar - a
+   CGPA below the category's floor, say. The reasons are shown in place, so the
+   student reads why rather than an error with no way on. */
+export function cannotApply(error: unknown): CannotApply | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const detail = error.detail as { message?: string; needs?: string; reasons?: unknown } | null;
+  if (!detail || detail.needs !== "eligibility") return null;
+  return {
+    message: detail.message ?? "",
+    reasons: Array.isArray(detail.reasons) ? (detail.reasons as GateReason[]) : [],
   };
 }
 
@@ -269,6 +290,19 @@ export function prepare(body: PrepareRequest, signal?: AbortSignal): Promise<Pre
   return request<PrepareResponse>("/api/prepare", {
     method: "POST",
     body: JSON.stringify(body),
+    signal,
+  });
+}
+
+/* Which categories this standing can apply under, asked before one is chosen, so
+   a category the student's CGPA closes says so on its tile. */
+export function openCategories(
+  standing: ProfileIn,
+  signal?: AbortSignal,
+): Promise<OpenCategoriesResponse> {
+  return request<OpenCategoriesResponse>("/api/categories/open", {
+    method: "POST",
+    body: JSON.stringify(standing),
     signal,
   });
 }
@@ -504,6 +538,10 @@ export function actOnNomination(
   /* The deadline a hold gives the student, or the new one an extension sets, as a
      date (2026-10-02 - the end of that day in India). Empty for every other move. */
   holdUntil = "",
+  /* What a reviewer typed before pressing "Write it properly": the few words the
+     confirmed message was written from, kept with it so the writer learns how this
+     reviewer writes. Empty when they wrote the message themselves. */
+  noteFrom = "",
 ): Promise<NominationSummary & { outcome: string }> {
   return request(`/api/nominations/${id}/actions`, {
     method: "POST",
@@ -513,6 +551,7 @@ export function actOnNomination(
       confirm: true,
       reuse_note: reuseNote,
       hold_until: holdUntil,
+      note_from: noteFrom,
     }),
   });
 }
@@ -529,6 +568,19 @@ export function writeReviewNote(
     method: "POST",
     body: JSON.stringify({ nomination_id: nominationId, action, text }),
   });
+}
+
+/* What the writer has kept of how this reviewer writes - their own lines only. */
+export function getNoteStyle(): Promise<NoteStyle> {
+  return request<NoteStyle>("/api/review/note-style");
+}
+
+export function forgetNoteStyleLine(id: number): Promise<{ forgotten: number }> {
+  return request(`/api/review/note-style/${id}`, { method: "DELETE" });
+}
+
+export function forgetNoteStyle(): Promise<{ forgotten: number }> {
+  return request("/api/review/note-style", { method: "DELETE" });
 }
 
 /* The browser sets its own multipart boundary, so Content-Type is deleted rather

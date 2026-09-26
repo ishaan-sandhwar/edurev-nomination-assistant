@@ -52,38 +52,16 @@
   font-weight: 600;
 }
 
-.security__kinds {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--step) * 2);
-}
-
-.security__kinds li {
+/* The last day as bars: by kind on the left, by address on the right. */
+.security__charts {
   display: grid;
-  grid-template-columns: auto auto;
-  column-gap: calc(var(--step) * 2);
-  padding: calc(var(--step) * 2) calc(var(--step) * 3);
-  border-radius: var(--radius);
-  border: 1px solid var(--rule-strong);
-  background: var(--surface);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: calc(var(--step) * 3) calc(var(--step) * 6);
+  min-width: 0;
 }
 
-.security__kinds li i {
-  grid-column: 1 / -1;
-  font-style: normal;
-  font-size: 0.8rem;
-  color: var(--ink-faint);
-}
-
-.security__busiest {
-  margin: 0;
-  font-family: var(--mono);
-  font-size: 0.85rem;
-  color: var(--ink-soft);
-  overflow-wrap: anywhere;
+.security__charts .viz-subhead {
+  margin-top: 0;
 }
 
 .security__empty {
@@ -113,7 +91,7 @@
 .security__when,
 .security__client,
 .security__subject {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 0.8rem;
   color: var(--ink-faint);
   overflow-wrap: anywhere;

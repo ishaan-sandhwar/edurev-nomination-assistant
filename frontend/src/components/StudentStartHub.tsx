@@ -1,22 +1,11 @@
-/* StudentStartHub: Welcoming, clear entry point for students.
- * Eliminates confusion by letting students choose where to start:
- * 1. ⚡ Instant AI Auto-Detect (Drop any document to auto-classify category & extract credentials)
- * 2. 🎯 Select Academic Benefit Category (Clear visual cards for 10% Attendance, Grade Upgrade, NPTEL, RPL, Projects, Revenue)
+/* Where a student starts: from a document they already hold, or from what they
+ * are claiming. Two ways in, given equal room side by side.
  */
 
 import React, { useRef, useState } from "react";
-import type { Identity } from "../api/types";
-import { CATEGORY_META_MAP } from "./CategoryGrid";
+import type { Identity, SubmissionGate } from "../api/types";
+import { GateLine, START_CATEGORIES, categoryMeta } from "./CategoryGrid";
 import "./StudentStartHub.css";
-
-const TOP_START_CATEGORIES = [
-  "attendance_benefit_10_percent",
-  "grade_upgradation",
-  "nptel_mooc",
-  "recognition_of_prior_learning",
-  "projects",
-  "revenue_generation",
-];
 
 interface StudentStartHubProps {
   identity?: Identity;
@@ -26,6 +15,8 @@ interface StudentStartHubProps {
   isUploading?: boolean;
   /* How many categories the server offers - counted, never written in. */
   categoryCount?: number;
+  /* Which categories the student's standing can apply under, by category. */
+  gates?: Record<string, SubmissionGate>;
 }
 
 export function StudentStartHub({
@@ -35,169 +26,132 @@ export function StudentStartHub({
   onOpenAllCategories,
   isUploading = false,
   categoryCount = 0,
+  gates,
 }: StudentStartHubProps) {
   const [isDragOver, setIsDragOver] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInput = useRef<HTMLInputElement | null>(null);
 
-  function handleDrop(e: React.DragEvent<HTMLDivElement>) {
-    e.preventDefault();
+  function handleDrop(event: React.DragEvent<HTMLElement>) {
+    event.preventDefault();
     setIsDragOver(false);
     if (isUploading) return;
-    const files = e.dataTransfer.files;
-    if (files && files.length > 0) {
-      onUploadDocument(files[0]);
-    }
+    const file = event.dataTransfer.files?.[0];
+    if (file) void onUploadDocument(file);
   }
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = e.target.files;
-    if (files && files.length > 0) {
-      onUploadDocument(files[0]);
-    }
-    // reset input so same file can be re-selected if needed
-    if (fileInputRef.current) fileInputRef.current.value = "";
+  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (file) void onUploadDocument(file);
+    // Cleared so the same file can be chosen again.
+    if (fileInput.current) fileInput.current.value = "";
   }
 
   /* A student who created their own account has no name on record yet, and the
      empty identity's display name is a placeholder ("Not stated"), not a name. */
   const studentName = identity?.full_name || (identity?.is_supplied ? identity.display_name : "");
+  const firstName = studentName.split(/\s+/)[0] ?? "";
 
   return (
-    <div className="start-hub">
-      {/* 1. Welcoming Hero Banner */}
-      <div className="start-hub__hero">
-        <div className="start-hub__hero-badge">
-          <span className="start-hub__pulse" />
-          <span>Academic Policy Cycle 2026–27 Live</span>
-        </div>
-        <h1 className="start-hub__title">
-          <span>{studentName ? `Welcome, ${studentName}` : "Welcome"}</span>
-          <span className="start-hub__subtitle">Where would you like to start your academic nomination?</span>
+    <div className="home">
+      <header className="home__head">
+        <h1 className="home__title">
+          {firstName ? `Hello, ${firstName.charAt(0)}${firstName.slice(1).toLowerCase()}` : "Start a nomination"}
         </h1>
-        <p className="start-hub__desc">
-          LPU EDU-Revolution recognizes premier national exams, research publications, patents, proctored MOOC certifications, hackathons, and industry projects.
+        <p className="home__lede">
+          Start from a document you already have, or choose what you are claiming.
         </p>
-      </div>
+      </header>
 
-      {/* 2. Primary Starting Ways: Grid */}
-      <div className="start-hub__options-grid">
-        {/* Method A: Smart AI Dropzone */}
-        <div className="start-hub__card start-hub__card--ai">
-          <div className="start-hub__card-header">
-            <div className="start-hub__badge start-hub__badge--primary">
-              <span>⚡ Quick start</span>
-            </div>
-            <h2 className="start-hub__card-title">Option 1: Upload a document first</h2>
-            <p className="start-hub__card-sub">
-              Upload a certificate or other proof. We read it, suggest the category that fits and start your nomination for you.
-            </p>
-          </div>
-
-          <div
-            className={`start-dropzone ${isDragOver ? "start-dropzone--active" : ""} ${
-              isUploading ? "start-dropzone--uploading" : ""
-            }`}
-            onDragOver={(e) => {
-              e.preventDefault();
+      <div className="home__grid">
+        <section className="home__side" aria-labelledby="home-document">
+          <h2 className="home__heading" id="home-document">
+            Start from a document
+          </h2>
+          <p className="home__note">
+            A certificate, admit card, offer letter or result. It is read on this
+            computer, and the category that fits is suggested for you.
+          </p>
+          <label
+            className={`drop ${isDragOver ? "drop--over" : ""} ${isUploading ? "drop--busy" : ""}`}
+            onDragOver={(event) => {
+              event.preventDefault();
               setIsDragOver(true);
             }}
             onDragLeave={() => setIsDragOver(false)}
             onDrop={handleDrop}
-            onClick={() => {
-              if (!isUploading && fileInputRef.current) fileInputRef.current.click();
-            }}
           >
             <input
+              ref={fileInput}
+              className="visually-hidden"
               type="file"
-              ref={fileInputRef}
-              style={{ display: "none" }}
               accept=".pdf,.png,.jpg,.jpeg"
               onChange={handleFileChange}
               disabled={isUploading}
             />
-
             {isUploading ? (
-              <div className="start-dropzone__loading">
-                <div className="start-spinner" />
-                <strong>Reading your document…</strong>
-                <span>Finding your name, photo, signature and details, and the category that fits.</span>
-              </div>
-            ) : (
-              <div className="start-dropzone__content">
-                <div className="start-dropzone__icon-wrap">
-                  <span className="start-dropzone__icon">📄</span>
-                  <span className="start-dropzone__sparkle">⚡</span>
-                </div>
-                <strong className="start-dropzone__heading">
-                  Drag &amp; drop your document here, or <span className="start-dropzone__link">browse</span>
-                </strong>
-                <span className="start-dropzone__supported">
-                  Supports GATE / CAT / UPSC Admit Cards, Scopus Publications, Patents, NPTEL Certs, Hackathon Awards (PDF, JPG, PNG)
+              <>
+                <span className="drop__spinner" aria-hidden="true" />
+                <strong className="drop__title">Reading your document…</strong>
+                <span className="drop__hint">
+                  Finding your name, the issuer and the details, and the category that fits.
                 </span>
-                <div className="start-dropzone__pill">
-                  ✓ No need to search for a category
-                </div>
-              </div>
+              </>
+            ) : (
+              <>
+                <svg className="drop__icon" viewBox="0 0 48 48" width="44" height="44" aria-hidden="true">
+                  <path
+                    d="M14 6h14l10 10v24a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M28 6v10h10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                  <path d="M24 34V22m-5 5l5-5 5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <strong className="drop__title">
+                  Drop a file here, or <span className="drop__link">choose one</span>
+                </strong>
+                <span className="drop__hint">PDF, JPG or PNG</span>
+              </>
             )}
-          </div>
-        </div>
+          </label>
+        </section>
 
-        {/* Method B: Direct Category Selection */}
-        <div className="start-hub__card start-hub__card--categories">
-          <div className="start-hub__card-header">
-            <div className="start-hub__badge start-hub__badge--neutral">
-              <span>🎯 Manual Pick</span>
-            </div>
-            <h2 className="start-hub__card-title">Option 2: Choose Your Claim Category</h2>
-            <p className="start-hub__card-sub">
-              Select directly what academic benefit or recognition you are claiming from the university:
-            </p>
+        <section className="home__side" aria-labelledby="home-category">
+          <div className="home__row">
+            <h2 className="home__heading" id="home-category">
+              Choose what you are claiming
+            </h2>
+            <button className="linkish" type="button" onClick={onOpenAllCategories}>
+              All {categoryCount > 0 ? `${categoryCount} ` : ""}categories
+            </button>
           </div>
-
-          <div className="start-categories-grid">
-            {TOP_START_CATEGORIES.map((catKey) => {
-              const meta = CATEGORY_META_MAP[catKey];
-              if (!meta) return null;
+          <p className="home__note">The six most students start with.</p>
+          <div className="home__cats">
+            {START_CATEGORIES.map((value) => {
+              const meta = categoryMeta(value);
+              const gate = gates?.[value];
+              const closed = Boolean(gate?.is_closed);
               return (
-                <div
-                  key={catKey}
-                  className="start-cat-item"
-                  onClick={() => onSelectCategory(catKey)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") onSelectCategory(catKey);
-                  }}
+                <button
+                  key={value}
+                  type="button"
+                  className={`cat-tile ${closed ? "cat-tile--closed" : ""}`}
+                  disabled={closed}
+                  onClick={() => onSelectCategory(value)}
                 >
-                  <div className="start-cat-item__top">
-                    <span className="start-cat-item__icon">{meta.icon}</span>
-                    <span className="start-cat-item__tag">{meta.tag}</span>
-                  </div>
-                  <strong className="start-cat-item__title">{meta.label}</strong>
-                  <p className="start-cat-item__blurb">{meta.blurb}</p>
-                  <div className="start-cat-item__benefit">
-                    <span>✦ {meta.benefit}</span>
-                    <span className="start-cat-item__arrow">→</span>
-                  </div>
-                </div>
+                  <span className="cat-tile__icon" aria-hidden="true">
+                    {meta.icon}
+                  </span>
+                  <span className="cat-tile__name">{meta.label}</span>
+                  {!closed && <span className="cat-tile__benefit">{meta.benefit}</span>}
+                  <GateLine gate={gate} />
+                </button>
               );
             })}
           </div>
-
-          <div className="start-hub__all-btn-wrap">
-            <button
-              type="button"
-              className="start-hub__all-btn"
-              onClick={onOpenAllCategories}
-            >
-              <span>
-                Explore All {categoryCount > 0 ? `${categoryCount} ` : ""}EDU-Revolution Categories
-                (Internships, Duty Leave, NGOs…)
-              </span>
-              <span className="start-hub__all-btn-icon">⊞</span>
-            </button>
-          </div>
-        </div>
+        </section>
       </div>
     </div>
   );

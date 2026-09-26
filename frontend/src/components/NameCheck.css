@@ -37,7 +37,7 @@
 }
 
 .names__source {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   color: var(--ink-faint);
   overflow-wrap: anywhere;
@@ -73,10 +73,8 @@
 }
 
 .pair__mark {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 9.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   white-space: nowrap;
   padding: 2px 5px;
   border: 1px solid var(--rule);
@@ -110,7 +108,7 @@
 }
 
 .pair__where {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   color: var(--ink-faint);
   overflow-wrap: anywhere;

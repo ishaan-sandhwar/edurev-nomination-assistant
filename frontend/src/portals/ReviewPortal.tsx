@@ -24,7 +24,10 @@
  * and design rules §2 rule 7 asks for remediation rather than discouragement.
  */
 
+import { ShareBar } from "../components/Charts";
+import { OUTCOME_SEGMENTS, outcomeCounts } from "../components/chartKit";
 import { useCallback, useState } from "react";
+import { Overlay } from "../components/Overlay";
 import { EvidenceViewer } from "../components/EvidenceViewer";
 import { IssuerPages } from "../components/IssuerPages";
 import { NameCheck } from "../components/NameCheck";
@@ -98,6 +101,14 @@ function statedFigure(
   return undefined;
 }
 
+type ReviewView = "check" | "read" | "note" | "history";
+const REVIEW_VIEWS: [ReviewView, string][] = [
+  ["check", "Check it"],
+  ["read", "What was read"],
+  ["note", "Note and packet"],
+  ["history", "History"],
+];
+
 export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?: boolean }) {
   /* A Head of Department keeps a routing profile beside their queue; nobody else
      on the Committee is routed to, so nobody else sees the tab. */
@@ -109,6 +120,11 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
   const [sheetNote, setSheetNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<string | null>(null);
+  /* Which part of an open nomination is on screen, and whether the decision box
+     is open. A nomination opens on "Check it": what to verify beside the pages
+     to verify it against. */
+  const [view, setView] = useState<ReviewView>("check");
+  const [deciding, setDeciding] = useState(false);
 
   /* Read inside the poll without making the poll depend on it - see the same
      note in StudentPortal. */
@@ -146,6 +162,8 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
 
   async function openOne(id: string): Promise<void> {
     setOutcome(null);
+    setView("check");
+    setDeciding(false);
     try {
       setOpen(await readNomination(id));
     } catch (cause) {
@@ -253,13 +271,18 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
       {error && <p className="notice notice--gap">{error}</p>}
       {outcome && <p className="notice notice--met">{outcome}</p>}
 
-      <div className="grid grid--review">
-        <section className="panel">
+      <div className={`review ${open ? "review--open" : ""} ${showTabs ? "review--tabbed" : ""}`}>
+        <aside className="panel review__queue" aria-label="Queue">
           <header className="panel__head">
             <h2 className="panel__title">Queue</h2>
             <span className="chip chip--unknown">{waiting.length} awaiting you</span>
           </header>
-          <p className="fineprint">{note}</p>
+          {note && (
+            <details className="review__about">
+              <summary>Which nominations are here</summary>
+              <p className="fineprint">{note}</p>
+            </details>
+          )}
 
           {/* Only the last desk has anywhere to send a result. The Examination
               department updates a grade and the Attendance department applies a
@@ -285,6 +308,15 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
             </div>
           )}
 
+          {queue.length > 1 && (
+            <ShareBar
+              label="Where the nominations in your queue stand"
+              segments={OUTCOME_SEGMENTS}
+              values={outcomeCounts(queue.map((item) => item.stage))}
+              showEmpty={false}
+              compact
+            />
+          )}
           {queue.length === 0 && <p className="readout__empty">Nothing here yet.</p>}
           <ul className="queue">
             {queue.map((item) => (
@@ -323,10 +355,6 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
                         : "the Standing Committee"}
                     </span>
                   )}
-                  {/* Two lines on purpose. Joined by a middot they wrapped
-                      mid-string in a 14rem column, which reads as a mistake;
-                      stacked, the handle and the time are two facts a reviewer
-                      scans separately anyway. */}
                   <span className="queue__meta">
                     <span>{item.identity?.registration_number || item.student_id}</span>
                     <time dateTime={item.updated_at}>{whenMoment(item.updated_at)}</time>
@@ -335,19 +363,15 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
               </li>
             ))}
           </ul>
-        </section>
+        </aside>
 
-        {/* This is most of the screen before anything is selected, and it used to
-            hold one grey sentence in a small box. A reviewer opening the portal
-            for the first time should learn what the job is here, because nowhere
-            else tells them - and the last line is the one that matters, since
-            the whole design rests on it. */}
-        {!open && (
-          <div className="stack">
-            <section className="panel">
-              <header className="panel__head">
-                <h2 className="panel__title">Pick a nomination from the queue</h2>
-              </header>
+        <div className="review__work">
+          {/* Before anything is selected this is most of the screen, so it says
+              what the job is here - and the last line, which the whole design
+              rests on. */}
+          {!open && (
+            <section className="panel review__empty">
+              <h2 className="panel__title">Pick a nomination from the queue</h2>
               <p className="lede">
                 Opening one shows what the student claimed, the documents they attached
                 and what was read out of each, their note to you, and the points to
@@ -358,34 +382,48 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
                 confirm, and it is recorded with your name against it.
               </p>
             </section>
-          </div>
-        )}
+          )}
 
-        {open && (
-          <>
-            {/* What to verify, on the left, because it is the column a reviewer
-                works down. What to verify it against sits beside it rather than
-                below it - scrolling between the figure and its source is the
-                friction this screen exists to remove. */}
-            <div className="stack">
-              <Checks
-                nominationId={open.id}
-                points={open.verification_points ?? []}
-                checks={open.checks ?? {}}
-                editable={open.available_actions.length > 0}
-                role={role}
-                onChanged={(checks) => setOpen({ ...open, checks })}
-              />
+          {open && (
+            <>
+              <button className="review__back" type="button" onClick={() => setOpen(null)}>
+                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                  <path
+                    d="M12.5 4.5L7 10l5.5 5.5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                Queue
+              </button>
 
-              <section className="panel">
-                <header className="panel__head">
-                  <h2 className="panel__title">{open.title}</h2>
+              <section className="panel review__head">
+                <div className="review__heading">
+                  <h2 className="review__name">
+                    {open.identity?.is_supplied ? open.identity.display_name : open.title}
+                  </h2>
+                  {open.identity?.is_supplied && <p className="review__claim">{open.title}</p>}
+                  <p className="review__meta">
+                    <span>{open.identity?.registration_number || "Student"}</span>
+                    <span>{spokenCategory(open.category)}</span>
+                  </p>
+                </div>
+                <div className="review__actions">
                   <StageBadge stage={open.stage} label={open.stage_label} />
-                </header>
-                <p className="fineprint">
-                  {open.identity?.registration_number || "Student"} ·{" "}
-                  {spokenCategory(open.category)}
-                </p>
+                  {open.available_actions.length > 0 && (
+                    <button
+                      className="button button--primary"
+                      type="button"
+                      onClick={() => setDeciding(true)}
+                      aria-haspopup="dialog"
+                    >
+                      Decide
+                    </button>
+                  )}
+                </div>
 
                 {open.passed_by && <PassedBy pass={open.passed_by} />}
 
@@ -426,124 +464,159 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
                     <p className="fineprint">Asked for: {open.hold.asked}</p>
                   </div>
                 )}
-
-                <Decision
-                  key={`${open.id}:${open.stage}:${open.updated_at}`}
-                  open={open}
-                  role={role}
-                  onMoved={moved}
-                  onError={(message) => setError(message)}
-                />
-
-                <History entries={open.history} />
               </section>
-            </div>
 
-            <div className="stack">
-              <JourneyStepper stage={open.stage} stageLabel={open.stage_label} history={open.history} />
+              <nav className="subtabs" aria-label="This nomination">
+                {REVIEW_VIEWS.map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`subtab ${view === value ? "subtab--on" : ""}`}
+                    aria-current={view === value ? "page" : undefined}
+                    onClick={() => setView(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </nav>
 
-              <IdentityPanel
-                identity={open.identity}
-                cgpa={statedFigure(payload, "CGPA")}
-                attendance={statedFigure(payload, "Attendance")}
-                photo={payload?.evidence?.find((e) => e.visual_assets?.candidate_photo)?.visual_assets?.candidate_photo}
-                recordMatch={open.record_match}
-              />
-
-              {/* Directly under the stated figures, because it is the answer to
-                  the question that panel raises: the student stated these, and
-                  this is how they compare to the record. */}
-              <RecordMatchPanel match={open.record_match} />
-
-              {/* Keyed on the nomination so switching records remounts the
-                  viewer rather than leaving the previous certificate on screen
-                  while the next one loads. */}
-              <EvidenceViewer
-                key={open.id}
-                nominationId={open.id}
-                readings={payload?.evidence ?? []}
-                studentIdentity={open.identity}
-              />
-
-              {/* Directly under the page viewer: the full extracted readings and issuer verification links */}
-              <Readings readings={payload?.evidence ?? []} />
-
-              {/* Directly under the readings: what each issuer's own page showed when
-                  this system opened it, from the server's copies. A reviewer reads
-                  the certificate and the issuer's answer about it one above the
-                  other, instead of opening the issuer's site in another tab. */}
-              <IssuerPages
-                key={`captures-${open.id}`}
-                captures={open.issuer_captures ?? []}
-                readings={payload?.evidence ?? []}
-              />
-
-              {/* Directly under the pages, because it is a fact about those pages
-                  and not about this student: whether any of them already carries
-                  a nomination. A record, never a rule - the criteria do not say
-                  whether one achievement may back two benefits
-                  (docs/data_gaps.md §7). */}
-              <PriorClaims claims={open.prior_claims} readings={payload?.evidence ?? []} />
-
-              {/* Beside the pages for the same reason: whose name each of them
-                  carries is a fact about the documents. The Committee makes this
-                  comparison by hand today; this is the same comparison, and it
-                  settles nothing on its own. */}
-              <NameCheck check={open.name_check} />
-
-              {/* Above the packet: the student note */}
-              <StudentNote note={payload?.note} />
-
-              {/* No tick handler: the packet is read-only here. What the student
-                  marked as held is theirs to state and a reviewer's to confirm,
-                  not a reviewer's to edit. */}
-              {hasPacket && <DocumentPacket packet={payload!.packet!} />}
-
-              {/* What is not a file, and so is not in the meter above. The
-                  reviewer used to have no sight of it at all — the packet listed
-                  only documents, and a CGPA the student stated appeared nowhere
-                  on this screen. */}
-              {hasPacket && (
-                <RecordEvidence
-                  stated={payload!.packet!.stated_on_record}
-                  pending={payload!.packet!.pending}
-                />
+              {view === "check" && (
+                /* What to verify on the left, the pages to verify it against on the
+                   right: scrolling between a figure and its source is the friction
+                   this screen exists to remove. */
+                <div className="grid">
+                  <div className="stack">
+                    <Checks
+                      nominationId={open.id}
+                      points={open.verification_points ?? []}
+                      checks={open.checks ?? {}}
+                      editable={open.available_actions.length > 0}
+                      role={role}
+                      onChanged={(checks) => setOpen({ ...open, checks })}
+                    />
+                    <IdentityPanel
+                      identity={open.identity}
+                      cgpa={statedFigure(payload, "CGPA")}
+                      attendance={statedFigure(payload, "Attendance")}
+                      photo={payload?.evidence?.find((e) => e.visual_assets?.candidate_photo)?.visual_assets?.candidate_photo}
+                      recordMatch={open.record_match}
+                    />
+                    {/* Directly under the stated figures, because it is the answer
+                        to the question that panel raises: the student stated these,
+                        and this is how they compare to the record. */}
+                    <RecordMatchPanel match={open.record_match} />
+                  </div>
+                  <div className="stack">
+                    {/* Keyed on the nomination so switching records remounts the
+                        viewer rather than leaving the previous certificate on
+                        screen while the next one loads. */}
+                    <EvidenceViewer
+                      key={open.id}
+                      nominationId={open.id}
+                      readings={payload?.evidence ?? []}
+                      studentIdentity={open.identity}
+                    />
+                  </div>
+                </div>
               )}
 
-              {/* The mapping is the Head of School's judgement (design rules §2),
-                  and they sit on the Standing Committee rather than at a desk of
-                  their own - so the Committee is where the ranking is acted on.
-                  The Incharge sees it too, because the course a benefit lands on
-                  is what the Examination department is later handed. A student is
-                  shown none of it: it is a proposal, not an outcome. */}
-              {(role === "committee" || role === "incharge") &&
-                payload?.mapping !== undefined && (
-                  <CourseMapping mapping={payload.mapping} />
-                )}
-
-              {/* Two panels used to sit here and both are gone.
-                  `ReviewWorklist` listed every document the student had not
-                  attached, which the packet meter above already counts and which
-                  is the student's to act on rather than a reviewer's to confirm.
-                  `Ledger` restated the criteria, which the "To verify" column now
-                  carries as tickable rows - "CGPA of at least 5.0 · 8.42 · against
-                  UMS" is the criterion, the bar and the value in one line. Keeping
-                  either would put a second copy of the same list on the screen for
-                  a reviewer to reconcile. */}
-
-              {!hasPacket && (
-                <section className="panel">
-                  <p className="readout__empty">
-                    This nomination was saved without a prepared evaluation. The
-                    decision is still yours to make; there is simply nothing for the
-                    system to show you about it.
-                  </p>
-                </section>
+              {view === "read" && (
+                <div className="grid">
+                  <div className="stack">
+                    {/* The full extracted readings and issuer verification links. */}
+                    <Readings readings={payload?.evidence ?? []} />
+                  </div>
+                  <div className="stack">
+                    {/* What each issuer's own page showed when this system opened
+                        it, from the server's copies, beside what was read. */}
+                    <IssuerPages
+                      key={`captures-${open.id}`}
+                      captures={open.issuer_captures ?? []}
+                      readings={payload?.evidence ?? []}
+                    />
+                    {/* A fact about the pages, not about this student: whether any
+                        of them already carries a nomination. A record, never a
+                        rule - the criteria do not say whether one achievement may
+                        back two benefits (docs/data_gaps.md §7). */}
+                    <PriorClaims claims={open.prior_claims} readings={payload?.evidence ?? []} />
+                    {/* Whose name each page carries. The Committee makes this
+                        comparison by hand today; this is the same comparison, and
+                        it settles nothing on its own. */}
+                    <NameCheck check={open.name_check} />
+                  </div>
+                </div>
               )}
-            </div>
-          </>
-        )}
+
+              {view === "note" && (
+                <div className="grid">
+                  <div className="stack">
+                    <StudentNote note={payload?.note} />
+                    {/* The mapping is the Head of School's judgement (design rules
+                        §2); the Incharge sees it too, because the course a benefit
+                        lands on is what the Examination department is handed. */}
+                    {payload?.mapping !== undefined && <CourseMapping mapping={payload.mapping} />}
+                  </div>
+                  <div className="stack">
+                    {/* No tick handler: the packet is read-only here. What the
+                        student attached is theirs, and a reviewer's to confirm. */}
+                    {hasPacket && <DocumentPacket packet={payload!.packet!} />}
+                    {/* What is not a file, and so is not in the meter above. */}
+                    {hasPacket && (
+                      <RecordEvidence
+                        stated={payload!.packet!.stated_on_record}
+                        pending={payload!.packet!.pending}
+                      />
+                    )}
+                    {!hasPacket && (
+                      <section className="panel">
+                        <p className="readout__empty">
+                          This nomination was saved without a prepared evaluation. The
+                          decision is still yours to make; there is simply nothing for
+                          the system to show you about it.
+                        </p>
+                      </section>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {view === "history" && (
+                <div className="grid">
+                  <JourneyStepper stage={open.stage} stageLabel={open.stage_label} history={open.history} />
+                  <section className="panel">
+                    <History entries={open.history} />
+                  </section>
+                </div>
+              )}
+            </>
+          )}
+        </div>
       </div>
+
+      {/* The decision, in a box of its own: choose the move, say why, confirm.
+          Opened from the nomination's header, so the pages stay one click away
+          and nothing is decided by scrolling past it. */}
+      {open && (
+        <Overlay
+          open={deciding}
+          onClose={() => setDeciding(false)}
+          kind="drawer"
+          size="md"
+          title="Your decision"
+          subtitle={open.title}
+        >
+          <Decision
+            key={`${open.id}:${open.stage}:${open.updated_at}`}
+            open={open}
+            role={role}
+            onMoved={async (message) => {
+              setDeciding(false);
+              await moved(message);
+            }}
+            onError={(message) => setError(message)}
+          />
+        </Overlay>
+      )}
       </>
       )}
     </div>

@@ -4,6 +4,11 @@
  * reports it as "more information needed", never as ineligible. An empty field is
  * therefore marked in the accent colour rather than treated as a validation
  * error, which is the four-state model showing up in the form itself.
+ *
+ * Since 26 September 2026 a blank figure that a category's published bar reads -
+ * the CGPA for Grade Upgradation, say - stops a nomination under that category
+ * until it is filled in (src/eligibility/gate.py). Left blank it would otherwise
+ * walk straight past the bar.
  */
 
 import type { ProfileIn } from "../api/types";
@@ -67,7 +72,6 @@ export function ProfileForm({ profile, onChange }: ProfileFormProps) {
 
   return (
     <div>
-      <p className="rail__title">Your standing</p>
 
       {/* The pseudonymous handle used to be typed here. It is not: the student
           signed in with it, the session already carries it, and StudentPortal
@@ -105,8 +109,8 @@ export function ProfileForm({ profile, onChange }: ProfileFormProps) {
 
       <p className="rail__note">
         Two attendance figures are asked for because different benefits use
-        different ones. Leave a field blank if you are not sure: it is marked
-        &ldquo;more information needed&rdquo;, never counted against you.
+        different ones. A benefit that checks one of these figures needs it
+        filled in before you can apply for it; the rest can stay blank.
       </p>
     </div>
   );

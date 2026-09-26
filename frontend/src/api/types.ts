@@ -199,9 +199,38 @@ export interface PolishedNote {
   error: string | null;
 }
 
+/* One published bar a nomination misses, or one caution that stops nothing, in
+   the words the student reads. `short` fits on a category tile. `missing` is a
+   figure the profile does not hold yet rather than one that misses the bar. */
+export interface GateReason {
+  code: string;
+  text: string;
+  short: string;
+  where: "profile" | "claim";
+  missing: boolean;
+}
+
+/* Whether a nomination may be saved and sent (src/eligibility/gate.py). The
+   server decides it and the send route checks it again; this is what the
+   student is shown. `is_closed` is true only when a figure already given misses
+   a bar - a blank one leaves the category open until it is filled in. */
+export interface SubmissionGate {
+  category: string;
+  can_apply: boolean;
+  is_closed: boolean;
+  reasons: GateReason[];
+  cautions: GateReason[];
+}
+
+export interface OpenCategoriesResponse {
+  categories: Record<string, SubmissionGate>;
+}
+
 export interface PrepareResponse {
   claimed_category: string;
   eligibility: EligibilityRow[];
+  /* Absent on a draft saved before 26 September 2026. */
+  gate?: SubmissionGate;
   packet: Packet;
   review: Review;
   note?: NoteReading;
@@ -1239,6 +1268,25 @@ export interface WrittenNote {
   changed: boolean;
   method: "assistant" | "kept";
   note: string;
+  /* Which writer: this reviewer's own earlier message ("remembered"), their
+     sentence with a new item in it ("your_shape"), a standard phrase, or the model.
+     Empty when their words were kept. */
+  source: "remembered" | "your_shape" | "standard" | "model" | "";
+}
+
+/* One message the writer keeps of how a reviewer writes. */
+export interface NoteStyleLine {
+  id: number;
+  decision: string;
+  typed: string;
+  message: string;
+  kept_at: string;
+  reused_for_similar: boolean;
+}
+
+export interface NoteStyle {
+  lines: NoteStyleLine[];
+  limit: number;
 }
 
 /* ------------------------------------------------------ analytics */

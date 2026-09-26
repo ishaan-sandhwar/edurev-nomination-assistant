@@ -26,6 +26,7 @@
  * admin role; this component drawing or not drawing a button is a courtesy.
  */
 
+import { Overlay } from "../components/Overlay";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ApiError,
@@ -103,6 +104,8 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
   const [adding, setAdding] = useState(false);
   const [confirming, setConfirming] = useState<Benefit | null>(null);
   const [history, setHistory] = useState<{ id: string; entries: BenefitAudit[] } | null>(null);
+  /* On a phone each benefit's text is cut to two lines; these are the ones opened. */
+  const [opened, setOpened] = useState<Set<string>>(() => new Set());
 
   /* Nothing here commits state before its first await. The load effect below
      calls this directly, and setting state synchronously inside an effect starts
@@ -343,7 +346,7 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
           {benefits.map((item) => (
             <li
               key={item.benefit_id}
-              className={`benefit ${item.is_active ? "" : "benefit--retired"}`}
+              className={`benefit ${item.is_active ? "" : "benefit--retired"} ${opened.has(item.benefit_id) ? "benefit--open" : ""}`}
             >
               <div className="benefit__head">
                 <h2 className="benefit__title">{item.title}</h2>
@@ -367,6 +370,22 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
               {item.description && <p className="benefit__desc">{item.description}</p>}
               {item.criteria_summary && (
                 <p className="benefit__criteria">{item.criteria_summary}</p>
+              )}
+              {(item.description || item.criteria_summary) && (
+                <button
+                  type="button"
+                  className="linkish benefit__toggle"
+                  onClick={() =>
+                    setOpened((prior) => {
+                      const next = new Set(prior);
+                      if (next.has(item.benefit_id)) next.delete(item.benefit_id);
+                      else next.add(item.benefit_id);
+                      return next;
+                    })
+                  }
+                >
+                  {opened.has(item.benefit_id) ? "Show less" : "Show the criteria"}
+                </button>
               )}
 
               <div className="benefit__foot">
@@ -639,9 +658,7 @@ function ConfirmDelete({
   const [reason, setReason] = useState("");
 
   return (
-    <div className="sheet" role="dialog" aria-modal="true" aria-label="Remove benefit">
-      <div className="sheet__card">
-        <h2 className="sheet__title">Remove &ldquo;{benefit.title}&rdquo;?</h2>
+    <Overlay open onClose={onCancel} title={<>Remove &ldquo;{benefit.title}&rdquo;?</>} size="sm">
         <p className="sheet__body">
           It leaves the active catalogue and stops being offered. The record is kept
           so that nominations already submitted against it still resolve, and{" "}
@@ -666,7 +683,6 @@ function ConfirmDelete({
             Remove from catalogue
           </button>
         </div>
-      </div>
-    </div>
+    </Overlay>
   );
 }

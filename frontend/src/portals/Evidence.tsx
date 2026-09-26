@@ -13,9 +13,10 @@
  */
 
 import { useState } from "react";
+import { Overlay } from "../components/Overlay";
 import { Provenance } from "../components/Provenance";
 import { DocumentIntelligence } from "../components/DocumentIntelligence";
-import type { ExtractionResult, ResearchFinding } from "../api/types";
+import type { ExtractedField, ExtractionResult, ResearchFinding } from "../api/types";
 import { ROUTE_LABELS, documentTypeLabel, fieldLabel, fieldValue } from "../plain";
 
 interface EvidenceProps {
@@ -68,6 +69,63 @@ function ReceiptUpload({ onFile }: { onFile: (file: File) => Promise<void> }) {
   );
 }
 
+/* The fields a student checks first, in this order. A file can carry thirty -
+   an exam form prints the parents' names, the exam cities and the fee - and all
+   of them are one click away, but the card shows what the claim rests on. */
+const KEY_FIELDS = [
+  "document_type",
+  "role",
+  "holder_name",
+  "issuing_authority",
+  "organization",
+  "verification_id",
+  "start_date",
+  "end_date",
+  "duration_months",
+  "stipend_amount_inr",
+];
+const SHOWN_ON_CARD = 5;
+
+function onCard(fields: ExtractedField[]): ExtractedField[] {
+  const ranked = KEY_FIELDS.map((name) => fields.find((field) => field.name === name)).filter(
+    (field): field is ExtractedField => Boolean(field),
+  );
+  const chosen = ranked.slice(0, SHOWN_ON_CARD);
+  // Anything the reader was unsure of is always in view, whatever its rank.
+  for (const field of fields) {
+    if (field.needs_review && !chosen.includes(field)) chosen.push(field);
+  }
+  return chosen;
+}
+
+/* "From" and "To" read as a span. A certificate prints one date - when the course
+   was completed or the certificate issued - and "To" alone beside it reads as half
+   of something missing. */
+function labelFor(name: string, all: ExtractedField[]): string {
+  const hasStart = all.some((field) => field.name === "start_date" && field.value);
+  if (name === "end_date" && !hasStart) return "Completed on";
+  return fieldLabel(name);
+}
+
+function FieldList({ fields, all = fields }: { fields: ExtractedField[]; all?: ExtractedField[] }) {
+  return (
+    <dl className="readout__fields">
+      {fields.map((field) => (
+        <div
+          key={field.name}
+          className={`readout__row ${field.needs_review ? "readout__row--check" : ""}`}
+        >
+          <dt>{labelFor(field.name, all)}</dt>
+          <dd>
+            {fieldValue(field.name, field.value)}
+            {field.needs_review && <span className="readout__conf">unclear - check this</span>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function Evidence({
   results,
   labels,
@@ -77,7 +135,11 @@ export function Evidence({
   onLink,
   onReceipt,
 }: EvidenceProps) {
+  const [detailsOf, setDetailsOf] = useState<string | null>(null);
   if (results.length === 0) return null;
+  const detailed = results.find(
+    (result) => (result.document_id || result.source_label) === detailsOf,
+  );
 
   return (
     <section className="panel">
@@ -106,22 +168,18 @@ export function Evidence({
           </header>
 
           {result.fields.length > 0 ? (
-            <dl className="readout__fields">
-              {result.fields.map((field) => (
-                <div
-                  key={field.name}
-                  className={`readout__row ${field.needs_review ? "readout__row--check" : ""}`}
-                >
-                  <dt>{fieldLabel(field.name)}</dt>
-                  <dd>
-                    {fieldValue(field.name, field.value)}
-                    {field.needs_review && (
-                      <span className="readout__conf">unclear - check this</span>
-                    )}
-                  </dd>
-                </div>
-              ))}
-            </dl>
+            <>
+              <FieldList fields={onCard(result.fields)} all={result.fields} />
+              <button
+                className="linkish readout__more"
+                type="button"
+                onClick={() => setDetailsOf(result.document_id || result.source_label)}
+              >
+                {result.suggested_categories || result.verification
+                  ? `All ${result.fields.length} details, the category it suggests and how it was checked`
+                  : `See all ${result.fields.length} details read from this file`}
+              </button>
+            </>
           ) : (
             <p className="readout__empty">
               Nothing could be read from this file automatically. It still counts as
@@ -135,27 +193,51 @@ export function Evidence({
             </p>
           ))}
 
-          {result.suggested_categories && (
-            <DocumentIntelligence
-              research={result.research}
-              ranking={result.suggested_categories}
-              current={currentCategory}
-              onChoose={onCategoryChosen}
-            />
-          )}
-
           {onReceipt && result.research?.needs_fee && (
             <ReceiptUpload onFile={(file) => onReceipt(result.document_id, file)} />
           )}
 
-          {result.verification && (
-            <Provenance
-              verification={result.verification}
-              onLink={onLink ? (url) => onLink(result.document_id, url) : undefined}
-            />
-          )}
         </article>
       ))}
+
+      <Overlay
+        open={Boolean(detailed)}
+        onClose={() => setDetailsOf(null)}
+        title={detailed ? documentTypeLabel(detailed.document_type) : ""}
+        subtitle={
+          detailed?.attached_for && labels[detailed.attached_for]
+            ? `Uploaded for: ${labels[detailed.attached_for]}`
+            : "Everything read from this file"
+        }
+        size="xl"
+      >
+        {detailed && (
+          <div className="readout-box">
+            <div className="readout-box__fields">
+              <FieldList fields={detailed.fields} />
+            </div>
+            <div className="readout-box__side">
+              {detailed.suggested_categories && (
+                <DocumentIntelligence
+                  research={detailed.research}
+                  ranking={detailed.suggested_categories}
+                  current={currentCategory}
+                  onChoose={(category, research) => {
+                    onCategoryChosen(category, research);
+                    setDetailsOf(null);
+                  }}
+                />
+              )}
+              {detailed.verification && (
+                <Provenance
+                  verification={detailed.verification}
+                  onLink={onLink ? (url) => onLink(detailed.document_id, url) : undefined}
+                />
+              )}
+            </div>
+          </div>
+        )}
+      </Overlay>
     </section>
   );
 }

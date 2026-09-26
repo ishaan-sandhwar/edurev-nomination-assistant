@@ -1,7 +1,7 @@
 /* The analytics charts, drawn by hand in HTML and SVG.
  *
  * No chart library: the portal ships under a strict Content Security Policy and
- * sits inside UMS, and four small components are less to audit than a library's
+ * sits inside UMS, and a few small components are less to audit than a library's
  * worth of code. Each follows one set of rules (the colours are validated for
  * colour-blind readers against this portal's own surfaces, light and dark):
  *
@@ -15,6 +15,7 @@
  */
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Overlay } from "./Overlay";
 import { niceTicks, percent, type Segment } from "./chartKit";
 
 export function Legend({ segments, shape = "box" }: { segments: Segment[]; shape?: "box" | "line" }) {
@@ -36,7 +37,9 @@ export function Legend({ segments, shape = "box" }: { segments: Segment[]; shape
   );
 }
 
-/* A chart with a switch to its table: the table is the chart's accessible twin. */
+/* A chart with its table one click away: the table is the chart's accessible
+   twin. It opens in a box over the page rather than replacing the chart, so a
+   card keeps its size and the grid of cards stays even. */
 export function Figure({
   title,
   caption,
@@ -50,7 +53,7 @@ export function Figure({
   children: ReactNode;
   actions?: ReactNode;
 }) {
-  const [asTable, setAsTable] = useState(false);
+  const [tableOpen, setTableOpen] = useState(false);
   const id = useId();
   return (
     <figure className="viz-figure" aria-labelledby={`${id}-title`}>
@@ -63,15 +66,24 @@ export function Figure({
           <button
             className="viz-toggle"
             type="button"
-            aria-pressed={asTable}
-            onClick={() => setAsTable((prior) => !prior)}
+            aria-haspopup="dialog"
+            onClick={() => setTableOpen(true)}
           >
-            {asTable ? "Show chart" : "Show table"}
+            Show table
           </button>
         </span>
       </figcaption>
       {caption && <p className="viz-figure__caption">{caption}</p>}
-      <div className="viz-figure__body">{asTable ? table : children}</div>
+      <div className="viz-figure__body">{children}</div>
+      <Overlay
+        open={tableOpen}
+        onClose={() => setTableOpen(false)}
+        title={title}
+        subtitle={caption}
+        size="lg"
+      >
+        {table}
+      </Overlay>
     </figure>
   );
 }
@@ -153,18 +165,26 @@ export function StackedBars({
   );
 }
 
-/* One bar per row in a single colour: a count against the largest. */
+/* One bar per row in a single colour: a count against the largest, or a share
+   against a fixed whole (``scale`` 100 for percentages), so 50% never fills the
+   track just because it is the largest. */
 export function Bars({
   rows,
   tone = "series-1",
   format = (value: number) => String(value),
+  scale,
+  emptyText = "Nothing to show for this selection.",
 }: {
-  rows: { key: string; label: string; value: number; note?: string }[];
+  /* ``tone`` on a row overrides the chart's, for a row that is a state (a
+     severity); the row's note must then say the state in words. */
+  rows: { key: string; label: string; value: number; note?: string; tone?: string }[];
   tone?: string;
   format?: (value: number) => string;
+  scale?: number;
+  emptyText?: string;
 }) {
-  const max = Math.max(1, ...rows.map((row) => row.value));
-  if (rows.length === 0) return <p className="readout__empty">Nothing to show for this selection.</p>;
+  const max = scale ?? Math.max(1, ...rows.map((row) => row.value));
+  if (rows.length === 0) return <p className="readout__empty">{emptyText}</p>;
   return (
     <ul className="viz-stack__rows">
       {rows.map((row) => (
@@ -174,8 +194,8 @@ export function Bars({
           </span>
           <span className="viz-stack__track">
             <span
-              className={`viz-stack__bar viz-stack__bar--single viz-tone--${tone}`}
-              style={{ width: `${(row.value / max) * 100}%` }}
+              className={`viz-stack__bar viz-stack__bar--single viz-tone--${row.tone ?? tone}`}
+              style={{ width: `${Math.min(100, (row.value / max) * 100)}%` }}
               role="img"
               aria-label={`${row.label}: ${format(row.value)}`}
             />
@@ -315,7 +335,8 @@ export function LineChart({
               className="viz-axis-text"
               x={x(index)}
               y={height - 10}
-              textAnchor="middle"
+              /* The last date ends at the plot's edge rather than centring past it. */
+              textAnchor={index === buckets.length - 1 && buckets.length > 1 ? "end" : "middle"}
             >
               {String(bucket.label).replace("Week of ", "")}
             </text>
@@ -357,6 +378,243 @@ export function LineChart({
               <strong>{Number(shown[line.key] ?? 0)}</strong> {line.label}
             </span>
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* A rounded top on a column that stands on the baseline: the data end is round,
+   the base is square. */
+function roundedTop(left: number, top: number, width: number, height: number, radius: number): string {
+  const r = Math.max(0, Math.min(radius, height, width / 2));
+  const bottom = top + height;
+  const right = left + width;
+  return [
+    `M${left},${bottom}`,
+    `L${left},${top + r}`,
+    `Q${left},${top} ${left + r},${top}`,
+    `L${right - r},${top}`,
+    `Q${right},${top} ${right},${top + r}`,
+    `L${right},${bottom}`,
+    "Z",
+  ].join(" ");
+}
+
+/* Columns over time, stacked by outcome: what was decided in each period. The
+   segments stand in the legend's order from the baseline up, parted by a 2px gap;
+   the readout lists every segment of the column under the pointer or the keyboard
+   focus, so no value is reachable by colour alone. */
+export function ColumnChart({
+  buckets,
+  segments,
+  emptyText = "Nothing was decided in this period.",
+}: {
+  buckets: ({ label: string } & Record<string, number | string>)[];
+  segments: Segment[];
+  emptyText?: string;
+}) {
+  const box = useRef<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(640);
+  const [hover, setHover] = useState<number | null>(null);
+
+  useEffect(() => {
+    const element = box.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const next = Math.round(entries[0]?.contentRect.width ?? 640);
+      if (next > 0) setWidth(next);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const totals = buckets.map((bucket) =>
+    segments.reduce((sum, segment) => sum + Number(bucket[segment.key] ?? 0), 0),
+  );
+  const peak = Math.max(1, ...totals);
+  const ticks = useMemo(() => niceTicks(peak), [peak]);
+
+  if (buckets.length === 0 || totals.every((total) => total === 0)) {
+    return <p className="readout__empty">{emptyText}</p>;
+  }
+
+  const height = 220;
+  const pad = { top: 12, right: 12, bottom: 30, left: 36 };
+  const plotWidth = Math.max(10, width - pad.left - pad.right);
+  const plotHeight = height - pad.top - pad.bottom;
+  const top = ticks[ticks.length - 1] || 1;
+  const band = plotWidth / buckets.length;
+  const columnWidth = Math.max(4, Math.min(28, band * 0.62));
+  const middle = (index: number) => pad.left + band * index + band / 2;
+  const y = (value: number) => pad.top + plotHeight - (value / top) * plotHeight;
+  const every = Math.max(1, Math.ceil(buckets.length / Math.max(1, Math.floor(plotWidth / 70))));
+
+  function pick(clientX: number) {
+    const element = box.current;
+    if (!element) return;
+    const left = element.getBoundingClientRect().left;
+    const index = Math.floor((clientX - left - pad.left) / band);
+    setHover(Math.max(0, Math.min(buckets.length - 1, index)));
+  }
+
+  const shown = hover === null ? null : buckets[hover];
+  return (
+    <div className="viz-line" ref={box}>
+      <Legend segments={segments} />
+      <svg
+        width={width}
+        height={height}
+        role="img"
+        aria-label={`${segments.map((segment) => segment.label).join(", ")} in each period`}
+        tabIndex={0}
+        onPointerMove={(event) => pick(event.clientX)}
+        onPointerLeave={() => setHover(null)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowRight") setHover((prior) => Math.min(buckets.length - 1, (prior ?? -1) + 1));
+          if (event.key === "ArrowLeft") setHover((prior) => Math.max(0, (prior ?? buckets.length) - 1));
+        }}
+        onBlur={() => setHover(null)}
+      >
+        {ticks.map((tick) => (
+          <g key={tick}>
+            <line className="viz-grid" x1={pad.left} x2={width - pad.right} y1={y(tick)} y2={y(tick)} />
+            <text className="viz-axis-text" x={pad.left - 6} y={y(tick) + 4} textAnchor="end">
+              {tick}
+            </text>
+          </g>
+        ))}
+        {buckets.map((bucket, index) => {
+          const left = middle(index) - columnWidth / 2;
+          const parts = segments
+            .map((segment) => ({ segment, value: Number(bucket[segment.key] ?? 0) }))
+            .filter((part) => part.value > 0);
+          let base = 0;
+          return (
+            <g
+              key={`${bucket.label}-${index}`}
+              className={hover !== null && hover !== index ? "viz-col viz-col--dim" : "viz-col"}
+            >
+              {parts.map((part, partIndex) => {
+                const lower = y(base);
+                const upper = y(base + part.value);
+                base += part.value;
+                const gap = partIndex > 0 ? 2 : 0;
+                const tall = Math.max(1, lower - upper - gap);
+                const tone = `viz-fill--${part.segment.tone}`;
+                return partIndex === parts.length - 1 ? (
+                  <path key={part.segment.key} className={tone} d={roundedTop(left, upper, columnWidth, tall, 4)} />
+                ) : (
+                  <rect key={part.segment.key} className={tone} x={left} y={upper} width={columnWidth} height={tall} />
+                );
+              })}
+            </g>
+          );
+        })}
+        <line className="viz-baseline" x1={pad.left} x2={width - pad.right} y1={y(0)} y2={y(0)} />
+        {buckets.map((bucket, index) =>
+          index % every === 0 ? (
+            <text
+              key={`label-${bucket.label}-${index}`}
+              className="viz-axis-text"
+              x={middle(index)}
+              y={height - 10}
+              textAnchor="middle"
+            >
+              {String(bucket.label).replace("Week of ", "")}
+            </text>
+          ) : null,
+        )}
+      </svg>
+      {shown && hover !== null && (
+        <div
+          className="viz-tip viz-tip--inline"
+          style={{ left: Math.min(Math.max(middle(hover), 90), width - 90) }}
+          role="status"
+        >
+          <span className="viz-tip__title">
+            {shown.label} · {totals[hover]}
+          </span>
+          {segments.map((segment) => (
+            <span key={segment.key} className="viz-tip__row">
+              <span className={`viz-tip__box viz-tone--${segment.tone}`} aria-hidden="true" />
+              <span aria-hidden="true">{segment.glyph}</span>
+              <strong>{Number(shown[segment.key] ?? 0)}</strong> {segment.label}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* A whole split into its parts, in one bar: where every nomination stands now. The
+   key under it carries each part's count and share, so the bar needs no labels of
+   its own, and a part too thin to see is still read there. */
+export function ShareBar({
+  segments,
+  values,
+  label,
+  showEmpty = true,
+  compact = false,
+}: {
+  segments: Segment[];
+  values: Record<string, number>;
+  label: string;
+  /* A page of totals lists every part, nought included; a short list of one
+     person's nominations lists only the parts it has. */
+  showEmpty?: boolean;
+  compact?: boolean;
+}) {
+  const [tip, setTip] = useState<{ segment: string; value: number; x: number; y: number } | null>(null);
+  const total = segments.reduce((sum, segment) => sum + (values[segment.key] ?? 0), 0);
+  if (total === 0) return null;
+  return (
+    <div className={`viz-share ${compact ? "viz-share--compact" : ""}`} onPointerLeave={() => setTip(null)}>
+      <span
+        className="viz-share__bar"
+        role="img"
+        aria-label={`${label}: ${segments.map((segment) => `${segment.label} ${values[segment.key] ?? 0}`).join(", ")}`}
+      >
+        {segments.map((segment) => {
+          const value = values[segment.key] ?? 0;
+          if (!value) return null;
+          return (
+            <span
+              key={segment.key}
+              className={`viz-share__part viz-tone--${segment.tone}`}
+              style={{ flexGrow: value }}
+              onPointerMove={(event) =>
+                setTip({ segment: segment.label, value, x: event.clientX, y: event.clientY })
+              }
+            />
+          );
+        })}
+      </span>
+      <ul className="viz-legend viz-legend--share" aria-label="Key">
+        {segments
+          .filter((segment) => showEmpty || (values[segment.key] ?? 0) > 0)
+          .map((segment) => {
+          const value = values[segment.key] ?? 0;
+          return (
+            <li key={segment.key} className="viz-legend__item">
+              <span className={`viz-legend__key viz-legend__key--box viz-tone--${segment.tone}`} aria-hidden="true" />
+              <span className="viz-legend__glyph" aria-hidden="true">
+                {segment.glyph}
+              </span>
+              {segment.label}
+              <strong className="viz-share__count">{value}</strong>
+              <span className="viz-share__pct">{percent(value / total)}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {tip && (
+        <div className="viz-tip" style={{ left: tip.x, top: tip.y }} role="status">
+          <strong>{tip.value}</strong>
+          <span>
+            {tip.segment} · {percent(tip.value / total)}
+          </span>
         </div>
       )}
     </div>

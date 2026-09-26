@@ -21,6 +21,8 @@ import type {
   SessionAccount,
   SessionResponse,
 } from "./api/types";
+import { Overlay } from "./components/Overlay";
+import { ThemeToggle } from "./components/ThemeToggle";
 import { AdminPortal } from "./portals/AdminPortal";
 import { AnalyticsPortal } from "./portals/Analytics";
 import { ReviewPortal } from "./portals/ReviewPortal";
@@ -57,6 +59,11 @@ export default function App() {
   /* Why the last session ended, in the server's words - signed in somewhere else,
      or expired - for the sign-in screen to say. Cleared by the next sign-in. */
   const [notice, setNotice] = useState<string | null>(null);
+  /* The boxes the top bar opens: a staff member's account, and what the service
+     is. A student's name opens their profile instead, which the student portal
+     owns because the standing in it is part of the claim being prepared. */
+  const [panel, setPanel] = useState<"account" | "about" | null>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   useEffect(() => {
     if (!readToken()) return;
@@ -110,6 +117,8 @@ export default function App() {
 
   const leave = useCallback(async () => {
     await signOut();
+    setPanel(null);
+    setProfileOpen(false);
     setNotice(null);
     setIdentity(null);
     window.location.hash = "";
@@ -125,48 +134,63 @@ export default function App() {
 
   if (!identity) return <SignIn onSignedIn={enter} notice={notice} />;
 
+  /* The person, not the handle: a Head of Department signed in should see their
+     own name, and so should anyone looking over their shoulder at a projector.
+     A student who made their own account gave no name, so their registration
+     number is how they know themselves here. */
+  const personName = identity.account
+    ? identity.account.name || identity.account.login_id
+    : identity.subjectId;
+  const isStudent = identity.role === "student";
+
   return (
     <>
-      {/* Two bands, the way the University's own portal is built: the institution
-          identifies itself in the first, and the service and the person signed
-          into it sit in the second. A student arriving here from UMS should not
-          have to work out whether they are still inside the University. */}
-      <header className="masthead">
-        <div className="masthead__brand">
-          <img className="masthead__crest" src={crest} alt="" width={38} height={38} />
-          <span className="masthead__university">
-            <b>Lovely Professional University</b>
-            <i>Transforming Education, Transforming India</i>
-          </span>
-        </div>
-        <div className="masthead__bar">
-          <div className="masthead__service">
-            <span className="masthead__title">EDU Revolution</span>
-            <span className="masthead__division">Division of Academic Affairs</span>
+      {/* One bar. The University's own band above it used to take a second row
+          on every screen for a name the crest already carries. */}
+      <header className="topbar">
+        <div className="topbar__inner">
+          <div className="topbar__brand">
+            <img className="topbar__crest" src={crest} alt="" width={28} height={28} />
+            <span className="topbar__title">EDU Revolution</span>
+            <span className="topbar__university">Lovely Professional University</span>
           </div>
-          <div className="masthead__who">
-            <span className="masthead__role">{identity.roleLabel}</span>
+
+          <div className="topbar__who">
+            <span className="topbar__role">{identity.roleLabel}</span>
             {/* An Incharge holds one category and every screen below is scoped to
-                it, so it belongs beside the role rather than only in the queue
-                note - two tabs on two categories are otherwise identical here. */}
+                it, so it sits beside the role: two tabs on two categories are
+                otherwise identical. */}
             {identity.categoryLabel && (
-              <span className="masthead__held">{identity.categoryLabel}</span>
+              <span className="topbar__held">{identity.categoryLabel}</span>
             )}
-            {/* The person, not the handle: a Head of Department signed in should
-                see their own name and designation, and so should anyone looking
-                over their shoulder at a projector. The handle is what the logs
-                keep, and it stays out of sight here. */}
-            <span className="masthead__id">
-              {identity.account
-                ? identity.role === "committee" || identity.role === "hos" || identity.role === "cos"
-                  ? `${identity.account.name} · ${identity.account.designation}`
-                  : /* A student who made their own account gave no name: their
-                       registration number is how they know themselves here. */
-                    identity.account.name || identity.account.login_id
-                : identity.subjectId}
-            </span>
-            {identity.account?.is_demo && <span className="masthead__demo">demo account</span>}
-            <button className="button button--quiet" type="button" onClick={leave}>
+            {identity.account?.is_demo && <span className="topbar__demo">Demo account</span>}
+            <button
+              className="topbar__person"
+              type="button"
+              onClick={() => (isStudent ? setProfileOpen(true) : setPanel("account"))}
+              aria-haspopup="dialog"
+              title={isStudent ? "Your profile and standing" : "Your account"}
+            >
+              <span className="topbar__avatar" aria-hidden="true">
+                {initials(personName)}
+              </span>
+              <span className="topbar__name">{personName}</span>
+            </button>
+            <ThemeToggle />
+            <button
+              className="topbar__icon"
+              type="button"
+              onClick={() => setPanel("about")}
+              aria-haspopup="dialog"
+              aria-label="About this service"
+              title="About this service"
+            >
+              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                <circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                <path d="M10 9v5M10 6.2v.1" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+              </svg>
+            </button>
+            <button className="topbar__signout" type="button" onClick={leave}>
               Sign out
             </button>
           </div>
@@ -174,11 +198,15 @@ export default function App() {
       </header>
 
       <main className="shell">
-        {identity.role === "student" && (
+        {isStudent && (
           <StudentPortal
             subjectId={identity.subjectId}
             example={identity.example}
             standing={identity.standing}
+            profileOpen={profileOpen}
+            onProfileOpen={() => setProfileOpen(true)}
+            onProfileClose={() => setProfileOpen(false)}
+            onSignOut={leave}
           />
         )}
         {identity.role === "admin" && <AdminPortal subjectId={identity.subjectId} />}
@@ -193,11 +221,75 @@ export default function App() {
         )}
       </main>
 
-      <footer className="footer">
-        This service prepares a draft and records what people decide about it. It never
-        approves, rejects or submits anything on its own, and it never writes to any
-        University system.
-      </footer>
+      <Overlay
+        open={panel === "account"}
+        onClose={() => setPanel(null)}
+        title={personName}
+        subtitle={identity.account?.designation || identity.roleLabel}
+        kind="drawer"
+        size="sm"
+        footer={
+          <button className="button" type="button" onClick={leave}>
+            Sign out
+          </button>
+        }
+      >
+        <dl className="facts">
+          <div>
+            <dt>Desk</dt>
+            <dd>{identity.roleLabel}</dd>
+          </div>
+          {identity.categoryLabel && (
+            <div>
+              <dt>Category you hold</dt>
+              <dd>{identity.categoryLabel}</dd>
+            </div>
+          )}
+          {identity.account?.department && (
+            <div>
+              <dt>Department</dt>
+              <dd>{identity.account.department}</dd>
+            </div>
+          )}
+          {identity.account?.login_id && (
+            <div>
+              <dt>Login ID</dt>
+              <dd>{identity.account.login_id}</dd>
+            </div>
+          )}
+        </dl>
+        {identity.account?.is_demo && (
+          <p className="fineprint">
+            This is a demonstration account. Anything done with it shows who could have
+            done it, not who did.
+          </p>
+        )}
+      </Overlay>
+
+      <Overlay
+        open={panel === "about"}
+        onClose={() => setPanel(null)}
+        title="About EDU Revolution"
+        subtitle="Division of Academic Affairs, Lovely Professional University"
+        size="sm"
+      >
+        <p className="lede">
+          This service prepares a draft and records what people decide about it. It never
+          approves, rejects or submits anything on its own, and it never writes to any
+          University system.
+        </p>
+      </Overlay>
     </>
   );
+}
+
+/* "Dr. Anil Bhatia" -> "AB"; "12416912" -> "12". Titles are not initials. */
+function initials(name: string): string {
+  const words = name
+    .replace(/^(dr|mr|mrs|ms|prof)\.?\s+/i, "")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return "?";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[words.length - 1][0]).toUpperCase();
 }

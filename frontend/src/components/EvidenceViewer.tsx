@@ -7,6 +7,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Overlay } from "./Overlay";
 import { ApiError, listEvidence, openEvidence } from "../api/client";
 import type { CandidateDossier, EvidenceDocument, ExtractionResult, Identity, VisualAssets } from "../api/types";
 import { documentTypeLabel, fieldValue, fileName } from "../plain";
@@ -65,6 +66,9 @@ export function EvidenceViewer({
   const [error, setError] = useState<string | null>(null);
   const [copiedHash, setCopiedHash] = useState(false);
   const [activeTab, setActiveTab] = useState<string>("auto");
+  /* The page itself opens in a box of its own, full size, rather than as a
+     700px frame that made this column twice the length of the one beside it. */
+  const [showPage, setShowPage] = useState(false);
 
   const objectUrl = useRef<string | null>(null);
 
@@ -660,30 +664,39 @@ export function EvidenceViewer({
             })()
           )}
 
-          {/* Document PDF or Image View */}
+          {/* The page as uploaded: one click away, in a box that can use the
+              whole screen. */}
           {selected && source && (
-            <figure className={`viewer__frame ${busy ? "viewer__frame--busy" : ""}`}>
-              <div className="viewer__frame-toolbar">
-                <span className="viewer__frame-label">
-                  🔍 <b>{fileName(selected.label, readings)}</b>
-                </span>
-                <span className="viewer__frame-badge">
-                  {selected.media_type === "application/pdf" ? "PDF" : "Image"}
-                </span>
-              </div>
-              {selected.media_type === "application/pdf" ? (
-                <iframe
-                  title={fileName(selected.label, readings)}
-                  src={`${source}#navpanes=0&view=FitH`}
-                  className="viewer__page"
-                />
-              ) : (
-                <img alt={fileName(selected.label, readings)} src={source} className="viewer__page viewer__page--img" />
-              )}
-              <figcaption className="viewer__caption">
-                {fileName(selected.label, readings)}, shown exactly as it was uploaded.
-              </figcaption>
-            </figure>
+            <div className="viewer__open">
+              <button className="button" type="button" onClick={() => setShowPage(true)}>
+                View the page as uploaded
+              </button>
+              <span className="viewer__open-name">
+                {fileName(selected.label, readings)}
+                {selected.media_type === "application/pdf" ? ", PDF" : ", image"}
+              </span>
+            </div>
+          )}
+          {selected && source && (
+            <Overlay
+              open={showPage}
+              onClose={() => setShowPage(false)}
+              title={fileName(selected.label, readings)}
+              subtitle="Shown exactly as it was uploaded"
+              size="xl"
+            >
+              <figure className={`viewer__frame viewer__frame--full ${busy ? "viewer__frame--busy" : ""}`}>
+                {selected.media_type === "application/pdf" ? (
+                  <iframe
+                    title={fileName(selected.label, readings)}
+                    src={`${source}#navpanes=0&view=FitH`}
+                    className="viewer__page"
+                  />
+                ) : (
+                  <img alt={fileName(selected.label, readings)} src={source} className="viewer__page viewer__page--img" />
+                )}
+              </figure>
+            </Overlay>
           )}
         </>
       )}

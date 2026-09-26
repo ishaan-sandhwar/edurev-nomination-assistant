@@ -64,10 +64,8 @@
 }
 
 .prov__printed-label {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 0.65rem;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
   color: var(--ink-faint);
 }
 

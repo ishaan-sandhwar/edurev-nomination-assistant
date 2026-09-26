@@ -11,6 +11,7 @@
  * history of what someone decided keeps meaning what it meant.
  */
 
+import { Overlay } from "../components/Overlay";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ApiError,
@@ -475,11 +476,7 @@ function ConfirmSheet({
         : "They can sign in again with their password.";
 
   return (
-    <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="people-confirm-title">
-      <div className="sheet__card">
-        <h2 className="sheet__title" id="people-confirm-title">
-          {title}
-        </h2>
+    <Overlay open onClose={onCancel} title={<>{title}</>} size="sm">
         <p className="sheet__body">{body}</p>
         <div className="form__actions">
           <button type="button" className="btn btn--ghost" onClick={onCancel} disabled={sending}>
@@ -497,8 +494,7 @@ function ConfirmSheet({
             {kind === "code" ? "Reset and show code" : kind === "disable" ? "Disable" : "Enable"}
           </button>
         </div>
-      </div>
-    </div>
+    </Overlay>
   );
 }
 
@@ -516,11 +512,7 @@ function CodeSheet({ issued, onDone }: { issued: IssuedCode; onDone: () => void 
   }
 
   return (
-    <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="people-code-title">
-      <div className="sheet__card">
-        <h2 className="sheet__title" id="people-code-title">
-          Setup code for {issued.account.display_name || issued.account.login_id}
-        </h2>
+    <Overlay open onClose={onDone} title={<>Setup code for {issued.account.display_name || issued.account.login_id}</>} size="sm">
         <p className="sheet__body">
           Login ID <b className="person__login">{issued.account.login_id}</b>, on the{" "}
           <b>{SIGN_IN_TABS[issued.account.role]}</b> tab of the sign-in page.
@@ -535,7 +527,6 @@ function CodeSheet({ issued, onDone }: { issued: IssuedCode; onDone: () => void 
             Done — I have given it to them
           </button>
         </div>
-      </div>
-    </div>
+    </Overlay>
   );
 }

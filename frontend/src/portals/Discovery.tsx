@@ -20,6 +20,7 @@
  * which name; the identifier used is never stored.
  */
 
+import { Overlay } from "../components/Overlay";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, listDiscovered, reviewDiscovered, runDiscovery } from "../api/client";
 import type {
@@ -204,11 +205,7 @@ function ConfirmReview({
   const ready = reason.trim().length > 0 && (!approve || checked);
 
   return (
-    <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="disc-confirm-title">
-      <div className="sheet__card">
-        <h2 className="sheet__title" id="disc-confirm-title">
-          {approve ? "Approve" : "Reject"} the method for {item.issuer_name}?
-        </h2>
+    <Overlay open onClose={onCancel} title={<>{approve ? "Approve" : "Reject"} the method for {item.issuer_name}?</>} size="sm">
         <p className="sheet__body">
           {approve
             ? `Approving trusts ${item.portal_domain} to confirm every later certificate from exactly “${item.issuer_name}”.`
@@ -251,8 +248,7 @@ function ConfirmReview({
             {approve ? "Approve method" : "Reject method"}
           </button>
         </div>
-      </div>
-    </div>
+    </Overlay>
   );
 }
 

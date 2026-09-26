@@ -37,7 +37,7 @@
 }
 
 .disc__cap {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
   letter-spacing: 0.04em;
   padding: 2px 8px;
@@ -150,10 +150,8 @@
 
 .disc__status {
   align-self: flex-start;
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   padding: 2px 8px;
   border-radius: 3px;
   background: var(--unknown-wash);

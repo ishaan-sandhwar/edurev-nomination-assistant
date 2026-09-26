@@ -1,0 +1,69 @@
+/* The top-of-form answer to "can I apply for this?" - one compact block, in the
+   status colours the rest of the portal uses. */
+
+.gate {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  border: 1px solid var(--rule);
+  border-left-width: 3px;
+  border-radius: var(--radius-lg);
+}
+
+.gate--closed {
+  color: var(--gap);
+  background: var(--gap-wash);
+  border-color: var(--gap-border);
+  border-left-color: var(--gap);
+}
+
+.gate--needs,
+.gate--caution {
+  color: var(--unknown);
+  background: var(--unknown-wash);
+  border-color: var(--unknown-border);
+  border-left-color: var(--unknown);
+}
+
+.gate__title {
+  margin: 0 0 2px;
+  font-weight: 600;
+}
+
+.gate__list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.gate--caution .gate__list {
+  padding-left: 0;
+  list-style: none;
+}
+
+.gate__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 4px;
+}
+
+.gate__actions:empty {
+  display: none;
+}
+
+/* The reason beside a Save button that cannot be pressed. Doubled class so it
+   wins over .savebar__hint whichever stylesheet loads last. */
+.savebar__hint.savebar__hint--gap {
+  color: var(--gap);
+}
+
+.savebar__hint.savebar__hint--unknown {
+  color: var(--unknown);
+}
+
+.gate__after {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+  color: var(--ink-soft);
+}

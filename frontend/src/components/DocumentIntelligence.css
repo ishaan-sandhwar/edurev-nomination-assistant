@@ -30,13 +30,11 @@
   font-family: var(--body);
   font-size: 0.78rem;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--brand-deep);
 }
 
 .ddi__status {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 0.68rem;
   padding: 2px calc(var(--step) * 2);
   border-radius: var(--radius-full);
@@ -121,7 +119,7 @@
 }
 
 .ddi__source {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 0.64rem;
   padding: 1px calc(var(--step) * 1.5);
   border-radius: var(--radius-sm);
@@ -176,8 +174,6 @@
   margin: 0;
   font-size: 0.66rem;
   font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
   color: var(--ink-faint);
 }
 
@@ -202,8 +198,6 @@
   display: block;
   font-size: 0.64rem;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--brand-deep);
 }
 

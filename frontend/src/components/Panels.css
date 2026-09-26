@@ -1,52 +1,19 @@
-/* Packet meter and course suggestions. The committee worklist styles went with
-   the component: what a reviewer confirms is portals/Checks.tsx now. */
-
-.packet-ai-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: calc(var(--step) * 3);
-  padding: calc(var(--step) * 3.5) calc(var(--step) * 4);
-  background: linear-gradient(135deg, rgba(234, 88, 12, 0.08) 0%, rgba(245, 158, 11, 0.04) 100%);
-  border-bottom: 1px solid rgba(234, 88, 12, 0.2);
-}
-
-.packet-ai-banner__icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: #ea580c;
-  color: #ffffff;
-  font-size: 1rem;
-  display: grid;
-  place-items: center;
-  flex: none;
-  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.3);
-}
-
-.packet-ai-banner__content {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.packet-ai-banner__title {
+/* One line saying how the rows work, where the banner used to be. */
+.packet__how {
+  margin: 0;
+  padding: 14px 16px 0;
   font-size: 0.85rem;
-  font-weight: 700;
-  color: #c2410c;
-}
-
-.packet-ai-banner__desc {
-  font-size: 0.76rem;
-  line-height: 1.45;
   color: var(--ink-soft);
 }
 
+/* Packet meter and course suggestions. The committee worklist styles went with
+   the component: what a reviewer confirms is portals/Checks.tsx now. */
+
 .meter {
-  padding: calc(var(--step) * 4);
+  padding: 12px 16px 14px;
   display: flex;
   flex-direction: column;
-  gap: calc(var(--step) * 3);
+  gap: 8px;
   border-bottom: 1px solid var(--rule-soft);
 }
 
@@ -88,10 +55,10 @@
 .doc {
   display: flex;
   align-items: flex-start;
-  gap: calc(var(--step) * 2.5);
-  padding: calc(var(--step) * 2.5) calc(var(--step) * 4);
+  gap: 12px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--rule-soft);
-  font-size: 13px;
+  font-size: 0.9rem;
 }
 
 .doc:last-child {
@@ -99,13 +66,11 @@
 }
 
 .doc__prov {
-  font-family: var(--mono);
-  font-size: 9.5px;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  padding: 2px 5px;
+  font-family: var(--body);
+  font-size: 0.72rem;
+  padding: 1px 8px;
   border: 1px solid var(--rule);
-  border-radius: 2px;
+  border-radius: var(--radius-full);
   color: var(--ink-faint);
   white-space: nowrap;
   margin-top: 2px;
@@ -140,10 +105,8 @@
 
 /* What the row is, for a reader who cannot act on it. */
 .doc__state {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 9.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   white-space: nowrap;
   margin-top: 3px;
@@ -183,21 +146,21 @@
 .doc__attach span {
   font-size: 12px;
   font-weight: 700;
-  color: #ea580c;
-  background: #fffaf5;
-  border: 1.5px solid rgba(234, 88, 12, 0.35);
+  color: var(--brand);
+  background: var(--brand-wash);
+  border: 1.5px solid color-mix(in srgb, var(--brand) 35%, transparent);
   border-radius: calc(var(--step) * 1.5);
   padding: 6px 14px;
   transition: all 0.15s ease;
-  box-shadow: 0 1px 3px rgba(234, 88, 12, 0.1);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--brand) 10%, transparent);
 }
 
 .doc__attach:hover span {
-  background: #ea580c;
-  color: #ffffff;
-  border-color: #ea580c;
+  background: var(--brand);
+  color: var(--brand-ink);
+  border-color: var(--brand);
   transform: translateY(-1px);
-  box-shadow: 0 4px 10px rgba(234, 88, 12, 0.3);
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--brand) 30%, transparent);
 }
 
 .doc__attach input:focus-visible + span {
@@ -296,7 +259,7 @@
 }
 
 .match__score {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-variant-numeric: tabular-nums;
   font-size: 12.5px;
   color: var(--ink-soft);
@@ -322,7 +285,7 @@
    into the report. */
 .method {
   margin: calc(var(--step) * -3) 0 calc(var(--step) * 4);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 0.74rem;
   color: var(--ink-faint);
 }

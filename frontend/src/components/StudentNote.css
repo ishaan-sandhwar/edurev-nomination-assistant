@@ -30,7 +30,7 @@
 }
 
 .note__link a {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 0.78rem;
   color: var(--ink);
   overflow-wrap: anywhere;
@@ -52,14 +52,12 @@
 
 .note__times-label {
   font-size: 0.72rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   margin-right: var(--step);
 }
 
 .note__time {
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 0.76rem;
   font-variant-numeric: tabular-nums;
   padding: 0 calc(var(--step) * 1.25);
@@ -80,16 +78,60 @@
 
 /* ------------------------------------------------- checking it before it goes */
 
-/* The English version, boxed away from the field it came from. Two texts of the
-   same note on one screen need a visible seam, or a student skims past the one
-   that is actually going to be read. */
+/* In the check box: the English, then what the student typed, folded. */
 .note__check {
-  margin-top: calc(var(--step) * 4);
-  padding: calc(var(--step) * 4);
-  border: 1px solid var(--rule);
-  border-left: 3px solid var(--brand);
-  border-radius: calc(var(--step) * 2);
-  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2);
+}
+
+.note__yours summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+/* On the panel: one line of what the committee will read, and the way back. */
+.note__summary {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--step) * 3);
+  margin-top: calc(var(--step) * 3);
+  padding: 8px 12px;
+  border: 1px solid var(--unknown-border);
+  border-left: 3px solid var(--unknown);
+  border-radius: var(--radius);
+  background: var(--unknown-wash);
+}
+
+.note__summary--done {
+  border-color: var(--met-border);
+  border-left-color: var(--met);
+  background: var(--met-wash);
+}
+
+.note__summary-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.note__summary-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.note__summary-english {
+  font-size: 0.88rem;
+  color: var(--ink);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
 .note__checkhead {
@@ -149,11 +191,9 @@
 
 .note__claimshead {
   margin: 0 0 calc(var(--step) * 2);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 10px;
   font-weight: 500;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
   color: var(--ink-faint);
 }
 

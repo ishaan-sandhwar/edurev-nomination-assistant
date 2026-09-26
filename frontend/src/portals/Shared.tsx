@@ -105,7 +105,7 @@ export function PassedBy({ pass }: { pass: CommitteePass }) {
             {person.designation}
             {person.department && ` · ${person.department}`}
           </span>
-          {person.is_demo && <span className="masthead__demo">demo account</span>}
+          {person.is_demo && <span className="demo-badge">Demo account</span>}
         </span>
       ) : (
         <span className="passed-by__who">
