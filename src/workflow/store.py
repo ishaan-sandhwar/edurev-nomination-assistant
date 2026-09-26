@@ -87,6 +87,10 @@ HOLD_ENDED = (
 NO_DEADLINE = "A hold needs a deadline: the date the student has to add what was asked by."
 DEADLINE_PASSED = "The deadline has to be later than now."
 DEADLINE_TOO_FAR = f"A hold lasts at most {MAX_HOLD_DAYS} days."
+# Giving more time never takes time away. Found 26 September 2026: the decision
+# panel's default date was a week from today, earlier than a deadline already moved
+# once, and confirming it would have cut the student's time without anyone meaning to.
+EXTEND_NOT_LATER = "More time means a later deadline: the current one is {until}."
 
 # India Standard Time, for the deadline as a person reads it. India keeps no
 # daylight saving, so a fixed offset is exact.
@@ -1082,6 +1086,10 @@ class Store:
         deadline = ""
         if action in (Action.HOLD, Action.EXTEND):
             deadline = _checked_deadline(hold_until, now)
+            if action is Action.EXTEND and record.hold_until and deadline <= record.hold_until:
+                raise TransitionError(
+                    EXTEND_NOT_LATER.format(until=deadline_label(record.hold_until))
+                )
         elif hold_until is not None:
             raise TransitionError(
                 "Only putting a nomination on hold, or extending a hold, sets a deadline."

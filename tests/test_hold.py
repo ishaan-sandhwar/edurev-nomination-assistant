@@ -209,6 +209,15 @@ class TestAfterTheDeadline:
         assert "Deadline moved to" in history["entries"][-1]["line"]
         assert act(client, student, nomination, "submit").status_code == 200
 
+    def test_more_time_never_takes_time_away(self, client, own_database) -> None:
+        nomination, _, hod = submitted(client, own_database)
+        act(client, hod, nomination, "hold", "Add the fee receipt.", in_days(10))
+        shorter = act(client, hod, nomination, "extend", "", in_days(7))
+        assert shorter.status_code == 409 and "later deadline" in shorter.json()["detail"]
+        same = act(client, hod, nomination, "extend", "", in_days(10))
+        assert same.status_code == 409
+        assert act(client, hod, nomination, "extend", "", in_days(12)).status_code == 200
+
     def test_the_reviewer_can_reject_or_return_it(self, client, own_database) -> None:
         nomination, _, hod = submitted(client, own_database)
         act(client, hod, nomination, "hold", "Add X", in_days(2))
