@@ -32,6 +32,10 @@ from tests.pdf_builder import make_pdf
 from tests.sealing import sealed_body
 
 NOTE = "I finished the course in the January 2026 session and scored 78 percent."
+# A standing that clears Grade Upgradation's CGPA bar. Since 26 September 2026 a
+# draft that misses a published bar - or leaves the CGPA it reads blank - is not
+# sent (src/eligibility/gate.py), and these tests are about where a sent one goes.
+SENDABLE = {"cgpa": 7.0}
 
 
 @pytest.fixture(scope="module")
@@ -109,7 +113,12 @@ def submit(
         {
             "category": category,
             "title": title,
-            "payload": {"eligibility": [], "packet": {}, "evidence": readings},
+            "payload": {
+                "eligibility": [],
+                "packet": {},
+                "standing": SENDABLE,
+                "evidence": readings,
+            },
             "student_note": NOTE,
             "student_note_english": NOTE,
             "note_confirmed": True,
@@ -418,6 +427,7 @@ class TestOverHttp:
                 "payload": {
                     "eligibility": [],
                     "packet": {},
+                    "standing": SENDABLE,
                     "evidence": [{"document_id": "p1", "document_type": "patent", "fields": []}],
                 },
                 "student_note": NOTE,
@@ -772,6 +782,7 @@ class TestRoutingUnderAttack:
                 "payload": {
                     "eligibility": [],
                     "packet": {},
+                    "standing": SENDABLE,
                     "evidence": [reading("mooc_certificate", "Machine Learning")],
                 },
                 "student_note": NOTE,

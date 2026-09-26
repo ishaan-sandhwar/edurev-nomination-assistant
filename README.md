@@ -686,6 +686,16 @@ the worklist ends by pointing at UMS, where decisions were always recorded.
 `INDETERMINATE` exists so that a missing input can never become a rejection. `UNMET`
 outranks `UNKNOWN` so a real gap is never hidden behind a missing one.
 
+**A nomination that misses a published bar is not sent (since 26 September 2026).** Asked
+for by the supervising faculty: a student whose CGPA is below a category's floor - or who
+misses any other bar the Manual publishes without discretion - cannot save or send a
+nomination under it, and is told which bar, their own figure and what it needs. The tile
+for that category says so before anything is uploaded, Save is off in the form, and the
+server refuses the send (`src/eligibility/gate.py`, design rules §2 rule 7 and §3 Stage B).
+Where the Manual leaves room - an internship of outstanding quality below 6.0, attendance
+measured at the end of the term - the student is warned and nothing is stopped. The check
+reads the standing the student states until the University's record is read instead.
+
 ## Known contradictions in the source guide
 
 The engine surfaces these rather than resolving them by assumption:

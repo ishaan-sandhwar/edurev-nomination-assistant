@@ -274,6 +274,10 @@ class TestHardRules:
         # the Standing Committee already verified rather than verify it again.
         ("put", "/api/nominations/{nomination_id}/checks/{item_code}"),
         ("post", "/api/prepare"),
+        # Says which categories a stated standing can apply under, and why not for
+        # the rest - the same published criteria /api/prepare reads, asked before a
+        # category is chosen. It stores nothing and moves no nomination.
+        ("post", "/api/categories/open"),
         # Rewrites one student note into English and hands it back for the
         # student to check. It stores nothing and decides nothing: the reply
         # is a draft the student accepts or edits, and it reaches a reviewer

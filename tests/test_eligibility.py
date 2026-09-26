@@ -366,16 +366,52 @@ class TestSemesterAbroad:
 class TestRemainingCategories:
     """First-year bar, day cap, service hours, and the partial-equivalence carve-out."""
 
-    def test_first_year_students_are_excluded_from_duty_leave(self):
+    def test_first_year_students_are_excluded_from_duty_leave_for_an_exam(self):
         profile = StudentProfile(
             student_id="anon",
             attendance_excluding_bonus_and_duty_leave=80.0,
             year_of_study=1,
         )
         result = evaluate_category(
-            profile, Achievement(category=Category.DUTY_LEAVE), Category.DUTY_LEAVE
+            profile,
+            Achievement(category=Category.DUTY_LEAVE, is_competitive_exam=True),
+            Category.DUTY_LEAVE,
         )
         assert requirement(result, "NOT_FIRST_YEAR").status is RequirementStatus.UNMET
+
+    def test_the_first_year_bar_is_on_the_exam_row_only(self):
+        """criteria.md §11: 'not for first-year students' sits on the exam row alone.
+
+        National and international events and LPU NEST recruitment carry no such
+        condition, so a first-year student attending one is not barred by it.
+        """
+        profile = StudentProfile(
+            student_id="anon",
+            attendance_excluding_bonus_and_duty_leave=80.0,
+            year_of_study=1,
+            has_indiscipline_record=False,
+        )
+        result = evaluate_category(
+            profile,
+            Achievement(category=Category.DUTY_LEAVE, is_competitive_exam=False),
+            Category.DUTY_LEAVE,
+        )
+        assert requirement(result, "NOT_FIRST_YEAR").status is RequirementStatus.NOT_APPLICABLE
+        assert result.status is EligibilityStatus.ELIGIBLE
+
+    def test_an_indiscipline_record_bars_duty_leave(self):
+        """criteria.md §11, eligibility item 2 - read by the engine since 26 September."""
+        profile = StudentProfile(
+            student_id="anon",
+            attendance_excluding_bonus_and_duty_leave=80.0,
+            year_of_study=3,
+            has_indiscipline_record=True,
+        )
+        result = evaluate_category(
+            profile, Achievement(category=Category.DUTY_LEAVE), Category.DUTY_LEAVE
+        )
+        assert requirement(result, "NO_INDISCIPLINE").status is RequirementStatus.UNMET
+        assert result.status is EligibilityStatus.NOT_YET_ELIGIBLE
 
     @pytest.mark.parametrize(
         "days,expected", [(3, RequirementStatus.MET), (4, RequirementStatus.UNMET)]
@@ -414,7 +450,12 @@ class TestRemainingCategories:
         result = evaluate_category(STRONG_PROFILE, achievement, Category.COMMUNITY_SERVICE)
         assert requirement(result, "MIN_SERVICE_HOURS").status is expected
 
-    def test_community_service_needs_80g_and_geotagged_evidence(self):
+    def test_community_service_without_80g_is_left_to_the_university(self):
+        """Manual p.27: 80G "or other organizations approved by the University".
+
+        A "no" to 80G is a note for the committee, not an unmet criterion. Until 26
+        September 2026 it was reported as unmet, as though 80G were the only door.
+        """
         achievement = Achievement(
             category=Category.COMMUNITY_SERVICE,
             community_service_hours=100,
@@ -422,7 +463,7 @@ class TestRemainingCategories:
             has_geotagged_evidence=False,
         )
         result = evaluate_category(STRONG_PROFILE, achievement, Category.COMMUNITY_SERVICE)
-        assert requirement(result, "ORG_80G_REGISTERED").status is RequirementStatus.UNMET
+        assert requirement(result, "ORG_80G_REGISTERED").status is RequirementStatus.ADVISORY
         assert requirement(result, "GEOTAGGED_EVIDENCE").status is RequirementStatus.UNMET
 
     def test_partial_mooc_equivalence_has_no_cgpa_bar(self):

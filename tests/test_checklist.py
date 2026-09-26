@@ -58,8 +58,12 @@ class TestCoverage:
         for code in ("UNDERTAKING", "EXAM_REGISTRATION_PROOF"):
             assert entries[code].provenance is Provenance.PUBLISHED
 
-    def test_nptel_undertaking_follows_the_full_equivalence_claim(self):
-        """Required for complete course equivalence, so it is asked for only then."""
+    def test_nptel_asks_every_claim_for_the_undertaking_and_registration(self):
+        """Manual p.8, eligibility item 5: undertaking, registration and completion.
+
+        Only the examination registration follows complete equivalence (important
+        note 1). Until 26 September 2026 the undertaking followed it too.
+        """
         full = build_checklist(
             Category.NPTEL_MOOC,
             Achievement(category=Category.NPTEL_MOOC, seeks_full_course_equivalence=True),
@@ -68,8 +72,52 @@ class TestCoverage:
             Category.NPTEL_MOOC,
             Achievement(category=Category.NPTEL_MOOC, seeks_full_course_equivalence=False),
         )
-        assert {"UNDERTAKING", "EXAM_REGISTRATION_PROOF"} <= codes(full)
-        assert not {"UNDERTAKING", "EXAM_REGISTRATION_PROOF"} & codes(partial)
+        assert {"UNDERTAKING", "COURSE_REGISTRATION_PROOF", "EXAM_REGISTRATION_PROOF"} <= (
+            codes(full)
+        )
+        assert {"UNDERTAKING", "COURSE_REGISTRATION_PROOF"} <= codes(partial)
+        assert "EXAM_REGISTRATION_PROOF" not in codes(partial)
+
+    def test_duty_leave_asks_each_kind_of_claim_for_its_own_proofs(self):
+        """Manual p.33-34: an exam, a national or international event, LPU NEST."""
+        exam = codes(
+            build_checklist(
+                Category.DUTY_LEAVE,
+                Achievement(category=Category.DUTY_LEAVE, is_competitive_exam=True),
+            )
+        )
+        event = codes(
+            build_checklist(
+                Category.DUTY_LEAVE,
+                Achievement(category=Category.DUTY_LEAVE, is_competitive_exam=False),
+            )
+        )
+        nest = codes(
+            build_checklist(
+                Category.DUTY_LEAVE,
+                Achievement(category=Category.DUTY_LEAVE, title="LPUNEST 2026 recruitment"),
+            )
+        )
+        assert {"ADMIT_CARD", "SCORECARD", "TRAVEL_PROOF"} <= exam
+        assert not {"PARENT_CONSENT", "GEOTAGGED_PHOTOS", "ID_CARD"} & exam
+        assert {"PREPARATION_PROOF", "ACHIEVEMENT_CERTIFICATE", "GEOTAGGED_PHOTOS"} <= event
+        assert "ADMIT_CARD" not in event
+        assert {"PARENT_CONSENT", "UNDERTAKING", "GEOTAGGED_PHOTOS", "ID_CARD"} <= nest
+
+    def test_projects_asks_for_the_project_details_and_no_position(self):
+        """The position and the host tier belong to the Grade Upgradation hackathon table."""
+        listed = codes(build_checklist(Category.PROJECTS, Achievement(category=Category.PROJECTS)))
+        assert "PROJECT_ABSTRACT" in listed
+        assert not {"HOST_TIER_EVIDENCE", "ACHIEVEMENT_CERTIFICATE"} & listed
+
+    def test_community_service_asks_for_the_report(self):
+        """Manual p.27, important note 1, and Figure 9."""
+        listed = codes(
+            build_checklist(
+                Category.COMMUNITY_SERVICE, Achievement(category=Category.COMMUNITY_SERVICE)
+            )
+        )
+        assert "SERVICE_REPORT" in listed
 
     def test_duty_leave_has_the_longest_checklist(self):
         """Stated in the guide, so a regression here means an entry went missing.
@@ -173,7 +221,11 @@ class TestUploadMeter:
             category,
             Achievement(category=category),
             supplied_codes={"ACHIEVEMENT_CERTIFICATE", "SCORECARD", "UNDERTAKING"},
-            stated_codes={"COURSE_SYLLABUS", "EXAM_REGISTRATION_PROOF"},
+            stated_codes={
+                "COURSE_SYLLABUS",
+                "EXAM_REGISTRATION_PROOF",
+                "COURSE_REGISTRATION_PROOF",
+            },
         )
         assert result.upload_ratio == 1.0
         assert codes(result.upload_supplied) == codes(result.upload_required)
@@ -244,7 +296,7 @@ class TestProvenanceHonesty:
 
     def test_provisional_entries_raise_a_flag(self):
         result = missing_documents(
-            Category.REVENUE_GENERATION, Achievement(category=Category.REVENUE_GENERATION)
+            Category.NPTEL_MOOC, Achievement(category=Category.NPTEL_MOOC)
         )
         assert "PRESCRIBED_FORMS_NOT_RECEIVED" in {flag.code for flag in result.flags}
 

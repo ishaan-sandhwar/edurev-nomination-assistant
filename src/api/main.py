@@ -49,7 +49,7 @@ from src.api.hardening import (
     client_address,
 )
 from src.api.integrity import seal_prepared
-from src.api.models import PrepareRequest
+from src.api.models import PrepareRequest, ProfileIn
 from src.api.security import TOKEN_HEADER, StudentSession
 from src.api.serialize import eligibility_to_json, packet_to_json, review_to_json, to_json
 from src.committee import local_polish
@@ -354,6 +354,27 @@ def categories() -> dict[str, Any]:
     }
 
 
+@app.post("/api/categories/open")
+def open_categories(standing: ProfileIn, session: StudentSession) -> dict[str, Any]:
+    """Which categories this standing can apply under, and for the rest, why not.
+
+    Read before anything is claimed, so a student whose CGPA misses a category's bar
+    is told so on the category's tile rather than after uploading a packet for it
+    (``src/eligibility/gate.py``, 26 September 2026). Behind a student session like
+    /api/prepare; nothing is stored and nothing is logged - the standing is the
+    student's own, stated for this one answer.
+    """
+    from src.eligibility.gate import check_standing
+
+    profile = standing.to_domain()
+    return {
+        "categories": {
+            category.value: check_standing(category, profile).to_json()
+            for category in (*DOCUMENTED_CATEGORIES, *CRITERIA_PENDING_CATEGORIES)
+        }
+    }
+
+
 @app.get("/api/grade-upgradation/routes")
 def grade_upgradation_routes() -> dict[str, Any]:
     """The nine achievement types Grade Upgradation grades, and the levels of each.
@@ -407,6 +428,7 @@ def prepare(request: PrepareRequest, session: StudentSession) -> dict[str, Any]:
     server computed, not one edited on the way.
     """
     from src.eligibility.engine import evaluate_all
+    from src.eligibility.gate import Gate, check
 
     profile = request.profile.to_domain()
     achievement = request.achievement.to_domain()
@@ -414,6 +436,17 @@ def prepare(request: PrepareRequest, session: StudentSession) -> dict[str, Any]:
     stated = set(request.stated_document_codes)
 
     results = evaluate_all(profile, achievement)
+    claimed = next((item for item in results if item.category is achievement.category), None)
+    gate = (
+        check(
+            achievement.category,
+            claimed.requirements,
+            profile,
+            [flag.code for flag in claimed.flags],
+        )
+        if claimed is not None
+        else Gate(achievement.category.value)
+    )
     packet = missing_documents(
         achievement.category, achievement, supplied, stated_codes=stated
     )
@@ -428,6 +461,10 @@ def prepare(request: PrepareRequest, session: StudentSession) -> dict[str, Any]:
         # record and the reviewer overrides either.
         "standing": request.profile.model_dump(exclude_none=True, exclude={"student_id"}),
         "eligibility": [eligibility_to_json(result) for result in results],
+        # Whether this nomination may be saved and sent at all: the published bars it
+        # misses, in the student's words, and the cautions that stop nothing. The
+        # submit route reads the eligibility above again rather than trusting this.
+        "gate": gate.to_json(),
         "packet": packet_to_json(packet),
         "review": review_to_json(review),
         # The student's own note, with its addresses and times lifted out. Always

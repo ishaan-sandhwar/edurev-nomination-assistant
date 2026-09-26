@@ -21,6 +21,7 @@ filling it.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -263,38 +264,60 @@ def _certificate(label: str, note: str = "") -> DocumentRequirement:
 # --------------------------------------------------------------------------
 
 CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
-    # The only checklist the guide writes out in full (design rules §10).
+    # The Manual's Duty Leave table (p.33-34) gives each kind of claim its own proofs:
+    # a recruitment or competitive exam, a national or international event, and LPU
+    # NEST recruitment. Until 26 September 2026 this list was their union, so a GATE
+    # candidate was asked for parent consent and geo-tagged photographs of an event.
+    # Which kind a claim is comes from ``_duty_leave_kind``; until it can be told, every
+    # row is listed with its condition shown.
     Category.DUTY_LEAVE: (
         DocumentRequirement(
             code="ADMIT_CARD",
-            label="Admit card for the event or examination",
-            necessity=Necessity.REQUIRED,
+            label="Admit card for the examination",
+            necessity=Necessity.CONDITIONAL,
             provenance=Provenance.PUBLISHED,
+            condition="the duty leave is for a recruitment or competitive examination",
         ),
         DocumentRequirement(
             code="TRAVEL_PROOF",
             label="Travel proof (tickets or booking confirmation)",
-            necessity=Necessity.REQUIRED,
+            necessity=Necessity.CONDITIONAL,
             provenance=Provenance.PUBLISHED,
+            condition="the duty leave is for an examination (as per its schedule) or for "
+            "a national or international event you travelled to",
         ),
         DocumentRequirement(
             code="PARENT_CONSENT",
-            label="Parent or guardian consent letter",
-            necessity=Necessity.REQUIRED,
+            label="Parent or guardian consent form",
+            necessity=Necessity.CONDITIONAL,
             provenance=Provenance.PUBLISHED,
+            condition="the duty leave is for a national or international event, or for "
+            "LPU NEST recruitment",
         ),
-        UNDERTAKING,
+        DocumentRequirement(
+            code="UNDERTAKING",
+            label="Signed undertaking",
+            necessity=Necessity.CONDITIONAL,
+            provenance=Provenance.PUBLISHED,
+            condition="the duty leave is for a national or international event, or for "
+            "LPU NEST recruitment",
+        ),
         DocumentRequirement(
             code="GEOTAGGED_PHOTOS",
-            label="Geo-tagged photographs from the event",
-            necessity=Necessity.REQUIRED,
+            label="Geo-tagged photographs of the event attended",
+            necessity=Necessity.CONDITIONAL,
             provenance=Provenance.PUBLISHED,
+            condition="the duty leave is for a national or international event, or for "
+            "LPU NEST recruitment",
         ),
         DocumentRequirement(
             code="ID_CARD",
-            label="Student identity card",
-            necessity=Necessity.REQUIRED,
+            label="University ID card",
+            necessity=Necessity.CONDITIONAL,
             provenance=Provenance.PUBLISHED,
+            condition="the duty leave is for LPU NEST recruitment",
+            note="The Manual also asks for formal attire with the University ID card at "
+            "the event.",
         ),
         DocumentRequirement(
             code="EXAM_SCHEDULE",
@@ -311,32 +334,49 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
         # open question, and a guess at a form was removed once already.
         DocumentRequirement(
             code="SCORECARD",
-            label="Result card or answer key",
-            necessity=Necessity.REQUIRED,
+            label="Result card or answer key, as and when declared",
+            necessity=Necessity.CONDITIONAL,
             provenance=Provenance.PUBLISHED,
+            condition="the duty leave is for a recruitment or competitive examination",
         ),
         DocumentRequirement(
             code="PREPARATION_PROOF",
-            label="Proof of preparation",
-            necessity=Necessity.REQUIRED,
+            label="Proof of preparation or registration",
+            necessity=Necessity.CONDITIONAL,
             provenance=Provenance.PUBLISHED,
+            condition="the duty leave is for a national or international event",
         ),
         DocumentRequirement(
             code="ACHIEVEMENT_CERTIFICATE",
-            label="Proof of achievement",
-            necessity=Necessity.REQUIRED,
+            label="Proof of achievement or participation",
+            necessity=Necessity.CONDITIONAL,
             provenance=Provenance.PUBLISHED,
+            condition="the duty leave is for a national or international event",
         ),
     ),
     Category.COMMUNITY_SERVICE: (
-        _certificate("Service completion certificate from the organisation"),
+        _certificate(
+            "Certificate from the organisation stating the duration and nature of service"
+        ),
+        # Named in the Manual (p.27, important note 1, and Figure 9): the report
+        # carries the activity details, and the records of activities, beneficiaries
+        # and outcomes the student is told to keep. Missing until 26 September 2026.
+        DocumentRequirement(
+            code="SERVICE_REPORT",
+            label="Report of the service: activities, beneficiaries and outcomes",
+            necessity=Necessity.REQUIRED,
+            provenance=Provenance.PUBLISHED,
+        ),
         DocumentRequirement(
             code="ORG_80G_CERTIFICATE",
-            label="80G registration certificate of the organisation",
+            label="80G registration certificate, or the University's recognition of the "
+            "organisation",
             necessity=Necessity.REQUIRED,
             provenance=Provenance.DERIVED,
             serves_requirement="ORG_80G_REGISTERED",
-            note="Verifiable against the income tax exemption registry.",
+            note="The Manual accepts an organisation eligible under Section 80G or one "
+            "recognised by the University. An 80G registration can be checked against the "
+            "income tax exemption registry.",
         ),
         DocumentRequirement(
             code="HOURS_RECORD",
@@ -407,14 +447,25 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             note="The Manual requires the prescribed Undertaking Form for course "
             "equivalence (docs/criteria.md §3).",
         ),
+        # Figure 3 of the Manual names the proofs sent to the Division: bank statement,
+        # client conversation, licence, registration, ITR and salary slips. Which of
+        # them a claim has depends on how the money was earned, so the last two are
+        # listed as worth adding rather than required of everyone.
         DocumentRequirement(
             code="CLIENT_INVOICES",
-            label="Client invoices or contracts",
+            label="Client conversation, invoices or contracts",
             necessity=Necessity.RECOMMENDED,
-            provenance=Provenance.PROVISIONAL,
-            note="No public verification exists for this category, so cross-document "
-            "consistency is the only available signal. Additional independent evidence "
-            "strengthens the packet.",
+            provenance=Provenance.PUBLISHED,
+            note="Named among the revenue proofs in the Manual (Figure 3). Add it where "
+            "the revenue came from clients.",
+        ),
+        DocumentRequirement(
+            code="SALARY_SLIPS",
+            label="Salary slips",
+            necessity=Necessity.RECOMMENDED,
+            provenance=Provenance.PUBLISHED,
+            note="Named among the revenue proofs in the Manual (Figure 3). Add them "
+            "where the revenue was paid as a salary.",
         ),
     ),
     Category.INTERNSHIP_BEYOND_CURRICULUM: (
@@ -444,10 +495,12 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
         ),
         DocumentRequirement(
             code="WORK_DESCRIPTION",
-            label="Description of work performed",
-            necessity=Necessity.REQUIRED,
-            provenance=Provenance.DERIVED,
-            note="Your course is matched from this text.",
+            label="Internship report or work summary",
+            necessity=Necessity.CONDITIONAL,
+            provenance=Provenance.PUBLISHED,
+            condition="the internship has a report or a work summary",
+            note="Named in the Manual (Figure 6) as 'if applicable'. Your course is "
+            "matched from what the internship covered.",
         ),
     ),
     Category.NPTEL_MOOC: (
@@ -472,18 +525,26 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             provenance=Provenance.DERIVED,
             note="Your course is matched from the units of this syllabus.",
         ),
-        # The Manual names these two in the category's eligibility, beside proof of
-        # completion (which the certificate already is), and requires both for a
-        # complete course equivalence. They stand where an invented "nomination
-        # form" stood until 14 September 2026 - see _condition_holds.
+        # The Manual's eligibility item 5 (p.8) asks every claim for "the prescribed
+        # undertaking form along with proof of registration and completion of the
+        # course"; the certificate is the completion. Until 26 September 2026 the
+        # undertaking was asked only for complete equivalence, which is the one case
+        # important note 1 names again - with the examination registration below.
         DocumentRequirement(
             code="UNDERTAKING",
             label="Signed undertaking form",
-            necessity=Necessity.CONDITIONAL,
+            necessity=Necessity.REQUIRED,
             provenance=Provenance.PUBLISHED,
-            condition="complete course equivalence is claimed",
-            note="Listed in the Manual's NPTEL / Proctored MOOC criteria with proof of "
-            "registration and completion, and required for complete course equivalence.",
+            note="Named in the Manual's NPTEL / Proctored MOOC eligibility with proof of "
+            "registration and completion of the course.",
+        ),
+        DocumentRequirement(
+            code="COURSE_REGISTRATION_PROOF",
+            label="Proof of registration for the course",
+            necessity=Necessity.REQUIRED,
+            provenance=Provenance.PUBLISHED,
+            note="Enrolment on the platform - separate from registering for its "
+            "proctored examination.",
         ),
         DocumentRequirement(
             code="EXAM_REGISTRATION_PROOF",
@@ -494,21 +555,19 @@ CHECKLISTS: dict[Category, tuple[DocumentRequirement, ...]] = {
             note="Required with the undertaking for complete course equivalence.",
         ),
     ),
+    # The Manual's Projects section (p.10-11) names no document list: benefits follow
+    # "complete documentation", and Figure 5 has the student upload the project's
+    # details. A position certificate and a host tier (I / II / III) sat here as
+    # "published" until 26 September 2026; both came from the Grade Upgradation
+    # hackathon table, which is a different category, and neither is in this one.
     Category.PROJECTS: (
-        _certificate("Certificate showing the position secured"),
-        DocumentRequirement(
-            code="HOST_TIER_EVIDENCE",
-            label="Evidence of the host institution's tier (I / II / III)",
-            necessity=Necessity.REQUIRED,
-            provenance=Provenance.PUBLISHED,
-            note="Participation alone attracts no benefit; position and tier both matter.",
-        ),
         DocumentRequirement(
             code="PROJECT_ABSTRACT",
-            label="Project abstract or technical report",
+            label="Project details: report, abstract or technical documentation",
             necessity=Necessity.REQUIRED,
-            provenance=Provenance.DERIVED,
-            note="Your course is matched from this text.",
+            provenance=Provenance.PUBLISHED,
+            note="The Manual has the student upload the project's details (Figure 5). "
+            "Your course is matched from them.",
         ),
         DocumentRequirement(
             code="GEOTAGGED_PHOTOS",
@@ -750,12 +809,43 @@ _BY_KIND_OF_CLAIM: dict[tuple[Category, str], str] = {
 }
 
 
+# Duty Leave's three kinds of claim and the proofs the Manual's table gives each
+# (p.33-34). A code appears under every kind it is listed for.
+EVENT = "event"
+NEST = "nest"
+_DUTY_LEAVE_PROOFS: dict[str, frozenset[str]] = {
+    "ADMIT_CARD": frozenset({EXAM}),
+    "SCORECARD": frozenset({EXAM}),
+    "TRAVEL_PROOF": frozenset({EXAM, EVENT}),
+    "PREPARATION_PROOF": frozenset({EVENT}),
+    "ACHIEVEMENT_CERTIFICATE": frozenset({EVENT}),
+    "PARENT_CONSENT": frozenset({EVENT, NEST}),
+    "UNDERTAKING": frozenset({EVENT, NEST}),
+    "GEOTAGGED_PHOTOS": frozenset({EVENT, NEST}),
+    "ID_CARD": frozenset({NEST}),
+}
+# LPU NEST recruitment has its own row; nothing on the claim marks it but its name.
+_LPU_NEST = re.compile(r"\bLPU\s*-?\s*NEST\b", re.IGNORECASE)
+
+
+def _duty_leave_kind(achievement: Achievement) -> str | None:
+    """Which of Duty Leave's three kinds this claim is, or None while it cannot be told."""
+    if _LPU_NEST.search(f"{achievement.title} {achievement.description}"):
+        return NEST
+    if achievement.is_competitive_exam is None:
+        return None
+    return EXAM if achievement.is_competitive_exam else EVENT
+
+
 def _condition_holds(document: DocumentRequirement, achievement: Achievement) -> bool | None:
     """Decide whether a conditional document applies to this achievement.
 
     Returns None when the achievement does not carry enough information to tell,
     in which case the document is listed as needed rather than dismissed.
     """
+    if achievement.category is Category.DUTY_LEAVE and document.code in _DUTY_LEAVE_PROOFS:
+        kind = _duty_leave_kind(achievement)
+        return None if kind is None else kind in _DUTY_LEAVE_PROOFS[document.code]
     kind = _BY_KIND_OF_CLAIM.get((achievement.category, document.code))
     if kind is not None:
         if achievement.is_competitive_exam is None:
@@ -796,10 +886,12 @@ def _condition_holds(document: DocumentRequirement, achievement: Achievement) ->
         return not achievement.rests_on_academic_record
     if document.code == "PREREQUISITE_SUBJECT_MARKS":
         return None  # the criteria sheet naming the subjects has not been received
-    if document.code in ("UNDERTAKING", "EXAM_REGISTRATION_PROOF"):
-        # The Manual ties both to complete course equivalence, and the achievement
-        # says whether that is what is sought.
+    if document.code == "EXAM_REGISTRATION_PROOF":
+        # The Manual ties the examination registration to complete course
+        # equivalence, and the achievement says whether that is what is sought.
         return achievement.seeks_full_course_equivalence
+    if document.code == "WORK_DESCRIPTION":
+        return None  # "if applicable": only the student knows whether one exists
     return None
 
 

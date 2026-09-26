@@ -153,10 +153,17 @@ def points_read(client: TestClient, handle: str, standing: dict) -> dict[str, di
     return {point["code"]: point for point in response.json()["verification_points"]}
 
 
+# What a draft must state to be sent at all since 26 September 2026: the benefit's
+# CGPA bar, the year it opens in and the indiscipline question are read off the
+# standing, and a blank one stops the send (src/eligibility/gate.py). Attendance
+# and backlogs are not bars here, so they can still be left blank.
+SENDABLE = {"cgpa": 7.6, "year_of_study": 3, "has_indiscipline_record": False}
+
+
 class TestOnlyAgreementSettles:
     def test_a_value_the_student_left_blank_settles_nothing(self, client: TestClient) -> None:
-        points = points_read(client, "sc-settle-1", {"cgpa": 7.6})
-        for code in CODES:
+        points = points_read(client, "sc-settle-1", dict(SENDABLE))
+        for code in ("record:ATTENDANCE_FLOOR", "record:ACTIVE_BACKLOGS_ZERO"):
             assert not points[code].get("settled_by"), code
 
     def test_agreement_still_settles(self, client: TestClient) -> None:
@@ -173,10 +180,11 @@ class TestOnlyAgreementSettles:
             assert points[code]["settled_by"] == DEMO_RECORD, code
 
     def test_a_figure_that_is_not_a_number_is_not_a_500(self, client: TestClient) -> None:
-        standing = {"year_of_study": "third", "active_backlogs": "none",
-                    "rpl_applications_this_term": [1]}
+        standing = {**SENDABLE, "attendance_excluding_bonus": "high",
+                    "active_backlogs": "none", "rpl_applications_this_term": [1]}
         points = points_read(client, "sc-settle-3", standing)
-        assert not points["record:SENIOR_YEAR_ONLY"].get("settled_by")
+        assert not points["record:ATTENDANCE_FLOOR"].get("settled_by")
+        assert not points["record:ACTIVE_BACKLOGS_ZERO"].get("settled_by")
 
 
 FIRST = UNSTOP_RECORD

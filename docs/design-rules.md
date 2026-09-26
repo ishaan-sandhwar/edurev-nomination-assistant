@@ -68,12 +68,25 @@ These are not preferences. Code that breaks one is wrong.
 6. **Every terminal action requires explicit human confirmation.**
 7. **Prediction output is remediation guidance, never discouragement.** "Adding X raises the
    likelihood", never "do not apply". The system must not become a self-fulfilling filter.
+   *Changed 26 September 2026 by the supervising faculty:* Heads of Department were receiving
+   nominations from students who miss a published bar - a CGPA of 3.5 on a category that
+   needs 5.0. A nomination that misses a **published eligibility bar** can no longer be saved
+   or sent, and the student is told which bar, their own figure and what the bar needs
+   (`src/eligibility/gate.py`). Only bars the Manual publishes stop anything, and only where
+   it leaves no discretion; where it does - an internship of outstanding quality below 6.0,
+   attendance measured at the end of the term, an organisation the University approved
+   instead of 80G - the student is warned and nothing is stopped. A figure the student's
+   profile leaves blank stops the nomination too when a bar reads it, so a blank CGPA is not a
+   way past the bar. Prediction output (Stage D) is unchanged: remediation, never
+   discouragement. Rule 1 is unchanged: a nomination that clears every bar still goes to a
+   person, and one that is stopped was never in anyone's queue.
 8. **Flags attach to documents, not to people.** No warning is associated with a named student
    in any output or log meant for human eyes.
 
 Rules 1, 2, 7 and 8 are enforced by tests that read every string a module can emit —
 `TestHardRules` in `tests/test_eligibility.py`, `test_review.py`, `test_extraction.py`,
-`test_agent.py` and `test_api.py`.
+`test_agent.py` and `test_api.py`; the eligibility check's own sentences are read by
+`TestWording` in `tests/test_gate.py`.
 
 ---
 
@@ -166,6 +179,52 @@ explicit reason for each one they do not.
 
 **No ML here.** The thresholds are published and exact; a model would introduce error where
 none exists.
+
+**Stopping a nomination that misses a published bar (26 September 2026).** Asked for by the
+supervising faculty (§2, rule 7 as changed). `src/eligibility/gate.py` reads the engine's
+result for the claimed category and returns *reasons*, which stop the nomination, and
+*cautions*, which do not.
+
+- **Stops:** the CGPA floors (Grade Upgradation and RPL 5.0, Projects 6.0, complete NPTEL
+  equivalence 7.0, the 10% Attendance Benefit 7.5), Duty Leave's 60% attendance, 65%
+  attendance for duty leave asked with a Project or Internship, the year of study (Attendance
+  Benefit; Duty Leave for a competitive exam), an indiscipline record (Attendance Benefit,
+  Duty Leave), the RPL cap and window, Grade Upgradation after the final mark sheet, family
+  business revenue, Community Service under 80 hours, and Grade Upgradation for a qualified
+  recruitment exam, a full-term paid internship or an industry grade assessment - which the
+  Manual (p.25) sends to UMS, Placement Services, Special Academic Benefit (the author's
+  decision, 26 September 2026).
+- **Warns only, because the Manual leaves room:** Internship CGPA below 6.0 (committee's
+  discretion for outstanding quality), the Attendance Benefit's 65% (measured by the end of
+  the term), Revenue attendance below 60% (only the attendance relaxations go), revenue under
+  the lowest slab (slabs are read on verified revenue, proven after an ongoing venture
+  registers - Figure 3), not sitting the end-term exam (an obligation after registering, not
+  an eligibility item), Grade Upgradation through revenue below CGPA 5.0 (criteria.md §12
+  item 9), RPL below CGPA 5.0 for a first-year student claiming a CPE course (the Manual's
+  second route asks no CGPA), hackathon participation for Grade Upgradation (only positions
+  are tabled), no 80G ("or otherwise university-approved"), geo-tagged photographs (a
+  document, not a bar), more than three days of Duty Leave for an exam (a cap on what is
+  granted).
+- **Re-read against the Manual, page by page, the same day.** The first cut stopped revenue
+  under Rs 5,000 and "not sitting the end-term exam"; neither is in the Manual's eligibility
+  for Revenue Generation, and both are now cautions.
+- **Blank figures:** a blank standing figure a bar reads (CGPA, attendance, year,
+  indiscipline) stops the nomination; a claim figure no document gave does not - it stays
+  "more information needed" for the reviewer, as before.
+- **Where it is enforced:** the category tiles (`POST /api/categories/open`, standing only,
+  student session, prepare rate bucket, nothing stored), the claim form (Save is off and the
+  reason is beside it), and the send itself - `POST /api/nominations/{id}/actions` refuses a
+  student's `submit` with 409 on the server's own reading of the sealed draft. An empty
+  payload is judged on the standing it carries, which is none.
+- **Limit, stated plainly:** until the University's record is read (a UMS read, or the grade
+  card uploaded and read), the standing is what the student typed. A student who types a
+  false CGPA passes the check; the Committee's record check still compares it with UMS.
+
+Three encodings were corrected on the way, because the check made them matter: Duty Leave's
+first-year bar applied to every duty leave (the Manual puts it on the competitive-exam row
+only), Duty Leave did not read the indiscipline bar at all, and the "lowest" revenue slab was
+the first printed row (Rs 1,25,001) rather than the smallest (Rs 5,000). The three-year
+programme rule for the Attendance Benefit (final year only) is now read too.
 
 ### Stage C — course mapping
 

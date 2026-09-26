@@ -93,6 +93,7 @@ from src.discovery.use import (
     should_discover,
 )
 from src.eligibility.constants import CATEGORY_LABELS
+from src.eligibility.gate import CANNOT_SUBMIT, check_stored
 from src.extraction.cache import ExtractionCache, content_hash
 from src.extraction.dossier import dossier_to_fields, extract_dossier
 from src.extraction.links import read_link_annotations
@@ -2106,6 +2107,25 @@ def act_on_nomination(
 
     if not request.confirm:
         raise HTTPException(status_code=400, detail=CONFIRMATION_REQUIRED)
+
+    # A nomination that misses a published bar does not reach a reviewer (design
+    # rules §2, rule 7, as changed on 26 September 2026). Read from the eligibility
+    # this server sealed into the draft, not from anything in this request, and
+    # checked on every send - a first submission, one after a return, and one sent
+    # back from hold - because the draft may have been edited in between.
+    if request.action is Action.SUBMIT and session.role is Role.STUDENT:
+        held = store.get(nomination_id)
+        if held is not None:
+            gate = check_stored(held.category, held.payload)
+            if not gate.can_apply:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "message": CANNOT_SUBMIT,
+                        "needs": "eligibility",
+                        "reasons": [reason.to_json() for reason in gate.reasons],
+                    },
+                )
 
     # Checked on submission only, and only for the student sending it. A reviewer
     # acting on the same nomination is not the person being asked to declare

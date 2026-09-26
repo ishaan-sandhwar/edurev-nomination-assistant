@@ -427,6 +427,19 @@ Overall Duty Leave range across the framework: **30–150 hours** (benefits tabl
    UMS application itself, as the "nomination form" turned out to be (§14 item 5).
    Not in any checklist until that is known; an uploaded exam application form
    answers NPTEL's examination-registration row, the one row whose words it fits.
+9. **Grade Upgradation through revenue, below CGPA 5.0** (found re-reading the manual,
+   26 September 2026). Revenue Generation's eligibility says "There is no minimum CGPA
+   requirement for availing Academic benefits" (p.5), but its Grade Upgradation row reads
+   "As per Grade Upgradation Criteria Sheet" (p.6), and that sheet says "A minimum CGPA of
+   5.0 is required to avail the grade-up benefits" (p.22). Whether a student below 5.0
+   with more than ₹25,000 of revenue can take Grade Upgradation is not stated. Raised as a
+   flag for the committee and a caution for the student; nothing is stopped on it.
+10. **Unpaid internships at small private companies** (found the same day). The
+    organisation table (p.16) gives micro/startup (< ₹5 Cr) and small (₹5–50 Cr) private
+    companies "Benefit as per above table (only if stipend)", while the benefit table's
+    "No Stipend" rows (p.13–14) give a Local/Startup/NGO internship "Full Marks in 1 CA".
+    An unpaid internship at a startup is granted a benefit by one table and none by the
+    other.
 
 ---
 
@@ -451,6 +464,14 @@ Overall Duty Leave range across the framework: **30–150 hours** (benefits tabl
 | 10% Attendance checklist | One generic row saying the guide publishes no list | **Transcribed** (23 Sep 2026) — the exam list and the activity list of §10, chosen by "for a competitive exam?", both shown until it is answered |
 | Duty Leave checklist | Seven rows | **Transcribed** (23 Sep 2026) — result card or answer key, proof of preparation, proof of achievement added from §11 |
 | Revenue undertaking | Not in the checklist | **New** (23 Sep 2026) — asked for when the revenue stated is above ₹1,25,000 (course equivalence), listed when no amount is stated |
+| Projects checklist | Position certificate and host tier (I / II / III), labelled published | **Corrected** (26 Sep 2026, manual re-read) — both came from the Grade Upgradation hackathon table; the Projects section names neither. Project details (Figure 5) is the published row |
+| NPTEL undertaking | Asked only for complete equivalence | **Corrected** (26 Sep 2026) — eligibility item 5 asks every claim for the undertaking with proof of registration and completion; only the examination registration follows complete equivalence |
+| Duty Leave checklist | One list, the union of all three kinds | **Split** (26 Sep 2026) — exam: admit card, result card, travel; national/international event: preparation, achievement, travel, parent consent, undertaking, geo-tagged photos; LPU NEST: parent consent, undertaking, geo-tagged photos, University ID card |
+| Community Service report | Not in the checklist | **New** (26 Sep 2026) — report with activity details, beneficiaries and outcomes (important notes 1-2, Figure 9) |
+| Community Service organisation | "Must be 80G-registered" reported as unmet on a "no" | **Corrected** (26 Sep 2026) — 80G or University-recognised; a "no" is a note for the committee |
+| Revenue proofs | Client invoices provisional, no salary slips | **Corrected** (26 Sep 2026) — Figure 3 names client conversation and salary slips among the proofs |
+| Internship report | "Description of work", derived | **Corrected** (26 Sep 2026) — Figure 6 names the internship report or work summary, "if applicable" |
+| Grade Upgradation rows 7-9 | Flagged only | **Stopped** (26 Sep 2026, author's decision) — applied for in UMS, Placement Services, Special Academic Benefit |
 
 ---
 

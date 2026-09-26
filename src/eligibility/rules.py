@@ -18,6 +18,7 @@ from datetime import date, timedelta
 
 from src.eligibility.constants import (
     ATTENDANCE_BENEFIT_MAX_PERCENT,
+    ATTENDANCE_BENEFIT_PRE_FINAL_MIN_PROGRAMME_YEARS,
     ATTENDANCE_FLOOR_DUTY_LEAVE_BENEFIT,
     ATTENDANCE_FLOOR_EXCL_BONUS,
     ATTENDANCE_FLOOR_EXCL_BONUS_AND_DL,
@@ -30,10 +31,14 @@ from src.eligibility.constants import (
     PROJECTS_MAX_CA_EQUIVALENCE,
     PROJECTS_MAX_COURSE_EQUIVALENCE,
     REVENUE_BENEFITS_MAY_NOT_STACK,
+    REVENUE_GRADE_UP_CGPA_UNSTATED,
+    REVENUE_GRADE_UPGRADATION_MIN_INR,
     REVENUE_PROOF_DAYS_BEFORE_LAST_TEACHING_DAY,
     REVENUE_SLAB_OVERLAP,
     REVENUE_SLABS,
     RPL_APPLICATION_WINDOW_WEEKS,
+    RPL_CPE_COURSE_PREFIXES,
+    RPL_CPE_MIN_PRIOR_PERCENTAGE,
     RPL_MAX_APPLICATIONS_PER_TERM,
     RPL_MAX_EXEMPTED_COURSES,
     RPL_REQUIRED_EXAM_GRADE,
@@ -265,11 +270,25 @@ def _duty_leave_attendance_requirement(
     )
 
 
+def attendance_benefit_opens_at_year(programme_duration_years: int) -> int:
+    """The first year of study the 10% Attendance Benefit is open in.
+
+    Pre-final or final year for a programme longer than three years, otherwise the
+    final year only (criteria.md §10). The constant was transcribed on 26 August and
+    never read, so a three-year programme's second year was reported as eligible.
+    """
+    if programme_duration_years > ATTENDANCE_BENEFIT_PRE_FINAL_MIN_PROGRAMME_YEARS:
+        return programme_duration_years - 1
+    return programme_duration_years
+
+
 def _is_pre_final_or_final_year(profile: StudentProfile) -> bool | None:
-    """True when the student is in the last two years of the programme."""
+    """True when the student is in a year the 10% Attendance Benefit is open in."""
     if profile.year_of_study is None:
         return None
-    return profile.year_of_study >= profile.programme_duration_years - 1
+    return profile.year_of_study >= attendance_benefit_opens_at_year(
+        profile.programme_duration_years
+    )
 
 
 # --------------------------------------------------------------------------
@@ -289,6 +308,11 @@ def revenue_slabs_for(amount: float) -> list[tuple[int, int | None, str]]:
         for lower, upper, benefit in REVENUE_SLABS
         if amount >= lower and (upper is None or amount <= upper)
     ]
+
+
+def lowest_revenue_slab() -> tuple[int, int | None, str]:
+    """The published slab with the smallest floor: where Revenue Generation starts."""
+    return min(REVENUE_SLABS, key=lambda slab: slab[0])
 
 
 def _revenue_deadline_flag(achievement: Achievement) -> Flag:
@@ -358,7 +382,10 @@ def rule_revenue_generation(profile: StudentProfile, achievement: Achievement) -
     flags: list[Flag] = []
 
     amount = achievement.revenue_amount_inr
-    lowest_slab_floor, _, lowest_slab_benefit = REVENUE_SLABS[0]
+    # REVENUE_SLABS is printed largest first, so the lowest slab is the one with the
+    # smallest floor, not the first row - reading row 0 quoted Rs 1,25,001 as the
+    # point where Revenue Generation starts.
+    lowest_slab_floor, _, lowest_slab_benefit = lowest_revenue_slab()
 
     if amount is None:
         requirements.append(
@@ -409,6 +436,15 @@ def rule_revenue_generation(profile: StudentProfile, achievement: Achievement) -
             if len(matches) > 1:
                 flags.append(REVENUE_SLAB_OVERLAP)
                 flags.append(REVENUE_BENEFITS_MAY_NOT_STACK)
+            # The Grade Upgradation slab defers to the Grade Upgradation sheet, whose
+            # CGPA floor the revenue rules say does not apply (criteria.md §12 item 9).
+            grade_up_floor = MIN_CGPA[Category.GRADE_UPGRADATION]
+            if (
+                any(lower == REVENUE_GRADE_UPGRADATION_MIN_INR for lower, _, _ in matches)
+                and profile.cgpa is not None
+                and profile.cgpa < grade_up_floor
+            ):
+                flags.append(REVENUE_GRADE_UP_CGPA_UNSTATED)
 
     if achievement.last_teaching_day is not None:
         flags.append(_revenue_deadline_flag(achievement))
@@ -424,6 +460,11 @@ def rule_revenue_generation(profile: StudentProfile, achievement: Achievement) -
 # --------------------------------------------------------------------------
 # Recognition of Prior Learning
 # --------------------------------------------------------------------------
+
+
+def _is_cpe_course(course_code: str) -> bool:
+    """True for a CPE course (PES, PEL, PEV, PEA), the ones with a route of their own."""
+    return course_code.strip().upper().startswith(RPL_CPE_COURSE_PREFIXES)
 
 
 def rule_recognition_of_prior_learning(
@@ -502,6 +543,23 @@ def rule_recognition_of_prior_learning(
                     source=f"{GUIDE}, Recognition of Prior Learning",
                 )
             )
+
+    # criteria.md §7, "Additional eligibility for CPE courses": a first-year student
+    # with 80% in a relevant subject in Class 10, Class 12 or graduation "may also be
+    # considered eligible" for a CPE course - a route the Manual states without a
+    # CGPA, which a first-term student does not yet have. The CGPA check above still
+    # reports what it found; this says the other route exists, and the eligibility
+    # check (gate.py) does not stop the nomination on the CGPA while it does.
+    if _is_cpe_course(achievement.claimed_course_code) and profile.year_of_study == 1:
+        requirements.append(
+            advisory(
+                "RPL_CPE_FIRST_YEAR_PATH",
+                "First-year route for a CPE course",
+                f"A first-year student with {RPL_CPE_MIN_PRIOR_PERCENTAGE:.0f}% or more in a "
+                "relevant subject in Class 10, Class 12 or graduation may also be "
+                "considered for a CPE course; the Manual states that route without a CGPA.",
+            )
+        )
 
     requirements.append(
         advisory(
@@ -634,10 +692,16 @@ def rule_projects(profile: StudentProfile, achievement: Achievement) -> RuleOutp
     benefits = [
         f"Course equivalence in up to {PROJECTS_MAX_COURSE_EQUIVALENCE} courses",
         f"CA equivalence in up to {PROJECTS_MAX_CA_EQUIVALENCE} courses",
+        "10% attendance relaxation or 30 hours of Duty Leave",
     ]
+    # Until 26 September 2026 these said a position and a host tier (I / II / III)
+    # decide the benefit. Both came from the Grade Upgradation hackathon table; the
+    # Manual's Projects section has neither (docs/criteria.md §5).
     advisories = [
-        "Position in the event matters: participation alone does not attract a benefit.",
-        "The host institution's tier (I / II / III) affects the benefit granted.",
+        "The Standing Committee may recommend one or more benefits, based on the "
+        "nature, scope, outcomes and impact of the project.",
+        "A project that takes class hours needs the Standing Committee's permission "
+        "beforehand for Duty Leave.",
     ]
     return requirements, benefits, advisories, []
 
@@ -774,17 +838,17 @@ def rule_attendance_benefit(profile: StudentProfile, achievement: Achievement) -
     ]
 
     senior = _is_pre_final_or_final_year(profile)
+    opens_at_year = attendance_benefit_opens_at_year(profile.programme_duration_years)
     if senior is None:
         requirements.append(
             _unknown(
                 "SENIOR_YEAR_ONLY",
                 "Pre-final or final year of study",
                 "Year of study",
-                threshold=f"yr {profile.programme_duration_years - 1}+",
+                threshold=f"yr {opens_at_year}+",
             )
         )
     else:
-        opens_at_year = profile.programme_duration_years - 1
         requirements.append(
             Requirement(
                 code="SENIOR_YEAR_ONLY",
@@ -839,7 +903,8 @@ def rule_attendance_benefit(profile: StudentProfile, achievement: Achievement) -
 
 
 def rule_duty_leave(profile: StudentProfile, achievement: Achievement) -> RuleOutput:
-    """Duty Leave: attendance floor, first-year bar, competitive-exam day cap."""
+    """Duty Leave: attendance floor, conduct bar, first-year bar and day cap for exams."""
+    condition = "the duty leave is for a competitive examination"
     requirements = [
         cgpa_requirement(profile, Category.DUTY_LEAVE),
         attendance_requirement(
@@ -847,31 +912,72 @@ def rule_duty_leave(profile: StudentProfile, achievement: Achievement) -> RuleOu
             ATTENDANCE_FLOOR_EXCL_BONUS_AND_DL,
             "excluding bonus and duty leave",
         ),
+        # criteria.md §11, eligibility item 2. Missing until 26 September 2026, when
+        # the eligibility check began stopping nominations and every published bar
+        # had to be one it reads.
+        flag_requirement(
+            "NO_INDISCIPLINE",
+            "No indiscipline record",
+            profile.has_indiscipline_record,
+            met_when=False,
+            met_detail="No indiscipline record on file.",
+            unmet_detail=(
+                "An indiscipline record on file bars Duty Leave. Other categories are "
+                "unaffected by it."
+            ),
+            field_label="Indiscipline record",
+        ),
     ]
 
-    if profile.year_of_study is None:
-        requirements.append(_unknown(
+    # The Manual's table puts "not for first-year students" on the competitive-exam
+    # row alone. National and international events and LPU NEST recruitment carry no
+    # such condition, so a first-year student attending one is not barred by it.
+    first_year_description = "Not a first-year student"
+    first_year_threshold = f"yr {DUTY_LEAVE_MIN_YEAR_OF_STUDY}+"
+    if not achievement.is_competitive_exam:
+        requirements.append(
+            Requirement(
+                code="NOT_FIRST_YEAR",
+                description=first_year_description,
+                status=RequirementStatus.NOT_APPLICABLE,
+                detail=f"Applies only when {condition}.",
+                applies_when=condition,
+                threshold=first_year_threshold,
+                observed=(
+                    f"yr {profile.year_of_study}"
+                    if profile.year_of_study is not None
+                    else COLUMN_ABSENT
+                ),
+                gap=GAP_NOT_APPLICABLE,
+            )
+        )
+    elif profile.year_of_study is None:
+        requirements.append(
+            _unknown(
                 "NOT_FIRST_YEAR",
-                "Not a first-year student",
+                first_year_description,
                 "Year of study",
-                threshold=f"yr {DUTY_LEAVE_MIN_YEAR_OF_STUDY}+",
-            ))
+                applies_when=condition,
+                threshold=first_year_threshold,
+            )
+        )
     else:
         satisfied = profile.year_of_study >= DUTY_LEAVE_MIN_YEAR_OF_STUDY
         requirements.append(
             Requirement(
                 code="NOT_FIRST_YEAR",
-                description="Not a first-year student",
+                description=first_year_description,
                 status=RequirementStatus.MET if satisfied else RequirementStatus.UNMET,
                 detail=(
                     f"Year {profile.year_of_study}."
                     if satisfied
                     else (
-                        "Duty leave opens from the second year of study. It becomes available "
-                        "next academic year."
+                        "Duty leave for a competitive examination opens from the second "
+                        "year of study. It becomes available next academic year."
                     )
                 ),
-                threshold=f"yr {DUTY_LEAVE_MIN_YEAR_OF_STUDY}+",
+                applies_when=condition,
+                threshold=first_year_threshold,
                 observed=f"yr {profile.year_of_study}",
                 gap=(
                     GAP_SATISFIED
@@ -886,7 +992,6 @@ def rule_duty_leave(profile: StudentProfile, achievement: Achievement) -> RuleOu
     cap_description = (
         f"At most {DUTY_LEAVE_MAX_DAYS_COMPETITIVE_EXAM:.0f} days for a competitive examination"
     )
-    condition = "the duty leave is for a competitive examination"
     advisories: list[str] = []
     days = achievement.duty_leave_days_requested
 
@@ -946,6 +1051,45 @@ def rule_duty_leave(profile: StudentProfile, achievement: Achievement) -> RuleOu
 # --------------------------------------------------------------------------
 
 
+def _organisation_requirement(achievement: Achievement) -> Requirement:
+    """The organisation must be 80G-eligible or approved by the University (§9, item 1).
+
+    A "no" to 80G is not a gap: the Manual accepts "other organizations approved by
+    the University", which only the committee can confirm. Until 26 September 2026
+    a "no" was reported as unmet with the words "must be 80G-registered".
+    """
+    # "Recognised" rather than the Manual's "approved": no text this engine emits
+    # uses an approval word (design rules §2, rule 1; TestHardRules).
+    description = "Organisation is 80G-registered or recognised by the University"
+    registered = achievement.organization_has_80g_registration
+    if registered is None:
+        return _unknown(
+            "ORG_80G_REGISTERED", description, "80G registration status", threshold="yes"
+        )
+    if registered:
+        return Requirement(
+            code="ORG_80G_REGISTERED",
+            description=description,
+            status=RequirementStatus.MET,
+            detail="80G registration recorded for the organisation.",
+            threshold="yes",
+            observed="80G",
+            gap=GAP_SATISFIED,
+        )
+    return Requirement(
+        code="ORG_80G_REGISTERED",
+        description=description,
+        status=RequirementStatus.ADVISORY,
+        detail=(
+            "Not 80G-registered. The organisation counts if the University recognises "
+            "it, which the committee confirms."
+        ),
+        threshold="yes",
+        observed="not 80G",
+        gap=GAP_NOTE,
+    )
+
+
 def rule_community_service(profile: StudentProfile, achievement: Achievement) -> RuleOutput:
     """Community Service: hours threshold, 80G registration, geo-tagged evidence."""
     requirements = [cgpa_requirement(profile, Category.COMMUNITY_SERVICE)]
@@ -985,20 +1129,7 @@ def rule_community_service(profile: StudentProfile, achievement: Achievement) ->
             )
         )
 
-    requirements.append(
-        flag_requirement(
-            "ORG_80G_REGISTERED",
-            "Organisation is registered under section 80G",
-            achievement.organization_has_80g_registration,
-            met_when=True,
-            met_detail="80G registration recorded for the organisation.",
-            unmet_detail=(
-                "Hours must be served with an 80G-registered organisation. Registration can be "
-                "checked on the income tax exemption registry."
-            ),
-            field_label="80G registration status",
-        )
-    )
+    requirements.append(_organisation_requirement(achievement))
     requirements.append(
         flag_requirement(
             "GEOTAGGED_EVIDENCE",

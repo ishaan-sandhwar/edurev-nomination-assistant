@@ -227,6 +227,18 @@ REVENUE_BENEFITS_MAY_NOT_STACK: Final[Flag] = Flag(
     source=f"{CRITERIA} §12, item 4",
 )
 
+REVENUE_GRADE_UP_CGPA_UNSTATED: Final[Flag] = Flag(
+    kind=FlagKind.GUIDE_DISCREPANCY,
+    code="REVENUE_GRADE_UP_CGPA_UNSTATED",
+    message=(
+        "Revenue Generation sets no minimum CGPA, but its Grade Upgradation benefit is "
+        "granted 'as per Grade Upgradation Criteria Sheet', and that sheet asks for a CGPA "
+        "of 5.0. Whether a student below 5.0 can take Grade Upgradation through revenue "
+        "is not stated."
+    ),
+    source=f"{CRITERIA} §12, item 9",
+)
+
 ATTENDANCE_CAP_CONFLICT: Final[Flag] = Flag(
     kind=FlagKind.GUIDE_DISCREPANCY,
     code="ATTENDANCE_CAP_CONFLICT",

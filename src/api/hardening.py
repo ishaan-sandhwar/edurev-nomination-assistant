@@ -332,7 +332,13 @@ BUCKETS: tuple[tuple[frozenset[str], re.Pattern[str], Bucket], ...] = (
         ),
         Bucket("model", 20, 60),
     ),
-    (frozenset({"POST"}), re.compile(r"^/api/prepare$"), Bucket("prepare", 120, 60)),
+    # Asked again as the student changes their standing, so it shares the bucket of
+    # the other pure evaluation rather than the write bucket its method would pick.
+    (
+        frozenset({"POST"}),
+        re.compile(r"^/api/(prepare|categories/open)$"),
+        Bucket("prepare", 120, 60),
+    ),
     (frozenset({"GET"}), re.compile(r"^/api/research/"), Bucket("research", 120, 60)),
     # A report is built in memory from every nomination in reach; a few a minute is
     # a person downloading, hundreds is somebody copying the database out.

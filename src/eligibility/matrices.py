@@ -684,6 +684,10 @@ def grade_up_benefit(
     for row in rows:
         if needle and needle in row.level.lower():
             return row, _row_flags(row)
+    if rows and all(row.kind is BenefitKind.PLACEMENT_SERVICES_ROUTE for row in rows):
+        # Every row of this route goes through Placement Services, so where it is
+        # applied for does not wait on the level being named.
+        return None, (PLACEMENT_SERVICES_ROUTE_FLAG,)
     if category is GradeUpCategory.HACKATHON:
         return None, (PARTICIPATION_EARNS_NOTHING,)
     return None, ()
