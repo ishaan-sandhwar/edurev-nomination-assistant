@@ -59,6 +59,8 @@ MACHINE_READABLE_CODES: frozenset[str] = frozenset(
         "GEOTAGGED_PHOTOS",
         "PUBLICATION_PROOF",
         "PATENT_PROOF",
+        "PRIOR_LEARNING_EVIDENCE",
+        "REGISTRATION_PROOF",
     }
 )
 

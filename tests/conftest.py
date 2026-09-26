@@ -46,6 +46,8 @@ OUTBOUND_GATES = (
     # The research engine searches the web and loads the local model to read what
     # it finds (src/research/lookup.py).
     "CREDENTIAL_RESEARCH",
+    # Loads the local model to read an exam document's title (src/extraction/exams.py).
+    "EXAM_TITLE_MODEL",
 )
 
 

@@ -524,3 +524,40 @@ class TestTheManualsLists:
 
         mapped = set().union(*DOCUMENT_TYPE_TO_CHECKLIST_CODES.values())
         assert mapped == set(MACHINE_READABLE_CODES)
+
+
+class TestAReadDocumentAnswersEachRowItIs:
+    """Found on 26 Sep: an Infosys course certificate on a Recognition of Prior
+    Learning claim was read correctly and left the packet at "0 of 2 files"."""
+
+    @staticmethod
+    def read_codes(document_type):
+        from src.extraction.pipeline import supplied_document_codes
+        from src.extraction.schema import Extraction, ExtractionRoute
+
+        reading = Extraction(
+            document_id="doc", route=ExtractionRoute.TEXT_LAYER, document_type=document_type
+        )
+        return supplied_document_codes([reading])
+
+    def test_a_course_certificate_is_rpl_evidence(self):
+        from src.extraction.schema import DocumentType
+
+        category = Category.RECOGNITION_OF_PRIOR_LEARNING
+        result = missing_documents(
+            category,
+            Achievement(category=category),
+            supplied_codes=self.read_codes(DocumentType.MOOC_CERTIFICATE),
+        )
+        assert "PRIOR_LEARNING_EVIDENCE" in {document.code for document in result.read}
+
+    def test_an_exam_application_form_is_registration_proof(self):
+        from src.extraction.schema import DocumentType
+
+        category = Category.ATTENDANCE_BENEFIT_10_PERCENT
+        result = missing_documents(
+            category,
+            Achievement(category=category),
+            supplied_codes=self.read_codes(DocumentType.APPLICATION_FORM),
+        )
+        assert "REGISTRATION_PROOF" in {document.code for document in result.read}

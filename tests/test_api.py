@@ -727,7 +727,9 @@ class TestBadgeLinkRelevance:
         from src.extraction.schema import DocumentType
 
         codes = DOCUMENT_TYPE_TO_CHECKLIST_CODES[DocumentType.APPLICATION_FORM]
-        assert codes == {"EXAM_REGISTRATION_PROOF"}
+        # Proof of registering - NPTEL's row, and the Attendance benefit's row for an
+        # exam (added 26 September 2026) - and never the admit card.
+        assert codes == {"EXAM_REGISTRATION_PROOF", "REGISTRATION_PROOF"}
         assert "ADMIT_CARD" not in codes
 
     def test_should_discover_ignores_admit_cards_and_administrative_docs(self) -> None:

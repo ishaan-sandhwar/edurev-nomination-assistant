@@ -181,6 +181,81 @@ class TestATitleIsNotALabel:
             assert not reads_as_a_label(title), title
 
 
+class TestWhatATitleIsWrittenIn:
+    """Found on 26 Sep: "Programming Using C++" was read, drafted and described as
+    "Programming Using C" - the title's characters held no "+"."""
+
+    def test_a_title_keeps_its_marks(self) -> None:
+        springboard = (
+            "The certificate is awarded to\nAsha Verma\nfor successfully completing the course\n"
+            "Programming Using C++\non August 28, 2025\n"
+        )
+        assert read(springboard)["role"] == "Programming Using C++"
+        assert read("Course Name: C# Fundamentals\n")["role"] == "C# Fundamentals"
+        assert read("Course: Node.js and Express\n")["role"] == "Node.js and Express"
+        assert read("Training: AI & ML Bootcamp\n")["role"] == "AI & ML Bootcamp"
+        subtitled = read("Course Name: Python: From Zero to Hero\n")["role"]
+        assert subtitled == "Python: From Zero to Hero"
+
+    def test_a_role_keeps_them_too(self) -> None:
+        role = read("You worked with us as a C++ Developer Intern\n")["role"]
+        assert role == "C++ Developer Intern"
+
+    def test_the_end_of_a_sentence_is_not_the_title(self) -> None:
+        assert read("Course: Python Basics. Awarded to Asha Verma\n")["role"] == "Python Basics"
+        assert read("Course: Data Structures - \n")["role"] == "Data Structures"
+
+
+class TestGlyphsAFontDrewAsOne:
+    def test_an_unmapped_ligature_is_written_out(self) -> None:
+        from src.extraction.pipeline import mend_glyphs
+
+        assert mend_glyphs("The certi\x00cate is awarded to") == "The certificate is awarded to"
+        assert mend_glyphs("Head O\x00ce, work\x00ow") == "Head Office, workflow"
+        assert mend_glyphs("ﬁrst and ﬂow") == "first and flow"
+        assert mend_glyphs("a \x00 b") == "a  b"
+
+    def test_a_mended_page_reads_its_phrases(self) -> None:
+        text = "The certi\x00cate is awarded to\nAsha Verma\nfor completing"
+        from src.extraction.pipeline import mend_glyphs
+
+        assert read(mend_glyphs(text))["holder_name"] == "Asha Verma"
+
+
+class TestACertificatesOwnDate:
+    MOOC = TypeDecision(DocumentType.MOOC_CERTIFICATE, ROUTE_KEYWORD, 0.9)
+    OFFER = TypeDecision(DocumentType.INTERNSHIP_OFFER_LETTER, ROUTE_KEYWORD, 0.9)
+
+    def dated(self, text: str, decision: TypeDecision) -> str | None:
+        found = read_generic(text, decision).get("end_date")
+        return found[0] if found else None
+
+    def test_month_first_after_completing(self) -> None:
+        text = "for successfully completing the course\nProgramming Using C++\non August 28, 2025\n"
+        assert self.dated(text, self.MOOC) == "August 28, 2025"
+
+    def test_issued_on_with_a_weekday(self) -> None:
+        text = "Awarded to Asha Verma\nIssued on: Thursday, August 28, 2025\n"
+        assert self.dated(text, self.MOOC) == "August 28, 2025"
+
+    def test_ordinals_and_commas_are_tidied_for_the_parser(self) -> None:
+        from src.extraction.pipeline import tidy_date
+        from src.extraction.security import parse_date
+
+        assert tidy_date("28th August, 2025") == "28 August 2025"
+        assert tidy_date("Aug. 28, 2025") == "Aug 28, 2025"
+        for printed in ("August 28, 2025", "28 August 2025", "Aug 28 2025", "Sep 1, 2025"):
+            assert parse_date(tidy_date(printed)) is not None, printed
+
+    def test_an_offer_letters_issue_date_is_not_when_the_work_ends(self) -> None:
+        text = "Offer of internship\nIssued on: 2 June 2025\nWe are pleased to offer you\n"
+        assert self.dated(text, self.OFFER) is None
+
+    def test_a_to_date_is_still_the_end(self) -> None:
+        text = "Internship from 1 June 2025 to 31 July 2025. Completed on 5 August 2025."
+        assert self.dated(text, self.MOOC) == "31 July 2025"
+
+
 class TestLinearTime:
     def test_whitespace_collapses_to_one_character_per_run(self) -> None:
         assert collapse_whitespace("a  \t b\r\n\n   c\n") == "a b\nc\n"
@@ -190,3 +265,10 @@ class TestLinearTime:
             started = time.perf_counter()
             read(text)
             assert time.perf_counter() - started < LINEAR_BUDGET_S
+
+    def test_many_completed_lines_read_in_linear_time(self) -> None:
+        mooc = TypeDecision(DocumentType.MOOC_CERTIFICATE, ROUTE_KEYWORD, 0.9)
+        text = ("completed the course on and on\n" * 5_000) + "C++" * 2_000
+        started = time.perf_counter()
+        read_generic(text, mooc)
+        assert time.perf_counter() - started < LINEAR_BUDGET_S

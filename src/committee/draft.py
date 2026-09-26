@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from src.committee import local_polish
 from src.committee.polish import ungrounded
 from src.eligibility.constants import CATEGORY_LABELS
+from src.extraction.exams import EXAM_DOCUMENT_TYPES
 from src.schemas import Category
 
 logger = logging.getLogger(__name__)
@@ -71,6 +72,11 @@ DOCUMENT_LABELS: dict[str, str] = {
     "geotagged_photo": "geo-tagged photograph",
 }
 
+# An exam's own documents. Their ``role`` holds the exam and paper ("GATE 2027 -
+# Data Science and Artificial Intelligence (DA)", src/extraction/exams.py), and the
+# institute on them organises the exam rather than issuing anything.
+EXAM_KINDS: frozenset[str] = frozenset(kind.value for kind in EXAM_DOCUMENT_TYPES)
+
 # Read for what was paid, never for what was achieved. The payee on a receipt is
 # often the certificate's own issuer, so a draft made from one would present the
 # receipt as the achievement, "issued by" whoever took the fee.
@@ -84,6 +90,7 @@ Rules:
 numbers that are not in the facts.
 - The title names the achievement itself, for example the course or the role and who \
 issued it. At most 12 words.
+- Where an exam is given, the title is that exam exactly as given, unchanged.
 - The description is one or two plain sentences saying what the achievement is, who \
 issued it and when, where those facts are given.
 - Never include a person's name.
@@ -223,7 +230,11 @@ def facts(readings: list[Reading]) -> str:
         for name in FACT_FIELDS:
             value = _field(reading, name)
             if value:
-                label = "course" if name == "role" and reading.role_is_a_course() else name
+                label = name
+                if name == "role" and reading.document_type in EXAM_KINDS:
+                    label = "exam"
+                elif name == "role" and reading.role_is_a_course():
+                    label = "course"
                 parts.append(f"{label.replace('_', ' ')}: {value}")
         if len(parts) > 1:
             lines.append("; ".join(parts))
@@ -243,7 +254,8 @@ def template(category: Category, readings: list[Reading]) -> ClaimDraft:
         if subject:
             sentence += f" for {subject}"
         if issuer:
-            sentence += f", issued by {issuer}"
+            verb = "organised" if reading.document_type in EXAM_KINDS else "issued"
+            sentence += f", {verb} by {issuer}"
         start, end = _field(reading, "start_date"), _field(reading, "end_date")
         if start and end:
             sentence += f", from {start} to {end}"

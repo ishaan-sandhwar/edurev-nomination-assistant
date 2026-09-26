@@ -58,7 +58,13 @@ DEFAULT_CACHE_DIR = Path(os.environ.get("EXTRACTION_CACHE_DIR", ".cache/extracti
 # 9 - OCR text re-spaced, names read by layout, an enlarged pass for a missing name.
 # 10 - a role is never a field's label: "Course Duration: 40 hours" read "Duration".
 # 11 - a payment receipt is typed payment_receipt rather than unrecognised.
-READING_REVISION = 11
+# 12 - an exam document's title is its exam, session and paper ("GATE 2027 - Data
+#      Science and Artificial Intelligence (DA)"), and no title opens mid-sentence.
+# 13 - a title keeps the marks titles carry ("C++", "C#", "Node.js", "AI & ML");
+#      ligatures a PDF font left unmapped are mended ("certi\x00cate"); dates are read
+#      month first as well as day first, and a certificate's completion or issue
+#      date is its end date.
+READING_REVISION = 13
 SCHEMA_DIGEST = hashlib.sha256(
     ("\x1f".join(SCHEMA_FIELDS) + f"\x1e{READING_REVISION}").encode("utf-8")
 ).hexdigest()[:8]

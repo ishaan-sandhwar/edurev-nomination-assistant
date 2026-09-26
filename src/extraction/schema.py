@@ -103,18 +103,56 @@ LABEL_OPENERS: frozenset[str] = frozenset(
     }
 )
 LABEL_CLOSERS: frozenset[str] = frozenset({"date", "id", "no", "number", "code", "of"})
+# Words that open the middle of a sentence and never a title. The pattern reading
+# what follows "examination" took "as detailed in" from GATE 2027's declaration
+# ("...GATE 2027 examination as detailed in the Information Brochure") on 26
+# September 2026. Matched on the whole first word, so "In-Memory Databases" is
+# still a title. "The" and "A" are left out: "The Joy of Computing using Python"
+# is an NPTEL course.
+SENTENCE_OPENERS: frozenset[str] = frozenset(
+    {
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "for",
+        "from",
+        "if",
+        "in",
+        "is",
+        "may",
+        "must",
+        "of",
+        "on",
+        "or",
+        "per",
+        "shall",
+        "that",
+        "to",
+        "under",
+        "was",
+        "which",
+        "will",
+        "with",
+    }
+)
 
 
 def reads_as_a_label(value: str) -> bool:
-    """True when a value read as a title is a field's own label ("Duration", "Start Date").
+    """True when a value read as a title is not one: a field's label or half a sentence.
 
-    A title lost to this is a missing field, which blocks nothing; a label kept as a
-    title is shown to a reviewer as fact and searched for as a credential.
+    "Duration" and "Start Date" are labels; "as detailed in" is the middle of a
+    sentence. A title lost to this is a missing field, which blocks nothing; one
+    kept is shown to a reviewer as fact and searched for as a credential.
     """
     words = [word.lower() for word in re.findall(r"[A-Za-z]+", value or "")]
     if not words:
         return True
     if words[0] in FIELD_LABEL_WORDS:
+        return True
+    if value.split()[0].strip("\"'()[],.;:").lower() in SENTENCE_OPENERS:
         return True
     return len(words) >= 2 and words[0] in LABEL_OPENERS and words[1] in LABEL_CLOSERS
 

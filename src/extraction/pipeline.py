@@ -23,7 +23,7 @@ import io
 import logging
 import re
 
-from src.extraction import ocr, registry
+from src.extraction import exams, ocr, registry
 from src.extraction.cache import ExtractionCache, document_id
 from src.extraction.schema import (
     DocumentType,
@@ -69,7 +69,80 @@ GENERIC_CONFIDENCE = 0.80
 
 # Patterns tried when the layout is not one the registry knows. Each maps a schema
 # field to a regex whose first group is the value.
-_DATE_BODY = r"(\d{1,2}[ /\-.][A-Za-z0-9]{2,9}[ /\-.]\d{2,4})"
+#
+# A date day first ("28 Aug 2025", "28/08/2025", "28th August, 2025") or month first
+# ("August 28, 2025", which Infosys Springboard prints). Month first was missing
+# until 26 September 2026, so that certificate's date was never read.
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
+_DATE_BODY = (
+    r"(\d{1,2}(?:st|nd|rd|th)?[ /\-.][A-Za-z0-9]{2,9},?[ /\-.]\d{2,4}"
+    r"|" + _MONTH + r"\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})"
+)
+_WEEKDAY = r"(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\s+)?"
+
+# What a course or role title is written in: letters, digits and the marks titles
+# carry - "C++", "C#", "Node.js", "AI & ML", "Beginner's Guide", "Python: From Zero
+# to Hero". Until 26 September 2026 the class held no "+" or "#", and "Programming
+# Using C++" was read, drafted and described as "Programming Using C". A dot counts
+# only inside a word and a colon only before more words, so a sentence that ends is
+# not read into the title.
+_TITLE_CHAR = r"(?:[A-Za-z0-9 /()\-+#&'’]|\.(?=[A-Za-z0-9])|:(?=\s[A-Za-z0-9]))"
+# A role, the same without digits: "as a C++ Developer", never "intern from 01/06".
+_ROLE_CHAR = r"(?:[A-Za-z /\-+#&'’]|\.(?=[A-Za-z]))"
+
+
+def tidy_date(value: str) -> str:
+    """A date read off a page, in a form the date parser reads.
+
+    "28th August, 2025" -> "28 August 2025"; "Aug. 28, 2025" -> "Aug 28, 2025".
+    """
+    value = re.sub(r"\s+", " ", value).strip()
+    value = re.sub(r"(?<=\d)(?:st|nd|rd|th)\b", "", value, flags=re.IGNORECASE)
+    value = re.sub(r"^(\d{1,2}) ([A-Za-z]+),\s*(\d{4})$", r"\1 \2 \3", value)
+    value = re.sub(r"^([A-Za-z]{3,9})\.(?=\s)", r"\1", value)
+    return re.sub(r"^sept\b", "Sep", value, flags=re.IGNORECASE)
+
+
+# Letters a PDF font drew as one glyph - "fi", "fl", "ff", "ffi" - come back from
+# the text layer as a ligature character or, where the font maps nothing, as
+# U+0000: Infosys Springboard's certificate reads "The certi\x00cate is awarded
+# to". Mended before anything is matched, or no phrase with "fi" in it matches.
+_LIGATURE_CHARACTERS = str.maketrans(
+    {"\ufb00": "ff", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi", "\ufb04": "ffl"}
+)
+_UNMAPPED_GLYPH = re.compile(r"[A-Za-z]*\x00[A-Za-z\x00]*")
+_LIGATURE_CANDIDATES = ("fi", "fl", "ff", "ffi", "ffl")
+# Words a document uses whose missing letters are not "fi", the commonest pair.
+_LIGATURE_WORDS = frozenset(
+    {
+        "affairs", "affiliated", "affiliation", "buffer", "coffee", "conflict", "different",
+        "difference", "difficult", "effect", "effective", "effectively", "efficiency",
+        "efficient", "effort", "efforts", "flag", "flash", "fleet", "flexible", "flight",
+        "floor", "flow", "fluency", "fluent", "flutter", "influence", "influencer",
+        "offer", "offered", "offering", "office", "officer", "officers", "official",
+        "officially", "offline", "overflow", "reflect", "reflection", "staff", "sufficient",
+        "traffic", "workflow", "workflows",
+    }
+)
+
+
+def mend_glyphs(text: str) -> str:
+    """The text with ligatures a PDF font drew as one glyph written out as letters."""
+    text = text.translate(_LIGATURE_CHARACTERS)
+    if "\x00" not in text:
+        return text
+
+    def mend(match: re.Match[str]) -> str:
+        word = match.group(0)
+        if not word.strip("\x00"):
+            return ""
+        for letters in _LIGATURE_CANDIDATES:
+            candidate = word.replace("\x00", letters)
+            if candidate.lower() in _LIGATURE_WORDS:
+                return candidate
+        return word.replace("\x00", "fi")
+
+    return _UNMAPPED_GLYPH.sub(mend, text)
 
 # A person's name as printed: one to five tokens, each starting with a capital.
 # Requiring the capital per token is what stops the pattern running on past the
@@ -137,7 +210,8 @@ _LINE_BREAKS = re.compile(r" ?\n[\n ]*")
 def clean_role(value: str) -> str:
     """A role or title as read, without the codes and serials a layout prints beside it."""
     value = re.sub(r"\s*[\d\-*+]{5,}\s*(?:\([^)]*\))?\s*", " ", value)
-    return re.sub(r"\s+", " ", value).strip()
+    # A separator the title stopped on is not part of it; "C++" keeps its pluses.
+    return re.sub(r"\s+", " ", value).strip().rstrip(" -/(&:").strip()
 
 
 def collapse_whitespace(text: str) -> str:
@@ -227,13 +301,17 @@ GENERIC_PATTERNS: dict[str, tuple[str, ...] | str] = {
     # "the position of Backend Intern" read as "of Backend Intern" until the optional
     # "of" was allowed for; the role is what follows it, not the preposition.
     "role": (
-        r"(?:position|role|designation|as an?)(?:\s+of)?[:\s]{1,4}([A-Za-z][A-Za-z /\-]{4,60})",
+        (
+            r"(?:position|role|designation|as an?)(?:\s+of)?[:\s]{1,4}([A-Za-z]"
+            + _ROLE_CHAR
+            + r"{4,60})"
+        ),
         # "Course Name: Python Programming" reads the value, not the word "Name".
         (
             r"(?:course|certification|program|training|credential)"
-            r"(?:\s+(?:name|title))?[:\s]{1,4}([A-Za-z0-9 /()\-]{4,80})"
+            r"(?:\s+(?:name|title))?[:\s]{1,4}(" + _TITLE_CHAR + r"{4,80})"
         ),
-        r"\b(?:examination|subject|paper)[:\s]{1,4}([A-Za-z0-9 /()\-]{3,60})",
+        r"\b(?:examination|subject|paper)[:\s]{1,4}(" + _TITLE_CHAR + r"{3,60})",
     ),
     # The `[A-Z]` here was doing nothing: these patterns are searched with
     # re.IGNORECASE, which made it match any letter, and a certificate carrying
@@ -420,7 +498,9 @@ def read_pdf_text(data: bytes) -> tuple[str, int]:
             # 10 MB file of two thousand blank pages is minutes of parsing, and
             # every upload slot spent on it is one nobody else has.
             total = len(document.pages)
-            pages = [page.extract_text() or "" for page in document.pages[:MAX_TEXT_PAGES]]
+            pages = [
+                mend_glyphs(page.extract_text() or "") for page in document.pages[:MAX_TEXT_PAGES]
+            ]
     except Exception as error:  # pdfplumber raises a variety of parser errors
         logger.warning("Could not parse the PDF: %s", error)
         return "", 0
@@ -485,6 +565,41 @@ def classify_page(text: str):
     return TypeDecision(document_type, route, 1.0 if route == ROUTE_KEYWORD else 0.0)
 
 
+# A certificate's own date: when the course or the work was completed, or the
+# certificate issued. Read only on the pages that carry one and only when no "to" or
+# "until" date was read - on an offer letter "Issued on" is the letter's own date,
+# not when the work ends.
+COMPLETION_DATED = frozenset(
+    {
+        DocumentType.MOOC_CERTIFICATE,
+        DocumentType.INTERNSHIP_COMPLETION,
+        DocumentType.NGO_CERTIFICATE,
+    }
+)
+COMPLETION_DATE_PATTERNS = (
+    # "for successfully completing the course / Programming Using C++ / on August 28,
+    # 2025": the first "on <date>" within three lines of "completed".
+    (
+        r"\bcomplet(?:ed|ing|ion)\b[^\n]{0,160}(?:\n[^\n]{0,160}){0,2}?\bon\s+"
+        + _WEEKDAY
+        + _DATE_BODY
+    ),
+    (
+        r"(?:date\s+of\s+(?:completion|issue)|completion\s+date|completed\s+on|issued\s+on"
+        r"|issue\s+date|awarded\s+on)[:\s]{1,4}" + _WEEKDAY + _DATE_BODY
+    ),
+)
+
+
+def completion_date(matchable: str) -> str | None:
+    """When a certificate says it was completed or issued, as printed; or None."""
+    for pattern in COMPLETION_DATE_PATTERNS:
+        match = re.search(pattern, matchable, flags=re.IGNORECASE)
+        if match:
+            return tidy_date(match.group(1))
+    return None
+
+
 def read_generic(text: str, decision=None) -> dict[str, tuple[str, float, str]]:
     """Read schema fields from an unfamiliar layout using generic patterns.
 
@@ -519,20 +634,31 @@ def read_generic(text: str, decision=None) -> dict[str, tuple[str, float, str]]:
                     # not the holder; the next pattern may still find the person.
                     continue
             if value:
-                value = clean_role(value) if name == "role" else re.sub(r"\s+", " ", value).strip()
                 if name == "role":
-                    paper_code_m = re.search(
-                        r"GATE\s+Paper\s+Code[^\n]*\n[^\n]*\b([A-Z0-9]{2,4})\b", matchable, re.I
-                    )
-                    code = paper_code_m.group(1).strip() if paper_code_m else ""
-                    if code and f"({code})" not in value and code not in value:
-                        value = f"{value} ({code})"
+                    value = clean_role(value)
+                elif name in ("start_date", "end_date"):
+                    value = tidy_date(value)
+                else:
+                    value = re.sub(r"\s+", " ", value).strip()
                 found[name] = (value, GENERIC_CONFIDENCE, "generic pattern")
                 break
 
     found = in_months(found)
 
     decision = decision if decision is not None else classify_page(text)
+    if decision.document_type in COMPLETION_DATED and "end_date" not in found:
+        completed = completion_date(matchable)
+        if completed is not None:
+            found["end_date"] = (
+                completed, GENERIC_CONFIDENCE, "the date it was completed or issued"
+            )
+    if decision.document_type in exams.EXAM_DOCUMENT_TYPES:
+        # An exam's own page is titled by the exam and the paper, never by what a
+        # sentence on it happens to say after "examination" (src/extraction/exams.py).
+        holder = found["holder_name"][0] if "holder_name" in found else ""
+        read = exams.read_title(matchable, holder)
+        if read is not None:
+            found["role"] = (read[0], GENERIC_CONFIDENCE, read[1])
     if decision.document_type is not DocumentType.UNRECOGNISED:
         # The model's own confidence where it typed the page, the generic
         # confidence where a phrase matched. A page typed at 0.55 should not be
@@ -877,19 +1003,24 @@ def numeric(raw: str | None) -> float | None:
 # which requirements an upload can tick off by itself, and it cannot import this
 # map without closing a cycle, so the test is what keeps the two in step.
 DOCUMENT_TYPE_TO_CHECKLIST_CODES: dict[DocumentType, set[str]] = {
-    DocumentType.MOOC_CERTIFICATE: {"ACHIEVEMENT_CERTIFICATE"},
+    # A course or completion certificate is also what Recognition of Prior Learning
+    # asks for as evidence of learning held outside the University. Found on 26
+    # September 2026: an Infosys certificate uploaded on an RPL claim was read
+    # correctly and left the packet at "0 of 2 files".
+    DocumentType.MOOC_CERTIFICATE: {"ACHIEVEMENT_CERTIFICATE", "PRIOR_LEARNING_EVIDENCE"},
     DocumentType.SCORE_CARD: {"SCORECARD"},
     DocumentType.INTERNSHIP_OFFER_LETTER: {"OFFER_LETTER"},
-    DocumentType.INTERNSHIP_COMPLETION: {"ACHIEVEMENT_CERTIFICATE"},
+    DocumentType.INTERNSHIP_COMPLETION: {"ACHIEVEMENT_CERTIFICATE", "PRIOR_LEARNING_EVIDENCE"},
     DocumentType.BANK_STATEMENT: {"BANK_STATEMENT", "STIPEND_PROOF"},
     DocumentType.INCOME_TAX_RETURN: {"ITR"},
     DocumentType.NGO_CERTIFICATE: {"ORG_80G_CERTIFICATE"},
     DocumentType.UNDERTAKING: {"UNDERTAKING"},
     DocumentType.ADMIT_CARD: {"ADMIT_CARD"},
     # Proof of registering for an exam, which is what NPTEL's registration row asks
-    # for - and not the admit card a Duty Leave packet asks for: that row stays open
-    # until the admit card itself arrives.
-    DocumentType.APPLICATION_FORM: {"EXAM_REGISTRATION_PROOF"},
+    # for, and the Attendance benefit's "registration proof for the activity" when
+    # the activity is an exam - and not the admit card a Duty Leave packet asks for:
+    # that row stays open until the admit card itself arrives.
+    DocumentType.APPLICATION_FORM: {"EXAM_REGISTRATION_PROOF", "REGISTRATION_PROOF"},
     DocumentType.GEOTAGGED_PHOTO: {"GEOTAGGED_PHOTOS"},
     # Grade Upgradation is the category these two carry: a granted patent or a Q1
     # paper is the top of its ladder. Both were trainable, typed correctly, and
