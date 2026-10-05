@@ -431,7 +431,12 @@ export function ReviewPortal({
                 {/* Why this reached this Head of Department: the domain and the words
                     that placed it there, or that the student is theirs. A routing
                     reason is about who reads first, never about the claim. */}
-                {role === "committee" && open.routing?.reason && (
+                {/* Not when it is simply with the student's own Head of Department:
+                    that says nothing they do not know (his ask, 5 October 2026). */}
+                {role === "committee" &&
+                  open.routing?.reason &&
+                  open.routing.kind !== "own" &&
+                  open.routing.kind !== "admin" && (
                   <div className="route-why">
                     <p className="route-why__line">
                       <strong>Why you:</strong> {open.routing.reason}

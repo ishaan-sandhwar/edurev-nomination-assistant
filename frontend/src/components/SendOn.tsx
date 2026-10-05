@@ -79,7 +79,9 @@ export function SendOn({
               <option key={option.subject_id} value={option.subject_id} disabled={option.full}>
                 {option.name}
                 {option.department ? ` · ${option.department}` : ""} · {option.why} ·{" "}
-                {option.full ? "full" : `${option.open} of ${option.capacity} open`}
+                {option.full
+                  ? `full (${option.open} waiting, max ${option.capacity})`
+                  : `${option.open} waiting · max ${option.capacity}`}
               </option>
             ))}
           </select>
@@ -98,7 +100,11 @@ export function SendOn({
         open={confirming && Boolean(chosen)}
         onClose={() => setConfirming(false)}
         title={chosen ? `Send to ${chosen.name}?` : ""}
-        subtitle={chosen ? `${chosen.why} · ${chosen.open} of ${chosen.capacity} open` : undefined}
+        subtitle={
+          chosen
+            ? `${chosen.why} · ${chosen.open} waiting with them now, max ${chosen.capacity}`
+            : undefined
+        }
         size="sm"
         footer={
           <>

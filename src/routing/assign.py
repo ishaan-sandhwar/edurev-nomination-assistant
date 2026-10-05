@@ -749,8 +749,8 @@ def forward(
             raise ForwardRefused("That Head of Department is not on the list for this nomination.")
         if chosen["full"]:
             raise ForwardRefused(
-                f"{chosen['name']} already holds {chosen['open']} of {chosen['capacity']} open "
-                "forms. Choose someone with room."
+                f"{chosen['name']} already has {chosen['open']} waiting, the most one Head of "
+                f"Department holds ({chosen['capacity']}). Choose someone with room."
             )
         routing = fresh.routing if isinstance(fresh.routing, dict) else {}
         said = f' "{note.strip()}"' if note.strip() else ""
