@@ -64,7 +64,10 @@ DEFAULT_CACHE_DIR = Path(os.environ.get("EXTRACTION_CACHE_DIR", ".cache/extracti
 #      ligatures a PDF font left unmapped are mended ("certi\x00cate"); dates are read
 #      month first as well as day first, and a certificate's completion or issue
 #      date is its end date.
-READING_REVISION = 13
+# 14 - the label an AI image tool writes into a file is reported and holds every
+#      value for checking; a blank picture is said to be blank rather than sent to
+#      a person to read; "<Issuer> awards <Name> ... for <Title>" is read.
+READING_REVISION = 14
 SCHEMA_DIGEST = hashlib.sha256(
     ("\x1f".join(SCHEMA_FIELDS) + f"\x1e{READING_REVISION}").encode("utf-8")
 ).hexdigest()[:8]

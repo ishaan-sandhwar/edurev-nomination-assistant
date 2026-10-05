@@ -19,7 +19,7 @@ import io
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from src.extraction import ocr, pipeline
 from src.extraction.cache import ExtractionCache
@@ -104,7 +104,11 @@ class TestLayoutNames:
 def _png() -> bytes:
     """A small real PNG, so the upload passes validation and reaches the OCR route."""
     buffer = io.BytesIO()
-    Image.new("RGB", (400, 300), "white").save(buffer, format="PNG")
+    # Marks on it, so it is a page and not a blank frame - a blank picture is not
+    # sent to OCR at all (src/extraction/visual.py, looks_blank).
+    page = Image.new("RGB", (400, 300), "white")
+    ImageDraw.Draw(page).rectangle((40, 60, 360, 80), fill="black")
+    page.save(buffer, format="PNG")
     return buffer.getvalue()
 
 

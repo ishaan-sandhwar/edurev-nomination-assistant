@@ -50,6 +50,39 @@ def is_two_tone(image: Image.Image) -> bool:
     return float(extreme.mean()) >= TWO_TONE_SHARE
 
 
+# A picture is looked at this small: text strokes survive it, and a 12-megapixel
+# phone photo is decoded in a few milliseconds instead of a second.
+BLANK_CHECK_SIZE = 512
+# A step between neighbouring pixels this large is an edge - a letter's stroke, a
+# border, a logo. Paper grain and sensor noise stay well below it.
+EDGE_STEP = 24
+# Share of neighbouring-pixel steps that are edges, below which nothing is written
+# on the picture. Measured on 5 October 2026: a phone photo of a dark table read
+# 0.0000, four real certificates 0.071 to 0.095.
+BLANK_EDGE_SHARE = 0.002
+
+
+def looks_blank(data: bytes) -> bool:
+    """True when an uploaded picture shows nothing written: a dark, empty or plain frame.
+
+    A measurement of the picture, not of the student: it says the camera caught no
+    page, which is the one thing a person reading it would say too.
+    """
+    try:
+        image = Image.open(io.BytesIO(data))
+        image.draft("L", (BLANK_CHECK_SIZE, BLANK_CHECK_SIZE))
+        gray = image.convert("L")
+        gray.thumbnail((BLANK_CHECK_SIZE, BLANK_CHECK_SIZE))
+    except Exception:  # noqa: BLE001 - a picture that will not open is reported elsewhere
+        return False
+    pixels = numpy.asarray(gray, dtype=numpy.int16)
+    if pixels.shape[0] < 2 or pixels.shape[1] < 2:
+        return False
+    across = numpy.abs(numpy.diff(pixels, axis=1)) > EDGE_STEP
+    down = numpy.abs(numpy.diff(pixels, axis=0)) > EDGE_STEP
+    return float(across.mean() + down.mean()) / 2 < BLANK_EDGE_SHARE
+
+
 def extract_visual_assets(pdf_bytes: bytes) -> dict[str, str]:
     """Extract candidate photo and signature as base64 data URIs from a PDF.
 

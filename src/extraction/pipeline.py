@@ -24,6 +24,7 @@ import logging
 import re
 
 from src.extraction import exams, ocr, registry
+from src.extraction.ai_marks import ai_mark_flags, read_ai_marks
 from src.extraction.cache import ExtractionCache, document_id
 from src.extraction.schema import (
     DocumentType,
@@ -44,9 +45,16 @@ from src.extraction.security import (
     scan_active_content,
     validate_upload,
 )
+from src.extraction.visual import looks_blank
 from src.schemas import Achievement, Flag, FlagKind
 
 logger = logging.getLogger(__name__)
+
+BLANK_PICTURE_MESSAGE = (
+    "This picture looks blank: nothing written shows on it. Take the photo again in "
+    "good light with the whole page in view, or upload the PDF."
+)
+AI_MADE_REASON = "the file says an AI tool made it"
 
 # Below this many characters, a PDF's text layer is treated as absent - some
 # scanners embed a few stray glyphs that are not the document's content.
@@ -249,6 +257,9 @@ GENERIC_PATTERNS: dict[str, tuple[str, ...] | str] = {
             r"|(?:candidate|applicant|student|holder|participant)(?:'s)?\s+(?:full\s+)?name)"
             r"[\s:]{0,6}" + _NAME_BODY
         ),
+        # "Saylor Academy awards / Niyati Mahajan / this certificate of achievement
+        # for ...": the issuer awards, the next words are the person.
+        r"\bawards[\s:]{1,4}" + _NAME_BODY + r"(?=[ \t]*(?:\n|this\s+certificate))",
         # A name alone on the line under the certificate's title - "Certificate of
         # Recognition" over "Ishaan Sandhwar" on Oracle's certificate, whose "This
         # certifies that the above named" comes after the name, not before it.
@@ -301,6 +312,11 @@ GENERIC_PATTERNS: dict[str, tuple[str, ...] | str] = {
     # "the position of Backend Intern" read as "of Backend Intern" until the optional
     # "of" was allowed for; the role is what follows it, not the preposition.
     "role": (
+        # "this certificate of achievement for / PRDV200: Communicating with Data"
+        (
+            r"certificate\s+of\s+(?:achievement|completion|accomplishment|participation)"
+            r"\s+for[\s:]{1,4}(" + _TITLE_CHAR + r"{4,80})"
+        ),
         (
             r"(?:position|role|designation|as an?)(?:\s+of)?[:\s]{1,4}([A-Za-z]"
             + _ROLE_CHAR
@@ -329,6 +345,10 @@ GENERIC_PATTERNS: dict[str, tuple[str, ...] | str] = {
             r"(?:organizing\s+institute|university\s+contact)[:\s]{1,4}"
             r"(?!https?\b|www\b)((?-i:[A-Z])[\w &.\-]{3,60})"
         ),
+        # "Saylor Academy awards" opening its line: the issuer is who awards. Before
+        # the "with" pattern below, which read the same certificate's issuer as
+        # "Data" out of "Communicating with Data" on 5 October 2026.
+        r"^[ \t]*((?-i:[A-Z])[\w&.\-]{1,30}(?:[ \t]+(?-i:[A-Z])[\w&.\-]{1,30}){0,5})[ \t]+awards\b",
         (
             r"\b(?:at|with|company|organi[sz]ation)[:\s]{1,4}"
             r"(?!https?\b|www\b)"
@@ -726,9 +746,19 @@ def extract(
     # characters on it.
     flags.extend(scan_active_content(data, verdict.detected_kind, where=label))
 
+    # What the file says about the tool that made it - the label OpenAI, Google and
+    # Adobe write into every picture their AI tools produce (src/extraction/ai_marks.py).
+    # A property of the bytes, like the scan above.
+    marks = read_ai_marks(data)
+
     text, page_count = ("", 0)
     if verdict.is_pdf:
         text, page_count = read_pdf_text(data)
+
+    # A photo of nothing - a dark table, a lens cap, a plain wall - is said to be
+    # one, and OCR is not run on it. "A person will read it" would be untrue: there
+    # is nothing on it for a person to read either.
+    blank = not verdict.is_pdf and looks_blank(data)
 
     extraction: Extraction
     injection_flags: list[Flag] = []
@@ -743,7 +773,7 @@ def extract(
         injection_flags = detect_instruction_patterns(text, where=label)
         flags.extend(injection_flags)
         extraction = _read_text(text, identifier, label, page_count)
-    elif (ocr_result := _try_ocr(data, verdict.detected_kind)) is not None:
+    elif not blank and (ocr_result := _try_ocr(data, verdict.detected_kind)) is not None:
         # No text layer, but OCR turned the scan into text on this machine. From
         # here the free patterns read it exactly as they read a digital PDF.
         ocr_text, ocr_confidence, ocr_pages = ocr_result
@@ -794,17 +824,27 @@ def extract(
             page_count=page_count,
             source_label=label,
         )
-        flags.append(
-            Flag(
-                kind=FlagKind.MISSING_INPUT,
-                code="NEEDS_MODEL_READ",
-                message=(
-                    "This file is a scan or a photo that could not be read on this "
-                    "machine. A person will read it."
-                ),
-                source=label,
+        if blank:
+            flags.append(
+                Flag(
+                    kind=FlagKind.MISSING_INPUT,
+                    code="BLANK_PICTURE",
+                    message=BLANK_PICTURE_MESSAGE,
+                    source=label,
+                )
             )
-        )
+        else:
+            flags.append(
+                Flag(
+                    kind=FlagKind.MISSING_INPUT,
+                    code="NEEDS_MODEL_READ",
+                    message=(
+                        "This file is a scan or a photo that could not be read on this "
+                        "machine. A person will read it."
+                    ),
+                    source=label,
+                )
+            )
 
     # A document that addresses its reader taints every value taken from it. A
     # pattern looking for "stipend" will read the number straight out of a line
@@ -813,9 +853,19 @@ def extract(
     # them may be relied on until a person has confirmed them against the page.
     if injection_flags:
         extraction = quarantine(extraction, reason="the document addresses its reader")
+    # The same holds for a picture whose own label says an AI tool drew it: the
+    # name, the issuer and the date on it were drawn too, so each is shown for
+    # checking against the issuer rather than used as read.
+    if marks:
+        extraction = quarantine(extraction, reason=AI_MADE_REASON)
 
     values = {item.name: item.value for item in extraction.fields}
     flags.extend(check_sanity_bounds(values, where=label))
+    flags.extend(
+        ai_mark_flags(
+            marks, printed=values.get("end_date") or values.get("start_date"), where=label
+        )
+    )
 
     result = Extraction(
         document_id=extraction.document_id,
