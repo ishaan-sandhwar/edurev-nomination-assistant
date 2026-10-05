@@ -22,6 +22,13 @@ The rules, as the supervising faculty set them (23 September 2026):
 6. **With nobody for its domain**, it goes to the student's own Head of Department;
    with no allocation either, to the whole Committee as before (the pool).
 
+**Changed on 5 October 2026 by the supervising faculty:** every nomination now goes
+first to the student's own Head of Department, whatever it is about. That Head of
+Department decides who reads it: they keep it, or send it on to a Head of Department
+who covers its subject, chosen from a list this module builds (``forward_options``,
+``forward``). The rules above still route the nominations of a student with no
+Head of Department allocated, and still say who belongs on that list.
+
 Nothing here decides the claim. It decides who reads it first (design rules §2,
 rule 1), and every decision is written down with its reason, for the reviewer and
 for the Internal Team.
@@ -189,6 +196,24 @@ def _fit(hod: HodCard, source: RoutingInput) -> tuple[float, dict[str, Any] | No
     return strength, statement, shared
 
 
+def _read_domains(source: RoutingInput) -> tuple[list[DomainScore], list[DomainScore], str]:
+    """What the claim is about: every score, the confident ones, and what they were read from.
+
+    The documents first. When the pages name no field - a scan with little text, a
+    certificate that prints only a name - the student's own title and note are the
+    next best reading, and ``read_from`` says that is what it rests on.
+    """
+    scores = classify(source.text)
+    strong = confident(scores)
+    read_from = "documents"
+    if not strong and source.student_text.strip():
+        from_student = classify(source.student_text)
+        if confident(from_student):
+            scores, strong = from_student, confident(from_student)
+            read_from = "student"
+    return scores, strong, read_from
+
+
 def decide(
     source: RoutingInput,
     hods: list[HodCard],
@@ -207,25 +232,80 @@ def decide(
         if source.category in {item.value for item in Category}
         else source.category
     )
+    previous = by_id.get(source.previous_assignee) if source.previous_assignee else None
 
+    # Returned and resubmitted: back to the Head of Department who returned it, own or
+    # not, full or not. Otherwise a student could resubmit until the claim landed with
+    # someone else - shopping for a reviewer.
+    if previous is not None:
+        return Decision(
+            "assigned",
+            previous.subject_id,
+            {
+                **base,
+                "kind": "returning",
+                "own_hod": own is not None and previous.subject_id == own.subject_id,
+                "returning": True,
+                "reason": "Sent back to the Head of Department who read it before, since "
+                "they returned it.",
+            },
+        )
+
+    # The student's own Head of Department first, whatever the claim is about (the
+    # supervising faculty, 5 October 2026). What it is about is still read and kept,
+    # so the reason can say it and the list of who else covers it is ready.
+    if own is not None and source.is_administrative:
+        what = (
+            f"a {category_label} claim"
+            if source.category in ADMIN_CATEGORIES
+            else "an administrative document (admit card, score card and the like)"
+        )
+        return Decision(
+            "assigned",
+            own.subject_id,
+            {
+                **base,
+                "kind": "admin",
+                "own_hod": True,
+                "reason": f"This is {what}, which only the student's own Head of "
+                "Department handles.",
+            },
+        )
+    if own is not None:
+        about: dict[str, Any] = {}
+        if not source.is_administrative:
+            scores, strong, read_from = _read_domains(source)
+            if strong:
+                about = {
+                    "domain": strong[0].key,
+                    "domain_label": strong[0].label,
+                    "matched": list(strong[0].matched),
+                    "scores": [item.to_json() for item in scores[:3]],
+                    "course_codes": list(source.course_codes),
+                    "read_from": read_from,
+                }
+        subject = f" It is about {about['domain_label']}." if about else ""
+        return Decision(
+            "assigned",
+            own.subject_id,
+            {
+                **base,
+                **about,
+                "kind": "own",
+                "own_hod": True,
+                "reason": "Every nomination comes first to the student's own Head of "
+                f"Department, who keeps it or sends it on.{subject}",
+            },
+        )
+
+    # From here on the student has no Head of Department allocated: the rules in
+    # the module's docstring choose one, or the whole Committee has it.
     if source.is_administrative:
         what = (
             f"a {category_label} claim"
             if source.category in ADMIN_CATEGORIES
             else "an administrative document (admit card, score card and the like)"
         )
-        if own is not None:
-            return Decision(
-                "assigned",
-                own.subject_id,
-                {
-                    **base,
-                    "kind": "admin",
-                    "own_hod": True,
-                    "reason": f"This is {what}, which only the student's own Head of "
-                    "Department handles.",
-                },
-            )
         return Decision(
             "pool",
             "",
@@ -238,21 +318,13 @@ def decide(
             },
         )
 
-    scores = scores if scores is not None else classify(source.text)
-    strong = confident(scores)
-    read_from = "documents"
-    if not strong and source.student_text.strip():
-        # The pages name no domain - a scan with little text, a certificate that
-        # prints only a name. The student's own words are the next best reading,
-        # and the reason says that is what it rests on.
-        from_student = classify(source.student_text)
-        if confident(from_student):
-            scores, strong = from_student, confident(from_student)
-            read_from = "student"
+    if scores is None:
+        scores, strong, read_from = _read_domains(source)
+    else:
+        strong, read_from = confident(scores), "documents"
     base["scores"] = [item.to_json() for item in scores[:3]]
     base["course_codes"] = list(source.course_codes)
     base["read_from"] = read_from
-    previous = by_id.get(source.previous_assignee) if source.previous_assignee else None
 
     for domain in strong:
         candidates = [hod for hod in active if domain.key in hod.domains]
@@ -269,38 +341,6 @@ def decide(
             "matched": list(domain.matched),
             "candidates": len(candidates),
         }
-        if own is not None and own in candidates:
-            _, statement, shared = _fit(own, source)
-            return Decision(
-                "assigned",
-                own.subject_id,
-                {
-                    **shared_base,
-                    "own_hod": True,
-                    "statement": statement,
-                    "shared_courses": shared,
-                    "reason": f"About {about}, which the student's own Head of Department "
-                    "covers - so it goes to them, whatever else they hold.",
-                },
-            )
-        if previous is not None and previous in candidates:
-            # Returned and resubmitted: it goes back to the Head of Department who
-            # returned it, full or not. Otherwise a student could resubmit until the
-            # claim landed with someone else - shopping for a reviewer.
-            _, statement, shared = _fit(previous, source)
-            return Decision(
-                "assigned",
-                previous.subject_id,
-                {
-                    **shared_base,
-                    "own_hod": False,
-                    "returning": True,
-                    "statement": statement,
-                    "shared_courses": shared,
-                    "reason": f"About {about}. Sent back to the Head of Department who read it "
-                    "before, since they returned it.",
-                },
-            )
         ranked = []
         for hod in candidates:
             strength, statement, shared = _fit(hod, source)
@@ -341,19 +381,6 @@ def decide(
             },
         )
 
-    if own is not None:
-        return Decision(
-            "assigned",
-            own.subject_id,
-            {
-                **base,
-                "kind": "fallback",
-                "own_hod": True,
-                "reason": "No Head of Department covers what this is about"
-                + (f" ({strong[0].label})" if strong else "")
-                + ", so it goes to the student's own.",
-            },
-        )
     return Decision(
         "pool",
         "",
@@ -620,6 +647,132 @@ def _place_waiting(
     return Decision("waiting", "", routing)
 
 
+class ForwardRefused(ValueError):
+    """A send-on that cannot be made, in words for the Head of Department."""
+
+
+ADMIN_STAYS = (
+    "An administrative claim stays with the student's own Head of Department, so there is "
+    "nobody to send it to."
+)
+
+
+def forward_options(store: Store, record: Nomination) -> dict[str, Any]:
+    """Who the Head of Department holding a nomination may send it to, best fit first.
+
+    Every active Head of Department who covers what the claim is about - read from
+    its documents, as routing reads it - except the one holding it; and the student's
+    own Head of Department, when someone else holds it, as the way back. Each comes
+    with why they are on the list and how many open forms they hold; one at
+    ``capacity`` is listed as full and cannot be chosen. Built on the server every
+    time: the browser is shown the list, never trusted with it.
+    """
+    directory = get_hods()
+    active = [hod for hod in directory.all_hods() if hod.active]
+    own_hod = directory.allocation(record.student_id) or ""
+    limit = capacity()
+    open_counts = store.open_assignments()
+    source = build_input(store, record)
+
+    options: list[dict[str, Any]] = []
+    domain_label = ""
+    note = ""
+
+    def option(hod: HodCard, why: str, strength: float) -> dict[str, Any]:
+        held = open_counts.get(hod.subject_id, 0)
+        return {
+            "subject_id": hod.subject_id,
+            "name": hod.name,
+            "department": hod.department,
+            "why": why,
+            "own_hod": hod.subject_id == own_hod,
+            "open": held,
+            "capacity": limit,
+            "full": held >= limit and hod.subject_id != own_hod,
+            "fit": strength,
+        }
+
+    if source.is_administrative:
+        note = ADMIN_STAYS
+    else:
+        _, strong, _ = _read_domains(source)
+        domain_label = strong[0].label if strong else ""
+        seen: set[str] = set()
+        for domain in strong:
+            for hod in active:
+                if (
+                    domain.key not in hod.domains
+                    or hod.subject_id == record.assigned_to
+                    or hod.subject_id in seen
+                ):
+                    continue
+                strength, statement, shared = _fit(hod, source)
+                why = [f"covers {domain.label}"]
+                if shared:
+                    why.append(f"teaches {', '.join(shared)}")
+                if statement:
+                    why.append("wrote a benefit this fits")
+                options.append(option(hod, ", ".join(why), strength))
+                seen.add(hod.subject_id)
+        options.sort(key=lambda item: (-item["fit"], item["open"], item["name"]))
+        if not options:
+            note = (
+                f"No other Head of Department covers {domain_label}."
+                if domain_label
+                else "What this is about could not be read, so no Head of Department is "
+                "suggested."
+            )
+
+    by_id = {hod.subject_id: hod for hod in active}
+    if own_hod and own_hod != record.assigned_to and own_hod in by_id and not any(
+        item["subject_id"] == own_hod for item in options
+    ):
+        options.insert(0, option(by_id[own_hod], "the student's own Head of Department", 0.0))
+
+    return {"domain_label": domain_label, "options": options, "note": note}
+
+
+def forward(
+    store: Store, record: Nomination, to: str, by: str, by_name: str, note: str = ""
+) -> Decision:
+    """Send a nomination on to a Head of Department chosen from ``forward_options``.
+
+    Only to someone on that list and not full, and only by whoever holds it now;
+    the caller checks the second. The reason says who sent it and why, for the
+    Head of Department who receives it.
+    """
+    with _lock:
+        fresh = store.get(record.id) or record
+        listed = forward_options(store, fresh)
+        chosen = next((item for item in listed["options"] if item["subject_id"] == to), None)
+        if chosen is None:
+            raise ForwardRefused("That Head of Department is not on the list for this nomination.")
+        if chosen["full"]:
+            raise ForwardRefused(
+                f"{chosen['name']} already holds {chosen['open']} of {chosen['capacity']} open "
+                "forms. Choose someone with room."
+            )
+        routing = fresh.routing if isinstance(fresh.routing, dict) else {}
+        said = f' "{note.strip()}"' if note.strip() else ""
+        decision = Decision(
+            "assigned",
+            to,
+            {
+                **routing,
+                "kind": "forwarded",
+                "own_hod": chosen["own_hod"],
+                "forwarded_by": by,
+                "forwarded_by_name": by_name,
+                "forwarded_note": note.strip(),
+                "why_chosen": chosen["why"],
+                "decided_at": _stamp(),
+                "reason": f"Sent to you by {by_name or 'a Head of Department'}, who held it - "
+                f"you {chosen['why']}.{said}",
+            },
+        )
+        return _apply(store, fresh, decision)
+
+
 def summary_for(record: Nomination, viewer: Role) -> dict[str, Any] | None:
     """What a screen shows about where a nomination went.
 
@@ -639,7 +792,7 @@ def summary_for(record: Nomination, viewer: Role) -> dict[str, Any] | None:
             note = (
                 f"Waiting for a Head of Department in {domain} to have room. It moves on its own."
             )
-        elif record.route_state == "assigned" and routing.get("kind") == "admin":
+        elif record.route_state == "assigned" and routing.get("kind") in ("admin", "own"):
             note = "With your Head of Department."
         elif record.route_state == "assigned":
             note = f"With a Head of Department{f' ({domain})' if domain else ''}."
@@ -660,6 +813,7 @@ def summary_for(record: Nomination, viewer: Role) -> dict[str, Any] | None:
         "statement": routing.get("statement"),
         "shared_courses": routing.get("shared_courses", []),
         "decided_at": routing.get("decided_at", ""),
+        "forwarded_by_name": routing.get("forwarded_by_name", ""),
     }
 
 
@@ -667,10 +821,13 @@ __all__ = [
     "ADMIN_CATEGORIES",
     "ADMIN_DOCUMENTS",
     "Decision",
+    "ForwardRefused",
     "RoutingInput",
     "build_input",
     "capacity",
     "decide",
+    "forward",
+    "forward_options",
     "rebalance",
     "route",
     "summary_for",

@@ -246,6 +246,17 @@ split leaks future information into training.
 
 ### Routing to a Head of Department (23 September 2026)
 
+**Changed on 5 October 2026 by the supervising faculty:** a student who has a Head of
+Department allocated sends every nomination to that Head of Department first, whatever it is
+about. That Head of Department decides who reads it: they keep it, or send it on to a Head of
+Department chosen from a list the system builds - those who cover what the claim is about (rule 2
+below reads it), best fit first, each with their open forms, a full desk not selectable
+(`assign.forward_options`, `assign.forward`; `/api/nominations/{id}/forward-options` and
+`/forward`). Sending is confirmed, carries the sender's name and note, moves who reads the
+nomination and decides nothing; the receiver can send it back to the student's own Head of
+Department. Administrative claims stay with the student's own. The rules below still route the
+nominations of a student with no Head of Department allocated.
+
 A submitted nomination goes to one Head of Department on the Standing Committee
 (`src/routing/`), by the faculty's rules:
 

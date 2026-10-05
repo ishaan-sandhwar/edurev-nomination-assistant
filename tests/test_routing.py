@@ -269,11 +269,33 @@ class TestTheDecision:
         )
         assert decision.assigned_to == "hod-iot"
 
-    def test_nobody_for_the_domain_falls_back_to_the_students_own(self) -> None:
+    def test_nobody_for_the_domain_still_goes_to_the_students_own(self) -> None:
         decision = decide(
             source("Blockchain with Solidity"), [self.AI_A, self.IOT], "hod-iot", {}, 10
         )
-        assert (decision.assigned_to, decision.routing["kind"]) == ("hod-iot", "fallback")
+        assert (decision.assigned_to, decision.routing["kind"]) == ("hod-iot", "own")
+
+    def test_every_claim_goes_first_to_the_students_own(self) -> None:
+        """The supervising faculty, 5 October 2026: the own Head of Department decides."""
+        decision = decide(
+            source("Deep learning with PyTorch"), [self.AI_A, self.IOT], "hod-iot", {}, 10
+        )
+        assert (decision.assigned_to, decision.routing["kind"]) == ("hod-iot", "own")
+        assert decision.routing["domain"] == "ai_ml"
+
+    def test_a_returned_claim_goes_back_to_whoever_returned_it_even_with_an_own_head(
+        self,
+    ) -> None:
+        returned = RoutingInput(
+            nomination_id="n1",
+            student_id="s1",
+            category="grade_upgradation",
+            text="Deep learning with PyTorch",
+            document_types=("mooc_certificate",),
+            previous_assignee="hod-a",
+        )
+        decision = decide(returned, [self.AI_A, self.IOT], "hod-iot", {}, 10)
+        assert (decision.assigned_to, decision.routing["kind"]) == ("hod-a", "returning")
 
     def test_nobody_at_all_is_the_whole_committee(self) -> None:
         assert decide(source("Blockchain with Solidity"), [self.AI_A], None, {}, 10).state == "pool"
@@ -849,3 +871,106 @@ class TestRoutingUnderAttack:
             headers=sign_in(client, "committee", hod),
         )
         assert get_store().get(second).assigned_to == hod
+
+
+# ---------------------------------------------------------------------------
+# Sending on: the student's own Head of Department chooses (5 October 2026)
+# ---------------------------------------------------------------------------
+
+
+def options(client: TestClient, holder: str, nomination: str):
+    return client.get(
+        f"/api/nominations/{nomination}/forward-options",
+        headers=sign_in(client, "committee", holder),
+    )
+
+
+def send_on(client: TestClient, holder: str, nomination: str, to: str, confirm: bool = True):
+    return client.post(
+        f"/api/nominations/{nomination}/forward",
+        json={"to": to, "note": "Fits your AI courses.", "confirm": confirm},
+        headers=sign_in(client, "committee", holder),
+    )
+
+
+class TestSendingOn:
+    def _own_hod_holds_an_ai_claim(self, client: TestClient, number: str):
+        own = make_hod(f"hod.own{number}", ["iot_embedded"])
+        expert = make_hod(f"hod.ai{number}", ["ai_ml"], courses=[("INT395", "Supervised Learning")])
+        student = make_student(f"9120{number}", hod_login=f"hod.own{number}")
+        nomination = submit(
+            client,
+            student,
+            "AWS Machine Learning",
+            [reading("mooc_certificate", "AWS Certified Machine Learning Specialty")],
+        )
+        return own, expert, nomination
+
+    def test_it_lands_with_the_students_own_and_the_list_names_who_covers_it(
+        self, client: TestClient
+    ) -> None:
+        own, expert, nomination = self._own_hod_holds_an_ai_claim(client, "0001")
+        assert nomination in queue(client, own)
+        assert nomination not in queue(client, expert)
+        listed = options(client, own, nomination).json()
+        assert [item["subject_id"] for item in listed["options"]] == [expert]
+        assert "AI / Machine Learning" in listed["options"][0]["why"]
+
+    def test_sending_moves_it_and_says_who_sent_it(self, client: TestClient) -> None:
+        own, expert, nomination = self._own_hod_holds_an_ai_claim(client, "0002")
+        sent = send_on(client, own, nomination, expert)
+        assert sent.status_code == 200, sent.text
+        assert nomination in queue(client, expert)
+        assert nomination not in queue(client, own)
+        detail = client.get(
+            f"/api/nominations/{nomination}", headers=sign_in(client, "committee", expert)
+        ).json()
+        assert detail["routing"]["kind"] == "forwarded"
+        assert "Fits your AI courses." in detail["routing"]["reason"]
+        assert detail["stage"] == "committee_review"
+
+    def test_the_receiver_can_send_it_back_to_the_students_own(self, client: TestClient) -> None:
+        own, expert, nomination = self._own_hod_holds_an_ai_claim(client, "0003")
+        send_on(client, own, nomination, expert)
+        listed = options(client, expert, nomination).json()["options"]
+        back = [item["subject_id"] for item in listed]
+        assert back == [own]
+
+    def test_nothing_is_sent_without_a_confirmation(self, client: TestClient) -> None:
+        own, expert, nomination = self._own_hod_holds_an_ai_claim(client, "0004")
+        assert send_on(client, own, nomination, expert, confirm=False).status_code == 400
+        assert nomination in queue(client, own)
+
+    def test_only_the_holder_sends_it_and_only_to_someone_listed(self, client: TestClient) -> None:
+        own, expert, nomination = self._own_hod_holds_an_ai_claim(client, "0005")
+        assert send_on(client, expert, nomination, expert).status_code in (404, 409)
+        outsider = make_hod("hod.out0005", ["iot_embedded"])
+        refused = send_on(client, own, nomination, outsider)
+        assert refused.status_code == 409
+        assert nomination in queue(client, own)
+
+    def test_a_full_desk_cannot_be_chosen(self, client: TestClient, monkeypatch) -> None:
+        own, expert, nomination = self._own_hod_holds_an_ai_claim(client, "0006")
+        monkeypatch.setenv("PORTAL_HOD_CAPACITY", "1")
+        held = {expert: 1}
+        monkeypatch.setattr(Store, "open_assignments", lambda self: dict(held))
+        listed = options(client, own, nomination).json()["options"]
+        assert listed[0]["subject_id"] == expert and listed[0]["full"] is True
+        refused = send_on(client, own, nomination, expert)
+        assert refused.status_code == 409
+        assert "Choose someone with room" in refused.json()["detail"]
+        assert nomination in queue(client, own)
+
+    def test_an_administrative_claim_has_nobody_to_go_to(self, client: TestClient) -> None:
+        own = make_hod("hod.adm0007", ["iot_embedded"])
+        make_hod("hod.ai0007", ["ai_ml"])
+        student = make_student("91200007", hod_login="hod.adm0007")
+        nomination = submit(
+            client,
+            student,
+            "GATE score card",
+            [reading("score_card", "GATE 2026 score card")],
+        )
+        listed = options(client, own, nomination).json()
+        assert listed["options"] == []
+        assert "stays with the student's own" in listed["note"]

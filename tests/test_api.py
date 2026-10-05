@@ -324,6 +324,11 @@ class TestHardRules:
         # for. Their own account only, in this system's own store; it grants
         # nothing and reaches no institutional system.
         ("post", "/api/account/name"),
+        # Sending a nomination on to another Head of Department (5 October 2026): moves
+        # who reads it within this system's own store, changes no stage and decides
+        # nothing (rule 1); only the Head of Department holding it may, and only with
+        # an explicit confirmation (rule 6).
+        ("post", "/api/nominations/{nomination_id}/forward"),
         # People and access (src/workflow/accounts.py): the Internal Team adds a
         # person, renames them, resets an account, or disables them. Accounts live
         # in this system's own store, grant no benefit (rule 1), and every route

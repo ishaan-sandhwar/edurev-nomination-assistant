@@ -14,6 +14,7 @@
  */
 
 import type {
+  ForwardOptions,
   Account,
   AccountAudit,
   AccountInput,
@@ -377,6 +378,28 @@ export async function registerStudent(
       body: JSON.stringify({ login_id: loginId.trim(), password, full_name: fullName.trim() }),
     }),
   );
+}
+
+/* Who the Head of Department holding a nomination may send it on to. */
+export async function listForwardOptions(
+  nominationId: string,
+  signal?: AbortSignal,
+): Promise<ForwardOptions> {
+  return request<ForwardOptions>(`/api/nominations/${encodeURIComponent(nominationId)}/forward-options`, {
+    signal,
+  });
+}
+
+/* Send it on, confirmed. Moves who reads it; decides nothing. */
+export async function forwardNomination(
+  nominationId: string,
+  to: string,
+  note: string,
+): Promise<{ assigned_to: string; outcome: string }> {
+  return request(`/api/nominations/${encodeURIComponent(nominationId)}/forward`, {
+    method: "POST",
+    body: JSON.stringify({ to, note: note.trim(), confirm: true }),
+  });
 }
 
 /* A student gives their full name, on an account made before it was asked for.

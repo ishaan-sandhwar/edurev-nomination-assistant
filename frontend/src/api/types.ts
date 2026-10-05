@@ -1196,7 +1196,8 @@ export interface RoutingSummary {
   state: "pool" | "routing" | "assigned" | "waiting";
   note?: string;
   assigned_to?: string;
-  kind?: "domain" | "admin" | "fallback" | "";
+  kind?: "domain" | "admin" | "fallback" | "own" | "returning" | "forwarded" | "";
+  forwarded_by_name?: string;
   domain?: string;
   domain_label?: string;
   matched?: string[];
@@ -1205,6 +1206,24 @@ export interface RoutingSummary {
   statement?: { statement_id: string; summary: string; english: string } | null;
   shared_courses?: string[];
   decided_at?: string;
+}
+
+/* Who a nomination may be sent on to (src/routing/assign.py, forward_options). */
+export interface ForwardOption {
+  subject_id: string;
+  name: string;
+  department: string;
+  why: string;
+  own_hod: boolean;
+  open: number;
+  capacity: number;
+  full: boolean;
+}
+
+export interface ForwardOptions {
+  domain_label: string;
+  options: ForwardOption[];
+  note: string;
 }
 
 /* What the system read from a Head of Department's benefit sentence. */

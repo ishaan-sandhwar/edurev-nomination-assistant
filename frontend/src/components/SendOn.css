@@ -1,0 +1,33 @@
+/* "Send to" in the nomination's header: one line, the dropdown in the middle. */
+.send-on {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px dashed var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.send-on__label {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.send-on__select {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.send-on__none {
+  font-size: 0.86rem;
+  color: var(--ink-faint);
+}
+
+.send-on__explain {
+  margin: 0 0 12px;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}

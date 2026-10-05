@@ -24,7 +24,13 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.api.security import require
-from src.routing.assign import capacity, rebalance
+from src.routing.assign import (
+    ForwardRefused,
+    capacity,
+    forward,
+    forward_options,
+    rebalance,
+)
 from src.routing.domains import catalogue, label_for
 from src.routing.profiles import (
     HodCard,
@@ -33,9 +39,10 @@ from src.routing.profiles import (
     get_hods,
 )
 from src.routing.statements import MAX_STATEMENT_CHARS
+from src.workflow import security_log
 from src.workflow.accounts import get_accounts
-from src.workflow.models import Role
-from src.workflow.store import Session, get_store
+from src.workflow.models import Role, Stage
+from src.workflow.store import Nomination, Session, get_store
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +78,16 @@ class StatementIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(min_length=1, max_length=MAX_STATEMENT_CHARS + 200)
+
+
+class ForwardIn(BaseModel):
+    """Sending a nomination on to another Head of Department, confirmed by the sender."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    to: str = Field(min_length=1, max_length=64)
+    note: str = Field(default="", max_length=300)
+    confirm: bool = False
 
 
 class AllocationIn(BaseModel):
@@ -346,3 +363,75 @@ def set_allocation(login_id: str, body: AllocationIn, session: AdminSession) -> 
 
 
 __all__ = ["router"]
+
+
+# ---------------------------------------------------------------------------
+# Sending a nomination on (the supervising faculty, 5 October 2026)
+# ---------------------------------------------------------------------------
+
+NOT_YOURS_TO_SEND = (
+    "Only the Head of Department holding a nomination with the Standing Committee can "
+    "send it on."
+)
+
+
+def _held_by(session: Session, nomination_id: str) -> Nomination:
+    """The nomination, when this Head of Department holds it now - or a refusal.
+
+    404 for one they cannot see, like every other route; 409 for one they can see
+    but do not hold, or that has left the Committee's desk.
+    """
+    store = get_store()
+    record = store.get(nomination_id)
+    if record is None or not store.can_see(session.role, session.subject_id, nomination_id):
+        raise HTTPException(status_code=404, detail="No such nomination.")
+    if (
+        record.stage is not Stage.COMMITTEE_REVIEW
+        or record.route_state != "assigned"
+        or record.assigned_to != session.subject_id
+    ):
+        raise HTTPException(status_code=409, detail=NOT_YOURS_TO_SEND)
+    return record
+
+
+@router.get("/api/nominations/{nomination_id}/forward-options")
+def forward_choices(nomination_id: str, session: CommitteeSession) -> dict[str, Any]:
+    """Who this nomination could be sent on to: Heads of Department covering its subject."""
+    return forward_options(get_store(), _held_by(session, nomination_id))
+
+
+@router.post("/api/nominations/{nomination_id}/forward")
+def forward_nomination(
+    nomination_id: str, body: ForwardIn, session: CommitteeSession
+) -> dict[str, Any]:
+    """Send a nomination on to a Head of Department from its list. Confirmed, and logged.
+
+    It moves who reads the nomination and nothing else: no stage changes, nothing
+    is decided (design rules §2, rule 1), and the sender's name goes with it.
+    """
+    if not body.confirm:
+        raise HTTPException(
+            status_code=400, detail="Confirm sending it before it is sent."
+        )
+    record = _held_by(session, nomination_id)
+    account = get_accounts().by_subject(session.subject_id, Role.COMMITTEE)
+    sender = account.display_name if account is not None else ""
+    try:
+        decision = forward(get_store(), record, body.to, session.subject_id, sender, body.note)
+    except ForwardRefused as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+    receiver = get_accounts().by_subject(decision.assigned_to, Role.COMMITTEE)
+    receiver_name = receiver.display_name if receiver is not None else "another Head of Department"
+    security_log.record(
+        "nomination_forwarded",
+        severity=security_log.INFO,
+        client="",
+        subject=f"committee:{session.subject_id}",
+        detail=f"sent a nomination on to {decision.assigned_to}",
+    )
+    logger.info("%s sent %s on to %s.", session.subject_id, nomination_id, decision.assigned_to)
+    return {
+        "nomination_id": nomination_id,
+        "assigned_to": decision.assigned_to,
+        "outcome": f"Sent to {receiver_name}. It is in their queue now.",
+    }
