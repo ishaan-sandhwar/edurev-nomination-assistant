@@ -307,16 +307,40 @@ def extract_dossier(text: str) -> dict[str, Any]:
     return dossier
 
 
+# What each dossier value is called on the page, where its key does not read as
+# words by itself. Anything not listed is its key in sentence case: "Exam cities".
+DOSSIER_LABELS: dict[str, str] = {
+    "dob": "Date of birth",
+    "full_name": "Name",
+    "parent_name": "Parent's name",
+    "parent_mobile": "Parent's mobile",
+    "graduated_status": "Status",
+    "graduation_year": "Year",
+    "organizing_institute": "Held by",
+    "exam_title": "Exam",
+    "exam_cities": "Exam cities chosen",
+    "payment_mode": "Paid by",
+    "transaction_ref": "Payment reference",
+    "transaction_date": "Payment date",
+    "fee_amount": "Fee paid",
+    "payment_for": "Paid for",
+    "digital_fingerprint": "Security code (printed, not checked)",
+    "e_signature": "e-Signature",
+    "enrollment_id": "Enrolment number",
+    "zone_code": "Zone",
+}
+
+
 def dossier_to_fields(dossier: dict[str, Any]) -> list[dict[str, Any]]:
     """Convert deep dossier dictionary into flat displayable ExtractedField rows for the UI."""
     rows: list[dict[str, Any]] = []
 
     category_map = {
-        "identity": "Personal & Identity",
-        "academic": "Academic Profile",
-        "examination": "Exam Details & Centers",
-        "payment": "Fee & Transaction",
-        "security": "Printed Security Identifiers",
+        "identity": "About the person",
+        "academic": "Studies",
+        "examination": "Exam",
+        "payment": "Fee paid",
+        "security": "Printed codes",
     }
 
     for cat_key, cat_label in category_map.items():
@@ -331,7 +355,7 @@ def dossier_to_fields(dossier: dict[str, Any]) -> list[dict[str, Any]]:
             # a number the reading cannot back is a label saying more than was done.
             rows.append({
                 "name": name,
-                "label": name.replace("_", " ").title(),
+                "label": DOSSIER_LABELS.get(name, name.replace("_", " ").capitalize()),
                 "category": cat_label,
                 "value": display_val,
                 "confidence": GENERIC_CONFIDENCE,

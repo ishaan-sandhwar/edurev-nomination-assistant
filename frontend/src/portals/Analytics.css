@@ -232,6 +232,43 @@
   gap: calc(var(--step) * 3);
 }
 
+/* "Needs attention" as numbers a reviewer can read at a glance, each with a word
+   of what it is - never colour alone. */
+.attention-tiles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 8px;
+}
+
+.attention-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--viz-neutral);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.84rem;
+  color: var(--viz-ink-2);
+}
+
+.attention-tile strong {
+  font: 700 1.3rem/1 var(--display);
+  color: var(--viz-ink);
+}
+
+.attention-tile--warning {
+  border-left-color: var(--viz-warning);
+}
+
+.attention-tile--serious {
+  border-left-color: var(--viz-serious);
+}
+
 .analytics__grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
@@ -324,6 +361,127 @@
   font-size: 0.8rem;
   color: var(--viz-muted);
   margin: 4px 0 calc(var(--step) * 3);
+}
+
+.viz-figure__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.viz-figure__title .info-button {
+  width: 24px;
+  height: 24px;
+}
+
+.viz-figure__hint {
+  margin: 2px 0 10px;
+  font-size: 0.76rem;
+  color: var(--viz-muted);
+}
+
+.viz-figure__head {
+  margin-bottom: 10px;
+}
+
+.viz-figure__hint + .viz-figure__body {
+  margin-top: -4px;
+}
+
+/* A row or a part that narrows the page when chosen. */
+.viz-stack__row--pick {
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  margin: -3px -6px;
+  padding: 3px 6px;
+}
+
+.viz-stack__row--pick:hover,
+.viz-stack__row--pick:focus-visible {
+  background: var(--surface-2);
+}
+
+.viz-stack__row:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.viz-share__part--pick {
+  cursor: pointer;
+}
+
+.viz-legend__pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  margin: -2px -6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.viz-legend__pick:hover,
+.viz-legend__pick:focus-visible {
+  background: var(--surface-2);
+}
+
+/* The page's lead figure: where every nomination stands, big enough to read
+   across a room. */
+.viz-share--hero {
+  padding: calc(var(--step) * 4) calc(var(--step) * 5);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.viz-share--hero .viz-share__bar {
+  height: 22px;
+  border-radius: 6px;
+}
+
+.viz-share__total {
+  margin: 0 0 10px;
+  font-size: 0.9rem;
+  color: var(--viz-ink-2);
+}
+
+.viz-share__total strong {
+  font: 700 1.6rem/1 var(--display);
+  color: var(--viz-ink);
+  margin-right: 4px;
+}
+
+/* A share under a tile's number. */
+.viz-tile__meter {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.viz-tile__meter i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+
+.viz-tile--pick {
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.viz-tile--pick:hover,
+.viz-tile--pick:focus-visible {
+  border-color: var(--rule-strong);
+  box-shadow: var(--shadow-sm);
 }
 
 .viz-figure__body {
@@ -859,42 +1017,107 @@
   gap: calc(var(--step) * 4);
 }
 
+/* A conversation: the question on the right, the answer as a card on the left. */
 .assistant__turn {
-  border-top: 1px solid var(--rule);
-  padding-top: calc(var(--step) * 3);
+  display: grid;
+  gap: 8px;
 }
 
 .assistant__question {
-  font-weight: 700;
-  margin: 0 0 6px;
-  color: var(--ink);
-}
-
-.assistant__answer {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--step) * 2);
-}
-
-.assistant__understood {
+  justify-self: end;
+  max-width: min(80%, 560px);
   margin: 0;
-  font-size: 0.78rem;
+  padding: 8px 14px;
+  border-radius: 14px 14px 4px 14px;
+  background: var(--brand-wash);
+  border: 1px solid color-mix(in srgb, var(--brand) 25%, transparent);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.assistant__thinking {
+  margin: 0;
+  font-size: 0.86rem;
   color: var(--ink-faint);
 }
 
-.assistant__understood span {
-  font-weight: 700;
-  color: var(--ink-soft);
+.assistant__answer {
+  display: grid;
+  gap: 12px;
+  max-width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 14px 14px 14px 4px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
 }
 
 .assistant__text {
   margin: 0;
-  line-height: 1.6;
+  font-size: 1rem;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.assistant__tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.assistant__tile {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.assistant__tile strong {
+  font: 700 1.4rem/1.1 var(--display);
+  color: var(--viz-ink);
+}
+
+.assistant__tile span {
+  font-size: 0.78rem;
+  color: var(--viz-ink-2);
+}
+
+.assistant__chart {
+  min-width: 0;
+}
+
+.assistant__chart-title {
+  margin: 0 0 8px;
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--viz-ink-2);
 }
 
 .assistant__points {
   margin: 0;
   padding-left: 1.2rem;
+}
+
+.assistant__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.assistant__understood {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: 0.76rem;
+  color: var(--ink-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ------------------------------------------------------------------ phones */

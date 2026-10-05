@@ -172,16 +172,17 @@ PUBLISHED_SEEDS: dict[Category, list[dict[str, Any]]] = {
     Category.INTERNSHIP_BEYOND_CURRICULUM: [
         {
             "title": "Course equivalence and grade upgradation, by stipend and duration",
+            # The 24-row table itself is src/eligibility/matrices.py, which cites the
+            # row it read; the words below are what students and staff see.
             "description": (
-                "A 24-row matrix of stipend band against duration and organisation tier. "
-                "The exact cell is returned by src/eligibility/matrices.py, which cites "
-                "the row it read."
+                "A table of stipend, internship length and kind of organisation decides "
+                "the benefit. The exact row is shown with each claim."
             ),
             "criteria_summary": (
-                "Benefit depends on the stipend band, the internship duration and the "
-                "tier of the organisation. The table is not monotonic - a State agency "
-                "at one band can give more grades on fewer credits than a Premier "
-                "institute - so no formula reproduces it and the matrix is read directly."
+                "The benefit depends on the stipend, how long the internship ran and "
+                "the kind of organisation. A bigger stipend does not always mean more - "
+                "a State agency can give more grades on fewer credits than a Premier "
+                "institute - so each case is read straight from the table."
             ),
             "source_reference": "criteria.md §6 (Manual internship benefit matrix)",
         },

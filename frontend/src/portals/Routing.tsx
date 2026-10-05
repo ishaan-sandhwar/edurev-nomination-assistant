@@ -103,9 +103,9 @@ export function RoutingPanel() {
           </h2>
           <p className="routing__sub">
             A submitted nomination goes to one Head of Department: a student&rsquo;s own for an
-            admit card or score card; otherwise one covering its domain - their own whenever they
-            cover it, else the best fit with room, at most {overview?.capacity ?? 10} open forms
-            each. When everyone in a domain is full it waits here and moves on its own.
+            admit card or score card; otherwise one covering its subject area - their own whenever
+            they cover it, else the best fit with room, at most {overview?.capacity ?? 10} open forms
+            each. When everyone in a subject area is full it waits here and moves on its own.
           </p>
         </div>
         <button type="button" className="btn" onClick={() => void load()}>

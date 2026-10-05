@@ -134,10 +134,10 @@ export function HodProfileEditor({ api, heading }: { api: HodProfileApi; heading
       </header>
       <p className="fineprint">
         {profile.name}
-        {profile.department && ` · ${profile.department}`}. A claim about a domain here can be
-        routed to you; one that fits a course you teach, or a sentence you wrote, reaches you
-        before others. Past {profile.capacity} open forms the next Head of Department in the
-        domain takes it - your own students&rsquo; claims always come to you.
+        {profile.department && ` · ${profile.department}`}. A claim in one of your subject
+        areas can come to you; one that fits a course you teach, or a sentence you wrote, reaches
+        you before others. Past {profile.capacity} open forms the next Head of Department in that
+        subject area takes it - your own students&rsquo; claims always come to you.
       </p>
       {error && <p className="notice notice--gap">{error}</p>}
 

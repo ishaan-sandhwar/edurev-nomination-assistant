@@ -20,6 +20,7 @@
 import { useMemo, useState } from "react";
 import { ApiError, actOnNomination, writeReviewNote } from "../api/client";
 import type { NominationDetail, Role, WorkflowAction } from "../api/types";
+import { SIGN } from "../components/chartKit";
 import { NoteStyle } from "./NoteStyle";
 
 type ReviewRole = Exclude<Role, "admin" | "hos" | "cos">;
@@ -33,6 +34,15 @@ const MOVE_LABEL: Record<string, Record<ReviewRole, string>> = {
   extend: { student: "", committee: "Give more time", incharge: "" },
   return: { student: "", committee: "Return to the student", incharge: "Return to the student" },
   reject: { student: "", committee: "Reject", incharge: "Reject" },
+};
+
+/* The sign each move leaves the nomination with - the one its badge then wears. */
+const MOVE_SIGN: Record<string, string> = {
+  approve: SIGN.accepted,
+  hold: SIGN.hold,
+  extend: SIGN.hold,
+  return: SIGN.returned,
+  reject: SIGN.rejected,
 };
 
 const FIELD_LABEL: Record<string, string> = {
@@ -197,6 +207,9 @@ export function Decision({
             className={`decision__move decision__move--${action} ${move === action ? "decision__move--on" : ""}`}
             onClick={() => choose(action)}
           >
+            <span className="chip__sign" aria-hidden="true">
+              {MOVE_SIGN[action]}
+            </span>
             {MOVE_LABEL[action][role]}
           </button>
         ))}

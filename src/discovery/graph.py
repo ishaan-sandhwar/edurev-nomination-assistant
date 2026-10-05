@@ -199,12 +199,12 @@ def build_graph(
             return {
                 "synthesizer": result.synthesizer,
                 "status": "no_recipe",
-                "notes": [f"No method could be written ({result.synthesizer}): {result.problem}."],
+                "notes": [f"No way to check this issuer was found: {result.problem}."],
             }
         return {
             "synthesized_recipe": result.recipe.model_dump(mode="json"),
             "synthesizer": result.synthesizer,
-            "notes": [f"A {result.recipe.kind.value} method was written ({result.synthesizer})."],
+            "notes": ["A way to check this issuer was found. It is tested next."],
         }
 
     async def sandbox_test(state: DiscoveryState) -> dict[str, Any]:

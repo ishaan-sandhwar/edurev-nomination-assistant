@@ -6,7 +6,9 @@
  * green. The word is always present; the colour only reinforces it.
  */
 
+import { useState } from "react";
 import type { CommitteePass, HistoryEntry, Stage } from "../api/types";
+import { STAGE_SIGN } from "../components/chartKit";
 
 /* The API sends ISO timestamps and nobody reads a "T", let alone a "+00:00".
    Three screens were formatting them by hand and getting three different
@@ -49,20 +51,37 @@ const STAGE_TONE: Record<Stage, string> = {
 };
 
 export function StageBadge({ stage, label }: { stage: Stage; label: string }) {
-  return <span className={`chip chip--${STAGE_TONE[stage]}`}>{label}</span>;
+  return (
+    <span className={`chip chip--${STAGE_TONE[stage]}`}>
+      <span className="chip__sign" aria-hidden="true">
+        {STAGE_SIGN[stage]}
+      </span>
+      {label}
+    </span>
+  );
 }
 
 /* Append-only, and shown that way: oldest first, nothing collapsible, no edit.
    A decision that could be quietly rewritten afterwards would not be a record. */
+/* The moves shown before "Show all": the latest few are what anyone reads. */
+const RECENT_MOVES = 3;
+
 export function History({ entries }: { entries: HistoryEntry[] }) {
+  const [all, setAll] = useState(false);
   if (entries.length === 0) {
     return <p className="fineprint">No history yet — this has not moved.</p>;
   }
+  const hidden = all ? 0 : Math.max(0, entries.length - RECENT_MOVES);
   return (
     <section className="history">
       <h3 className="history__title">History</h3>
+      {hidden > 0 && (
+        <button className="linkish history__more" type="button" onClick={() => setAll(true)}>
+          Show all {entries.length} moves
+        </button>
+      )}
       <ol className="history__list">
-        {entries.map((entry, index) => (
+        {entries.slice(hidden).map((entry, index) => (
           <li key={`${entry.at}-${index}`} className="history__item">
             <span className="history__who">
               {entry.actor_label}

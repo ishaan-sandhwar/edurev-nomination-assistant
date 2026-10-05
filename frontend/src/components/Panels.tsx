@@ -14,6 +14,7 @@
 
 import { useState } from "react";
 import type { DocumentRequirement, Mapping, Packet } from "../api/types";
+import { InfoButton } from "./InfoButton";
 import "./Panels.css";
 
 /* Where a required document comes from, in the student's words. */
@@ -118,14 +119,20 @@ export function DocumentPacket({
           each (PROVENANCE_LABELS). Three lines of prose to gloss three labels is
           the criteria sheet leaking back onto the screen. */}
       <header className="panel__head">
-        <h2 className="panel__title">What the packet needs</h2>
+        <h2 className="panel__title">Documents to upload</h2>
         <span
           className={`chip ${
             meter.supplied.length === applicable ? "chip--met" : "chip--unknown"
           }`}
         >
-          {meter.supplied.length} of {applicable} files
+          {meter.supplied.length} of {applicable}
         </span>
+        {attachable && (
+          <InfoButton
+            title="Documents to upload"
+            text="Upload each document on its own row. The name, photo, signature and roll number on it are read, so the Standing Committee can compare them."
+          />
+        )}
       </header>
       <div className="card">
         {applicable === 0 ? (
@@ -134,17 +141,7 @@ export function DocumentPacket({
           </p>
         ) : (
           <>
-            {attachable && (
-              <p className="packet__how">
-                Upload each document on its own row. The name, photo, signature and roll
-                number on it are read, so the Standing Committee can compare them.
-              </p>
-            )}
-
-            <div className="meter">
-              <div className="meter__line">
-                <span className="meter__percent">{percent}% complete</span>
-              </div>
+            <div className="meter" aria-label={`${percent}% complete`}>
               <div className="meter__track">
                 <i className="meter__fill" style={{ width: `${percent}%` }} />
               </div>
@@ -173,19 +170,24 @@ export function DocumentPacket({
                       : "";
                 return (
                   <li key={document.code} className="doc" data-state={state}>
-                    <span className="doc__prov" data-prov={document.provenance}>
-                      {PROVENANCE_LABELS[document.provenance]}
-                    </span>
-                    {/* The document's name and whether it is published, and no
-                        more. The explanation of why an item is provisional
-                        belongs in the criteria sheet the University issues, not
-                        restated beside every row; the provenance tag already
-                        says which kind it is. */}
+                    <span className="doc__dot" data-state={state} aria-hidden="true" />
+                    {/* The name, and what to do about it. Where the requirement
+                        comes from and when it applies are one click away: the
+                        same honesty, without a paragraph under every row. */}
                     <span className="doc__body">
-                      <span className="doc__name">{document.label}</span>
-                      {document.condition && (
-                        <span className="doc__note">Applies when {document.condition}</span>
-                      )}
+                      <span className="doc__name">
+                        {document.label}
+                        <InfoButton
+                          title={document.label}
+                          label="Why this is asked for"
+                          text={[
+                            `${PROVENANCE_LABELS[document.provenance]}.`,
+                            document.condition ? `Applies when ${document.condition}.` : "",
+                          ]
+                            .filter(Boolean)
+                            .join("\n")}
+                        />
+                      </span>
                       {check && <span className="doc__note doc__note--check">{check}</span>}
                     </span>
                     {attachable && attachment ? (
@@ -270,33 +272,35 @@ export function RecordEvidence({
     <section className="panel">
       <header className="panel__head">
         <h2 className="panel__title">From your record</h2>
+        <InfoButton
+          title="From your record"
+          text="You state these and the Standing Committee confirms them in UMS. This portal does not read UMS, and a figure you state is not treated as checked."
+        />
       </header>
 
       {stated.length > 0 && (
-        <>
-          <p className="fineprint">
-            You state these; the Standing Committee confirms them against UMS. This
-            system does not read UMS and does not treat a stated value as verified.
-          </p>
-          <ul className="reqlist">
-            {stated.map((item) => (
-              <li key={item.code}>
-                <span className="reqlist__label">{item.label}</span>
-                {item.note && <span className="reqlist__note">{item.note}</span>}
-              </li>
-            ))}
-          </ul>
-        </>
+        <ul className="reqlist">
+          {stated.map((item) => (
+            <li key={item.code}>
+              <span className="reqlist__label">
+                {item.label}
+                <InfoButton title={item.label} text={item.note} />
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
 
       {pending.length > 0 && (
         <>
-          <p className="fineprint">Cannot be supplied yet. Not counted as missing.</p>
+          <p className="reqlist__heading">Later - not counted as missing</p>
           <ul className="reqlist reqlist--pending">
             {pending.map((item) => (
               <li key={item.code}>
-                <span className="reqlist__label">{item.label}</span>
-                {item.note && <span className="reqlist__note">{item.note}</span>}
+                <span className="reqlist__label">
+                  {item.label}
+                  <InfoButton title={item.label} text={item.note} />
+                </span>
               </li>
             ))}
           </ul>
@@ -317,6 +321,10 @@ export function CourseMapping({ mapping }: { mapping: Mapping | null }) {
     <section className="panel">
       <header className="panel__head">
         <h2 className="panel__title">Suggested courses</h2>
+        <InfoButton
+          title="Suggested courses"
+          text="Courses ranked by how much of their syllabus the achievement covers. These are suggestions for the Head of School, who decides the mapping."
+        />
         {/* The reportability caveat belongs where every other panel puts its
             status. It is not dropped: presenting scores measured against a
             catalogue of titles as a result is the misreporting design rules §13
@@ -331,10 +339,6 @@ export function CourseMapping({ mapping }: { mapping: Mapping | null }) {
         )}
       </header>
 
-      <p className="lede">
-        Courses ranked by how much of their syllabus the achievement covers. These are
-        suggestions for the Head of School, who decides the mapping.
-      </p>
 
       <div className="card">
 

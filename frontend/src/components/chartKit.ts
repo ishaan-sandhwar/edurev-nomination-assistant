@@ -12,14 +12,36 @@ export interface Segment {
   tone: string;
 }
 
+/* The sign each state wears, everywhere it is shown - a badge, the queue, a
+   chart's key. Read with the word beside it, never instead of it. */
+export const SIGN = {
+  draft: "📝",
+  review: "⏳",
+  accepted: "✅",
+  hold: "⏸️",
+  returned: "↩️",
+  rejected: "❌",
+} as const;
+
+/* The sign beside each stage's word, the same one the charts use. */
+export const STAGE_SIGN: Record<Stage, string> = {
+  draft: SIGN.draft,
+  committee_review: SIGN.review,
+  incharge_review: SIGN.review,
+  accepted: SIGN.accepted,
+  returned: SIGN.returned,
+  rejected: SIGN.rejected,
+  on_hold: SIGN.hold,
+};
+
 /* The five outcomes, in the order every stacked bar and legend lists them: from
    accepted to rejected, so a bar reads left to right from good to bad. */
 export const OUTCOME_SEGMENTS: Segment[] = [
-  { key: "accepted", label: "Accepted", glyph: "✓", tone: "good" },
-  { key: "in_review", label: "In review", glyph: "◷", tone: "neutral" },
-  { key: "on_hold", label: "On hold", glyph: "Ⅱ", tone: "warning" },
-  { key: "returned", label: "Returned", glyph: "↩", tone: "serious" },
-  { key: "rejected", label: "Rejected", glyph: "✕", tone: "critical" },
+  { key: "accepted", label: "Accepted", glyph: SIGN.accepted, tone: "good" },
+  { key: "in_review", label: "In review", glyph: SIGN.review, tone: "neutral" },
+  { key: "on_hold", label: "On hold", glyph: SIGN.hold, tone: "warning" },
+  { key: "returned", label: "Returned", glyph: SIGN.returned, tone: "serious" },
+  { key: "rejected", label: "Rejected", glyph: SIGN.rejected, tone: "critical" },
 ];
 
 export const OUTCOME_LABEL: Record<Outcome, string> = {

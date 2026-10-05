@@ -1,0 +1,92 @@
+/* One line per finding, at the top of a nomination. Red is kept for the label
+   an AI tool wrote into a file; amber for everything else worth a closer look. */
+
+.doc-alerts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.doc-alert {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--unknown-border);
+  background: var(--unknown-wash);
+  color: var(--ink);
+}
+
+.doc-alert--gap {
+  border-color: var(--gap-border);
+  background: var(--gap-wash);
+}
+
+.doc-alert__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-full);
+  font: 700 0.8rem/1 var(--display);
+  color: var(--surface);
+  background: var(--unknown);
+}
+
+.doc-alert--gap .doc-alert__icon {
+  background: var(--gap);
+}
+
+.doc-alert__text {
+  display: grid;
+  min-width: 0;
+}
+
+.doc-alert__text strong {
+  font-size: 0.92rem;
+  line-height: 1.3;
+}
+
+.doc-alert--gap .doc-alert__text strong {
+  color: var(--gap);
+}
+
+.doc-alert__page {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.doc-alert__more {
+  border: 1px solid currentColor;
+  background: transparent;
+  color: var(--ink-soft);
+  border-radius: var(--radius-full);
+  padding: 3px 12px;
+  font: 600 0.8rem/1.4 var(--body);
+  cursor: pointer;
+}
+
+.doc-alert__more:hover,
+.doc-alert__more:focus-visible {
+  color: var(--ink);
+}
+
+.doc-alert__full {
+  margin: 0;
+  line-height: 1.55;
+}
+
+@media (max-width: 40rem) {
+  .doc-alert {
+    grid-template-columns: auto 1fr;
+  }
+
+  .doc-alert__more {
+    grid-column: 2;
+    justify-self: start;
+  }
+}

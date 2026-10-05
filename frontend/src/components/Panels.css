@@ -1,33 +1,9 @@
-/* One line saying how the rows work, where the banner used to be. */
-.packet__how {
-  margin: 0;
-  padding: 14px 16px 0;
-  font-size: 0.85rem;
-  color: var(--ink-soft);
-}
-
 /* Packet meter and course suggestions. The committee worklist styles went with
    the component: what a reviewer confirms is portals/Checks.tsx now. */
 
 .meter {
-  padding: 12px 16px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--rule-soft);
-}
-
-.meter__line {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: calc(var(--step) * 3);
-  font-size: 13px;
-}
-
-.meter__percent {
-  color: var(--ink-faint);
-  font-size: 12.5px;
 }
 
 .meter__track {
@@ -65,25 +41,37 @@
   border-bottom: 0;
 }
 
-.doc__prov {
-  font-family: var(--body);
-  font-size: 0.72rem;
-  padding: 1px 8px;
-  border: 1px solid var(--rule);
+/* Where a row stands, at a glance: empty ring to do, amber attached by the
+   student, green read by the system. */
+.doc__dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-top: 5px;
   border-radius: var(--radius-full);
-  color: var(--ink-faint);
-  white-space: nowrap;
-  margin-top: 2px;
+  border: 2px solid var(--rule-strong);
 }
 
-.doc__prov[data-prov="published"] {
-  color: var(--met);
-  border-color: var(--met);
-}
-
-.doc__prov[data-prov="provisional"] {
-  color: var(--unknown);
+.doc__dot[data-state="stated"] {
   border-color: var(--unknown);
+  background: var(--unknown);
+}
+
+.doc__dot[data-state="read"] {
+  border-color: var(--met);
+  background: var(--met);
+}
+
+.doc__name {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.doc__name .info-button {
+  width: 22px;
+  height: 22px;
 }
 
 .doc__body {

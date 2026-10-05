@@ -139,3 +139,7 @@
     grid-row: 1 / span 2;
   }
 }
+
+.security__more {
+  margin-top: 10px;
+}

@@ -23,6 +23,7 @@
  */
 
 import type { FieldMatch, MatchOutcome, RecordMatch } from "../api/types";
+import { InfoButton } from "./InfoButton";
 import "./RecordMatch.css";
 
 const CHIP: Record<MatchOutcome, string> = {
@@ -84,31 +85,37 @@ export function RecordMatchPanel({ match }: { match?: RecordMatch }) {
     return null;
   }
 
+  /* No record: one line, not a card of explanation - the ticks beside it are
+     what the reviewer uses instead. */
+  if (noRecord) {
+    return (
+      <section className="panel match--none">
+        <p>
+          <strong>{onUms ? "No UMS record found." : "No record to compare yet."}</strong>{" "}
+          Check the student&rsquo;s details yourself and tick them.
+        </p>
+        <InfoButton title="About the record" text={match.source_note} />
+      </section>
+    );
+  }
+
   return (
     <section className="panel">
       <header className="panel__head">
         <h2 className="panel__title">
-          {onUms ? "Checked against the UMS record" : "Checked against a sample record (UMS not connected yet)"}
+          {onUms ? "Compared with UMS" : "Compared with a sample record"}
         </h2>
         <span className={`chip ${matched === total ? "chip--met" : "chip--unknown"}`}>
-          {noRecord ? "no record" : `${matched} of ${total} match`}
+          {`${matched} of ${total} match`}
         </span>
+        <InfoButton title="About the record" text={match.source_note} />
       </header>
 
-      {noRecord ? (
-        <p className="readout__empty">
-          No record was found for this student, so nothing here has been compared.
-          Record what you confirm yourself in the column beside this.
-        </p>
-      ) : (
-        <ul className="match">
-          {match.fields.map((item) => (
-            <Row item={item} onUms={onUms} key={item.field} />
-          ))}
-        </ul>
-      )}
-
-      <p className="fineprint">{match.source_note}</p>
+      <ul className="match">
+        {match.fields.map((item) => (
+          <Row item={item} onUms={onUms} key={item.field} />
+        ))}
+      </ul>
     </section>
   );
 }

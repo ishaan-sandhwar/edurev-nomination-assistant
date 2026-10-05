@@ -168,13 +168,41 @@
   color: var(--gap);
 }
 
+/* On a phone the four steps stay in one row - small circles, the desk and the
+   step under each - instead of a column a screen tall. */
 @media (max-width: 768px) {
-  .journey-stepper__track {
-    grid-template-columns: 1fr;
-    gap: 1.25rem;
+  .journey-stepper {
+    padding: 0.9rem 1rem;
   }
-  
+
+  .journey-stepper__track {
+    gap: 0.25rem;
+  }
+
+  .journey-step__indicator {
+    width: 28px;
+    height: 28px;
+    font-size: 0.8rem;
+  }
+
   .journey-step__line {
+    left: 28px;
+    right: -0.25rem;
+  }
+
+  .journey-step__node {
+    margin-bottom: 0.4rem;
+  }
+
+  .journey-step__role {
+    font-size: 0.66rem;
+  }
+
+  .journey-step__name {
+    font-size: 0.78rem;
+  }
+
+  .journey-step__desc {
     display: none;
   }
 }

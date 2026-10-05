@@ -26,6 +26,9 @@
 }
 
 .admin__title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   font-family: var(--display);
   font-size: 1.75rem;
   font-weight: 600;
@@ -561,27 +564,28 @@ textarea.field__input {
   }
 }
 
-/* On a phone a benefit shows one line of what it is until it is opened, and its
-   criteria only then: thirty benefits in full were ten screens of scrolling. */
+/* A benefit shows two lines of what it is until it is opened, and its criteria
+   only then: thirty benefits in full were five screens on a laptop and ten on a
+   phone. */
 .benefit__toggle {
-  display: none;
+  display: inline-block;
   margin-top: 6px;
   font-size: 0.85rem;
 }
 
+.benefit:not(.benefit--open) .benefit__desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.benefit:not(.benefit--open) .benefit__criteria {
+  display: none;
+}
+
 @media (max-width: 40rem) {
-  .benefit__toggle {
-    display: inline-block;
-  }
-
   .benefit:not(.benefit--open) .benefit__desc {
-    display: -webkit-box;
     -webkit-line-clamp: 1;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-
-  .benefit:not(.benefit--open) .benefit__criteria {
-    display: none;
   }
 }

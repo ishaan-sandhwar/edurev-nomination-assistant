@@ -26,6 +26,7 @@
  * admin role; this component drawing or not drawing a button is a courtesy.
  */
 
+import { InfoButton } from "../components/InfoButton";
 import { Overlay } from "../components/Overlay";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -204,11 +205,14 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
       <div hidden={section !== "catalogue"}>
         <header className="admin__head">
           <div>
-            <h1 className="admin__title">Benefit catalogue</h1>
-            <p className="admin__sub">
-              What EDU Revolution offers, per category. Signed in as{" "}
-              <span className="admin__who">{subjectId}</span>.
-            </p>
+            <h1 className="admin__title">
+              Benefit catalogue
+              <InfoButton
+                title="Benefit catalogue"
+                text="This catalogue is this system's own record of the scheme. Nothing here is written to UMS, and nothing here grants a benefit to any student - whether someone qualifies stays with the eligibility rules and the committee."
+              />
+            </h1>
+            <p className="admin__sub">What EDU Revolution offers, per category.</p>
           </div>
           <div className="admin__headActions">
             <button
@@ -235,12 +239,6 @@ export function AdminPortal({ subjectId }: { subjectId: string }) {
             </button>
           </div>
         </header>
-
-        <p className="admin__scope">
-          This catalogue is this system&rsquo;s own record of the scheme. Nothing here is
-          written to UMS, and nothing here grants a benefit to any student — whether
-          someone qualifies stays with the eligibility rules and the committee.
-        </p>
 
         {flash && <p className="admin__flash">{flash}</p>}
         {error && <p className="admin__error">{error}</p>}

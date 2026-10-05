@@ -106,6 +106,34 @@ export function fileName(
   return /^[0-9a-f]{8,}\.[a-z0-9]+$/i.test(label) ? "Uploaded document" : label;
 }
 
+/* Where in the portal an address points, as a person would say it. */
+const PLACES: [RegExp, string][] = [
+  [/^\/api\/(session|login)\b/, "signing in"],
+  [/^\/api\/accounts\b/, "accounts"],
+  [/^\/api\/nominations\/[^/\s]+\/evidence/, "a nomination's documents"],
+  [/^\/api\/nominations\/[^/\s]+/, "one nomination"],
+  [/^\/api\/nominations\b/, "the nominations list"],
+  [/^\/api\/admin\/security-events/, "the security log"],
+  [/^\/api\/admin\/routing/, "Head of Department routing"],
+  [/^\/api\/admin\b/, "the Internal Team's pages"],
+  [/^\/api\/analytics\b/, "analytics"],
+  [/^\/api\/(extract|photo)\b/, "reading an upload"],
+  [/^\/api\/review\b/, "a reviewer's tools"],
+];
+
+function place(path: string): string {
+  return PLACES.find(([pattern]) => pattern.test(path))?.[1] ?? "another page";
+}
+
+/* A security line as the Internal Team reads it: "GET /api/admin/routing" says
+   "Head of Department routing", and a stale token says what it is. */
+export function plainDetail(detail: string): string {
+  return detail
+    .replace(/a token that opens no session/g, "a sign-in that has ended")
+    .replace(/\b(?:GET|POST|PUT|PATCH|DELETE)\s+(\/api\/\S*)/g, (_, path: string) => place(path))
+    .replace(/\/api\/\S*/g, (path) => place(path));
+}
+
 /* A file's name on the page: the checklist row it was uploaded on, else what kind
    of document it is - never the content hash the server files it under. */
 export function fileLabel(

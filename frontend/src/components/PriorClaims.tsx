@@ -21,6 +21,7 @@
 import type { ExtractionResult, PriorClaimReport } from "../api/types";
 import { whenDay } from "../portals/Shared";
 import { fileName, spokenCategory } from "../plain";
+import { InfoButton } from "./InfoButton";
 import "./PriorClaims.css";
 
 interface PriorClaimsProps {
@@ -41,6 +42,9 @@ export function PriorClaims({ claims, readings }: PriorClaimsProps) {
       <header className="panel__head">
         <h2 className="panel__title">Earlier use</h2>
         {found.length > 0 && <span className="chip chip--pending">Look at this</span>}
+        {/* The limit of the finding, one click from the finding rather than kept in
+            a policy document somewhere else. */}
+        <InfoButton title="Earlier use" text={claims?.note} />
       </header>
 
       {found.length === 0 ? (
@@ -75,16 +79,13 @@ export function PriorClaims({ claims, readings }: PriorClaimsProps) {
 
           {clear > 0 && (
             <p className="claims__clear">
-              {clear} other {clear === 1 ? "document" : "documents"} in this packet:
-              no earlier nomination holds {clear === 1 ? "it" : "them"}.
+              {clear} other {clear === 1 ? "document" : "documents"}: no earlier
+              nomination holds {clear === 1 ? "it" : "them"}.
             </p>
           )}
         </>
       )}
 
-      {/* The limit of the finding, printed with the finding rather than kept in a
-          policy document somewhere else. */}
-      <p className="fineprint">{claims?.note}</p>
     </section>
   );
 }

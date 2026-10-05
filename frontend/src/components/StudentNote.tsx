@@ -34,6 +34,7 @@ import { useState } from "react";
 import { ApiError, polishNote } from "../api/client";
 import type { AchievementIn, NoteReading, PolishedNote } from "../api/types";
 import { safeHref } from "../api/links";
+import { InfoButton } from "./InfoButton";
 import { Overlay } from "./Overlay";
 import "./StudentNote.css";
 
@@ -184,13 +185,11 @@ export function NoteField({
         <span className={`chip ${confirmed ? "chip--met" : "chip--unknown"}`}>
           {confirmed ? "ready to send" : "needs checking"}
         </span>
+        <InfoButton
+          title="Your note to the committee"
+          text="Some things are not on a certificate: where the work happened, how it was done, which minute of a recording matters, which credit belongs to which client. Write those here, in whatever language you think in - Hindi, English or both."
+        />
       </header>
-
-      <p className="fineprint">
-        Some things are not on a certificate: where the work happened, how it was done,
-        which minute of a recording matters, which credit belongs to which client. Write
-        those here, in whatever language you think in.
-      </p>
 
       <label className="field">
         <span className="field__label">What you want them to know</span>
@@ -339,7 +338,11 @@ export function StudentNote({ note }: { note: NoteReading | undefined }) {
     <section className="panel">
       <header className="panel__head">
         <h2 className="panel__title">What the student says</h2>
-        <span className="chip chip--unknown">stated, not verified</span>
+        <span className="chip chip--unknown">their words, not checked</span>
+        <InfoButton
+          title="What the student says"
+          text="Written by the student and shown as they confirmed it. Nothing in it has been checked, and any links in it are theirs, not this portal's."
+        />
       </header>
 
       <NotePointers note={note} />
@@ -364,10 +367,6 @@ export function StudentNote({ note }: { note: NoteReading | undefined }) {
         </details>
       )}
 
-      <p className="fineprint">
-        Written by the student and shown as they confirmed it. Nothing in it has been
-        checked, and the addresses are theirs rather than this system's.
-      </p>
     </section>
   );
 }

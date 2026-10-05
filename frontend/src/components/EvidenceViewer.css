@@ -1,717 +1,262 @@
-/* Executive Candidate Dossier & Document Intelligence Viewer Styling
- *
- * Modern, high-tech, vibrant university design.
- * Features extracted photo avatar, cryptographic signature pad, digital hash strip,
- * segmented intelligence tabs, and responsive layout.
- */
+/* The pages of a nomination: one compact card per page, the rest in popups. */
 
-.evidence-panel {
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--rule);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  padding: calc(var(--step) * 5);
+.evidence-panel .panel__head {
+  margin-bottom: 10px;
 }
 
-.evidence-panel__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: calc(var(--step) * 3);
-  margin-bottom: calc(var(--step) * 4);
-  padding-bottom: calc(var(--step) * 3);
-  border-bottom: 1px solid var(--rule-soft);
-}
-
-.evidence-panel__title-group {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--step) * 3);
-}
-
-.evidence-panel__icon {
-  font-size: 1.6rem;
-  width: 44px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius);
-  background: var(--brand-wash);
-  border: 1px solid color-mix(in srgb, var(--brand) 20%, transparent);
-}
-
-.evidence-panel__subtitle {
-  display: block;
-  font-size: 0.8rem;
-  color: var(--ink-faint);
-  margin-top: 2px;
-}
-
-/* Tabs switcher for held documents */
+/* Several pages: one button each. */
 .viewer__tabs {
   list-style: none;
-  margin: 0 0 calc(var(--step) * 4);
+  margin: 0 0 10px;
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: calc(var(--step) * 2);
+  gap: 6px;
 }
 
 .viewer__tab {
   display: inline-flex;
   align-items: center;
-  gap: calc(var(--step) * 2);
-  padding: calc(var(--step) * 2) calc(var(--step) * 3.5);
+  gap: 8px;
+  padding: 5px 10px;
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   background: var(--surface-2);
   color: var(--ink-soft);
-  font-family: var(--body);
-  font-size: 0.84rem;
-  font-weight: 500;
+  font: 500 0.84rem/1.3 var(--body);
   cursor: pointer;
-  transition: all var(--sweep) var(--ease);
 }
 
 .viewer__tab:hover:not(:disabled) {
   border-color: var(--brand);
-  background: var(--surface);
   color: var(--ink);
-  transform: translateY(-1px);
 }
 
 .viewer__tab--on {
   border-color: var(--brand);
   background: var(--brand-wash);
   color: var(--brand-deep);
-  font-weight: 700;
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--brand) 15%, transparent);
+  font-weight: 650;
 }
 
 .viewer__tab-size {
-  font-family: var(--body);
   font-size: 0.72rem;
   color: var(--ink-faint);
-  background: var(--surface);
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
 }
 
-/* ------------------------------------------------------------- Dossier Root */
+/* ------------------------------------------------------------------ the card */
 
-.dossier-root {
-  margin-bottom: calc(var(--step) * 6);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--rule);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  overflow: hidden;
-  transition: all var(--sweep) var(--ease);
-}
-
-/* Top Intelligence Banner */
-.dossier-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: calc(var(--step) * 2);
-  padding: calc(var(--step) * 2.5) calc(var(--step) * 4);
-  background: var(--inverse);
-  color: var(--inverse-ink);
-}
-
-.dossier-banner__left {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--step) * 2);
-}
-
-.dossier-banner__pulse {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #4ade80;
-  box-shadow: 0 0 10px #4ade80;
-  animation: pulse-dot 1.8s infinite;
-}
-
-@keyframes pulse-dot {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.5; transform: scale(1.2); }
-}
-
-.dossier-banner__tag {
-  font-family: var(--body);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--inverse-soft);
-}
-
-.dossier-banner__doctype {
-  font-family: var(--body);
-  font-size: 0.72rem;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--brand) 25%, transparent);
-  color: #ffedd5;
-  border: 1px solid color-mix(in srgb, var(--brand) 40%, transparent);
-}
-
-.dossier-banner__sec-pill {
-  font-family: var(--body);
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: #a7f3d0;
-  background: color-mix(in srgb, var(--met) 15%, transparent);
-  padding: 3px 9px;
-  border-radius: var(--radius-sm);
-  border: 1px solid color-mix(in srgb, var(--met) 30%, transparent);
-}
-
-/* ------------------------------------------------------------- Hero: Photo & Candidate Info */
-
-.dossier-hero {
+.page-card {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: calc(var(--step) * 5);
-  padding: calc(var(--step) * 5);
-  background: linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
-  border-bottom: 1px solid var(--rule);
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
 }
 
-@media (min-width: 52rem) {
-  .dossier-hero {
-    grid-template-columns: 180px minmax(0, 1fr);
-  }
-}
-
-/* Photo & Signature Column */
-.dossier-photo-col {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--step) * 3);
-  align-items: center;
-}
-
-.dossier-photo-card {
-  width: 150px;
-  height: 190px;
-  border-radius: var(--radius);
-  overflow: hidden;
+.page-card__thumb {
   position: relative;
-  background: var(--surface-3);
-  border: 3px solid var(--surface);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--rule);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  width: 112px;
+  height: 140px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  overflow: hidden;
+  cursor: zoom-in;
 }
 
-.dossier-photo-img {
+.page-card__thumb img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  transition: transform 0.3s ease;
-}
-
-.dossier-photo-img:hover {
-  transform: scale(1.05);
-}
-
-.dossier-photo-badge {
-  position: absolute;
-  bottom: 6px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 0.64rem;
-  font-weight: 700;
-  white-space: nowrap;
-  padding: 2px 7px;
-  border-radius: 9999px;
-  background: rgba(15, 23, 42, 0.85);
-  backdrop-filter: blur(4px);
-  color: var(--inverse-ink);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-}
-
-.dossier-photo-card--placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  background: var(--surface-2);
-}
-
-.dossier-photo-avatar {
-  font-size: 3rem;
-  opacity: 0.4;
-}
-
-/* Handwritten Signature Card */
-.dossier-signature-card {
-  width: 100%;
-  max-width: 160px;
-  padding: calc(var(--step) * 2);
-  border-radius: var(--radius);
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--step) * 1);
-}
-
-.dossier-signature-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.dossier-signature-title {
-  font-size: 0.65rem;
-  font-weight: 700;
-  color: var(--ink-faint);
-}
-
-.dossier-signature-status {
-  font-size: 0.62rem;
-  font-weight: 700;
-  color: var(--met);
-}
-
-.dossier-signature-box {
-  width: 100%;
-  height: 52px;
-  background: var(--surface-2);
-  border: 1px dashed var(--rule-strong);
-  border-radius: var(--radius-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  padding: 4px;
-}
-
-.dossier-signature-img {
-  max-width: 100%;
-  max-height: 100%;
   object-fit: contain;
-  filter: contrast(1.1);
+  display: block;
+  background: var(--surface);
 }
 
-.dossier-signature-esig {
-  font-size: 0.65rem;
+.page-card__pdf {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font: 700 1rem/1 var(--display);
+  color: var(--ink-faint);
+  letter-spacing: 0.04em;
+}
+
+.page-card__zoom {
+  position: absolute;
+  inset: auto 6px 6px auto;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: var(--surface-glass);
+  border: 1px solid var(--rule);
+  font: 600 0.72rem/1.4 var(--body);
   color: var(--ink-soft);
-  text-align: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-/* Candidate Demographics Info Column */
-.dossier-info-col {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--step) * 3);
+.page-card__thumb:hover .page-card__zoom,
+.page-card__thumb:focus-visible .page-card__zoom {
+  color: var(--brand-deep);
+  border-color: var(--brand);
+}
+
+.page-card__body {
+  display: grid;
+  gap: 6px;
   min-width: 0;
 }
 
-.dossier-header-group {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--step) * 1);
-}
-
-.dossier-name-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: calc(var(--step) * 2.5);
-}
-
-.dossier-candidate-name {
-  font-family: var(--display);
-  font-size: 1.45rem;
-  font-weight: 800;
-  color: var(--ink);
-  letter-spacing: -0.015em;
+.page-card__kind {
   margin: 0;
-  line-height: 1.2;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-faint);
 }
 
-.dossier-verified-badge {
-  display: inline-flex;
+.page-card__name {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  font-size: 0.72rem;
-  font-weight: 700;
+  gap: 6px 8px;
+  font: 650 1.02rem/1.3 var(--display);
+  color: var(--ink);
+}
+
+.page-card__match {
+  padding: 1px 8px;
+  border-radius: var(--radius-full);
+  font: 600 0.72rem/1.5 var(--body);
+  border: 1px solid;
+}
+
+.page-card__match--same {
   color: var(--met);
   background: var(--met-wash);
-  border: 1px solid var(--met-border);
-  padding: 3px 10px;
-  border-radius: 9999px;
+  border-color: var(--met-border);
 }
 
-.dossier-candidate-sub {
-  font-size: 0.88rem;
-  color: var(--ink-soft);
+.page-card__match--differs {
+  color: var(--unknown);
+  background: var(--unknown-wash);
+  border-color: var(--unknown-border);
+}
+
+.page-card__missing {
   margin: 0;
-  font-weight: 500;
-}
-
-/* Demographics Chips Row */
-.dossier-chips-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--step) * 2);
-}
-
-.dossier-chip-item {
-  display: flex;
-  flex-direction: column;
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  padding: calc(var(--step) * 1.5) calc(var(--step) * 2.5);
-  border-radius: var(--radius);
-  min-width: 5rem;
-}
-
-.dossier-chip-label {
-  font-size: 0.65rem;
-  font-weight: 700;
-  color: var(--ink-faint);
-}
-
-.dossier-chip-val {
   font-size: 0.86rem;
-  font-weight: 700;
-  color: var(--ink);
-  margin-top: 1px;
-}
-
-.dossier-chip-val--highlight {
-  color: var(--brand-deep);
-}
-
-.dossier-mono {
-  font-family: var(--mono);
-  letter-spacing: 0.02em;
-}
-
-/* Contact Details Grid */
-.dossier-contact-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-  gap: calc(var(--step) * 2);
-  padding: calc(var(--step) * 2.5);
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-}
-
-.dossier-contact-item {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--step) * 2);
-  font-size: 0.82rem;
-  color: var(--ink-soft);
-}
-
-.dossier-contact-item--full {
-  grid-column: 1 / -1;
-}
-
-.dossier-contact-icon {
-  font-size: 0.95rem;
-  flex: none;
-  opacity: 0.75;
-}
-
-.dossier-contact-text {
-  overflow-wrap: anywhere;
-}
-
-/* Digital Fingerprint Strip */
-.dossier-fingerprint-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: calc(var(--step) * 2);
-  padding: calc(var(--step) * 2.5) calc(var(--step) * 3);
-  background: var(--inverse);
-  border-radius: var(--radius);
-  color: var(--inverse-ink);
-}
-
-.dossier-fingerprint-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.dossier-fingerprint-title {
-  font-size: 0.68rem;
-  font-weight: 700;
-  color: var(--inverse-soft);
-}
-
-.dossier-fingerprint-hash {
-  font-family: var(--mono);
-  font-size: 0.82rem;
-  color: #38bdf8;
-  letter-spacing: 0.04em;
-  overflow-wrap: anywhere;
-}
-
-.dossier-copy-btn {
-  background: rgb(255 255 255 / 0.08);
-  color: var(--inverse-ink);
-  border: 1px solid rgb(255 255 255 / 0.18);
-  border-radius: var(--radius-sm);
-  padding: 5px 12px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all var(--sweep) var(--ease);
-  flex: none;
-}
-
-.dossier-copy-btn:hover {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: var(--brand-ink);
-}
-
-/* ------------------------------------------------------------- Categorized Fact Tabs */
-
-.dossier-tabs-wrap {
-  padding: calc(var(--step) * 4);
-}
-
-.dossier-nav-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--step) * 1.5);
-  margin-bottom: calc(var(--step) * 4);
-  border-bottom: 1px solid var(--rule);
-  padding-bottom: calc(var(--step) * 2);
-}
-
-.dossier-nav-btn {
-  background: none;
-  border: none;
-  padding: calc(var(--step) * 2) calc(var(--step) * 3);
-  border-radius: var(--radius);
-  font-family: var(--body);
-  font-size: 0.84rem;
-  font-weight: 600;
-  color: var(--ink-soft);
-  cursor: pointer;
-  transition: all var(--sweep) var(--ease);
-}
-
-.dossier-nav-btn:hover {
-  background: var(--surface-2);
-  color: var(--ink);
-}
-
-.dossier-nav-btn--active {
-  background: var(--brand-wash);
-  color: var(--brand-deep);
-  font-weight: 700;
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--brand) 10%, transparent);
-}
-
-.dossier-tab-content {
-  min-height: 8rem;
-}
-
-.dossier-pane-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: calc(var(--step) * 3);
-}
-
-.dossier-metric-card {
-  padding: calc(var(--step) * 3);
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  border: 1px solid var(--rule);
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--step) * 1);
-}
-
-.dossier-metric-card--accent {
-  background: var(--brand-wash);
-  border-color: color-mix(in srgb, var(--brand) 25%, transparent);
-}
-
-.dossier-metric-label {
-  font-size: 0.72rem;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--ink-faint);
 }
 
-.dossier-metric-val {
-  font-size: 0.94rem;
-  font-weight: 700;
-  color: var(--ink);
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.dossier-text-brand {
-  color: var(--brand-deep);
-}
-
-.dossier-text-green {
-  color: var(--met);
-}
-
-/* Exam Cities list */
-.dossier-cities-block {
-  margin-top: calc(var(--step) * 4);
-  padding: calc(var(--step) * 3);
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  border: 1px solid var(--rule);
-}
-
-.dossier-cities-title {
-  display: block;
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: var(--ink-soft);
-  margin-bottom: calc(var(--step) * 2);
-}
-
-.dossier-cities-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--step) * 2);
-}
-
-.dossier-city-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(var(--step) * 1.5);
-  background: var(--surface);
-  border: 1px solid var(--rule-strong);
-  padding: calc(var(--step) * 1.5) calc(var(--step) * 2.5);
-  border-radius: var(--radius-full);
-}
-
-.dossier-city-idx {
-  font-family: var(--body);
-  font-size: 0.68rem;
-  font-weight: 700;
-  background: var(--inverse);
-  color: var(--inverse-ink);
-  padding: 1px 6px;
-  border-radius: var(--radius-full);
-}
-
-.dossier-city-name {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-/* Dynamic Extracted Attributes */
-.dossier-attributes-grid {
+.page-card__facts {
+  margin: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  gap: calc(var(--step) * 2.5);
+  gap: 4px;
 }
 
-.dossier-attr-item {
-  padding: calc(var(--step) * 2.5);
-  background: var(--surface-2);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--step) * 0.5);
+.page-card__facts > div {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 0.86rem;
 }
 
-.dossier-attr-key {
-  font-size: 0.7rem;
-  font-weight: 700;
+.page-card__facts dt {
   color: var(--ink-faint);
 }
 
-.dossier-attr-val {
+.page-card__facts dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.viewer__open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* ------------------------------------------------------- "All details" popup */
+
+.page-details {
+  display: grid;
+  gap: 16px;
+}
+
+.page-details__pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.page-details__pictures figure {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.page-details__pictures img {
+  max-width: 160px;
+  max-height: 120px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.page-details__pictures figcaption {
+  font-size: 0.76rem;
+  color: var(--ink-faint);
+}
+
+.page-details__section h3 {
+  margin: 0 0 6px;
+  font: 650 0.9rem/1.3 var(--display);
+}
+
+.page-details__section dl {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.page-details__section dl > div {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--rule-soft);
   font-size: 0.88rem;
-  font-weight: 700;
-  color: var(--ink);
+}
+
+.page-details__section dt {
+  color: var(--ink-faint);
+}
+
+.page-details__section dd {
+  margin: 0;
   overflow-wrap: anywhere;
 }
 
-.dossier-attr-cat {
-  font-size: 0.68rem;
-  color: var(--brand-deep);
-  font-weight: 600;
-  margin-top: 2px;
-}
-
-/* ------------------------------------------------------------- Viewer Frame (PDF / Image) */
+/* ------------------------------------------------------- the page, full size */
 
 .viewer__frame {
-  margin: calc(var(--step) * 4) 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--step) * 2);
-}
-
-.viewer__frame-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: calc(var(--step) * 2);
-  padding: calc(var(--step) * 2) calc(var(--step) * 3);
-  background: var(--surface-2);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius) var(--radius) 0 0;
-  border-bottom: none;
-}
-
-.viewer__frame-label {
-  font-size: 0.82rem;
-  color: var(--ink);
-}
-
-.viewer__frame-badge {
-  font-family: var(--body);
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--ink-faint);
-  background: var(--surface);
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--rule);
+  margin: 0;
 }
 
 .viewer__page {
   width: 100%;
-  height: min(78vh, 52rem);
+  height: min(75vh, 1100px);
   border: 1px solid var(--rule);
-  border-radius: 0 0 var(--radius) var(--radius);
+  border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
 }
 
 .viewer__page--img {
   height: auto;
-  max-height: min(78vh, 52rem);
+  max-height: 75vh;
   object-fit: contain;
 }
 
@@ -720,44 +265,20 @@
   transition: opacity 120ms ease-out;
 }
 
-.viewer__caption {
-  font-size: 0.76rem;
-  line-height: 1.55;
-  color: var(--ink-faint);
-  text-align: center;
-}
+@media (max-width: 40rem) {
+  .page-card {
+    grid-template-columns: 84px minmax(0, 1fr);
+    gap: 10px;
+  }
 
+  .page-card__thumb {
+    width: 84px;
+    height: 106px;
+  }
 
-/* The button that opens the page, where the inline frame used to be. */
-.viewer__open {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-  margin-top: 12px;
-}
-
-.viewer__open-name {
-  font-size: 0.85rem;
-  color: var(--ink-faint);
-  overflow-wrap: anywhere;
-}
-
-/* In its box the page takes the height the screen has. */
-.viewer__frame--full {
-  margin: 0;
-  border: 0;
-}
-
-.viewer__frame--full .viewer__page {
-  width: 100%;
-  height: min(75vh, 1100px);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-}
-
-.viewer__frame--full .viewer__page--img {
-  height: auto;
-  max-height: 75vh;
-  object-fit: contain;
+  .page-card__facts > div,
+  .page-details__section dl > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
 }

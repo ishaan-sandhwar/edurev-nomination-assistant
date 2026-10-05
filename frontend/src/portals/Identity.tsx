@@ -20,6 +20,7 @@
 import { useRef, useState } from "react";
 import { ApiError, uploadPhoto } from "../api/client";
 import type { Identity, RecordMatch } from "../api/types";
+import { InfoButton } from "../components/InfoButton";
 
 const FIELDS: { key: keyof Identity; label: string; type: string; hint?: string }[] = [
   { key: "full_name", label: "Full name", type: "text" },
@@ -136,135 +137,106 @@ interface PanelProps {
 export function IdentityPanel({ identity, cgpa, attendance, photo, recordMatch }: PanelProps) {
   if (!identity.is_supplied) {
     return (
-      <section className="panel">
-        <header className="panel__head">
-          <h2 className="panel__title">Who this is</h2>
-        </header>
+      <section className="panel who--none">
         <p className="notice notice--unknown">
-          The student has not stated who they are on this nomination. You will need to
-          ask them, or identify them from the documents, before deciding.
+          <strong>No name or registration number given.</strong> Ask the student, or find
+          them from the documents, before deciding.
         </p>
       </section>
     );
   }
 
-  const rows = FIELDS.filter((field) => String(identity[field.key] ?? "").trim());
   const effectivePhoto = identity.photo || photo;
 
-  /* Every line below names the record it compared against. Until the Division
-     grants a UMS read that is the demo record this prototype holds, and a badge
-     saying "UMS" over it would tell a reviewer a check had been done that had not.
-     The server flips record_source when the seam reads UMS; nothing here changes. */
+  /* Every badge names the record it compared against. Until the Division grants a
+     UMS read that is the sample record this prototype holds, and a badge saying
+     "UMS" over it would tell a reviewer a check had been done that had not. The
+     server flips record_source when the seam reads UMS; nothing here changes. */
   const onUms = recordMatch?.record_source === "ums";
-  const recordName = onUms ? "UMS record" : "sample record";
+  const recordName = onUms ? "UMS" : "the sample record";
+  const compared = Boolean(recordMatch && !recordMatch.summary.no_record_available);
+  const differs = compared ? recordMatch!.fields.filter((item) => item.outcome === "differs") : [];
+  const allMatch = compared && differs.length === 0 && recordMatch!.summary.matched === recordMatch!.summary.total;
 
-  const isMatchAvailable = Boolean(recordMatch && !recordMatch.summary.no_record_available);
-  const isFullMatch = Boolean(isMatchAvailable && recordMatch!.summary.matched === recordMatch!.summary.total);
-  const discrepancies = isMatchAvailable ? recordMatch!.fields.filter((f) => f.outcome === "differs") : [];
-  const hasDiscrepancy = discrepancies.length > 0;
+  const chip = allMatch
+    ? { tone: "met", text: onUms ? "Matches UMS" : "Matches the sample record" }
+    : differs.length > 0
+      ? { tone: "unknown", text: `Differs from ${recordName}` }
+      : { tone: "pending", text: "Stated by the student" };
+
+  const about = [identity.programme, identity.school].filter((part) => part && part.trim()).join(" · ");
 
   return (
-    <section className="panel who-panel">
-      <header className="panel__head">
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <h2 className="panel__title">Candidate Profile</h2>
-          {effectivePhoto && !identity.photo && (
-            <span className="badge badge--success" style={{ fontSize: "11px", padding: "2px 8px" }}>
-              ✓ Photo read from an uploaded document
-            </span>
-          )}
-        </div>
-        {isFullMatch ? (
-          <span className="chip chip--met">
-            {onUms ? "✓ Matches UMS" : "✓ Matches the sample record (UMS not connected yet)"}
-          </span>
-        ) : hasDiscrepancy ? (
-          <span className="chip chip--gap">
-            {onUms ? "⚠️ Differs from UMS" : "⚠️ Differs from the sample record"}
-          </span>
-        ) : recordMatch?.summary.no_record_available ? (
-          <span className="chip chip--unknown">
-            {onUms ? "stated, no UMS record" : "stated, no record held"}
-          </span>
-        ) : (
-          <span className="chip chip--unknown">stated</span>
-        )}
-      </header>
-
-      <div className="who">
+    <section className="panel who-card">
+      <div className="who-card__top">
         {effectivePhoto ? (
-          <div className="who__avatar-wrap">
-            <img className="avatar avatar--lg" src={effectivePhoto} alt={identity.display_name} />
-          </div>
+          <img className="avatar" src={effectivePhoto} alt="" />
         ) : (
-          <div className="avatar avatar--lg avatar--empty" aria-hidden="true">
+          <span className="avatar avatar--empty" aria-hidden="true">
             {identity.display_name.slice(0, 1).toUpperCase()}
-          </div>
+          </span>
         )}
-
-        <dl className="who__facts">
-          {rows.map((field) => {
-            const value = String(identity[field.key]);
-            return (
-              <div className="who__row" key={field.key}>
-                <dt>{field.label}</dt>
-                <dd>
-                  {field.key === "email" ? (
-                    <a href={`mailto:${value}`}>{value}</a>
-                  ) : field.key === "phone" ? (
-                    <a href={`tel:${value.replace(/\s+/g, "")}`}>{value}</a>
-                  ) : (
-                    value
-                  )}
-                </dd>
-              </div>
-            );
-          })}
-          {cgpa && (
-            <div className="who__row">
-              <dt>CGPA</dt>
-              <dd>{cgpa}</dd>
-            </div>
-          )}
-          {attendance && (
-            <div className="who__row">
-              <dt>Attendance</dt>
-              <dd>{attendance}</dd>
-            </div>
-          )}
-        </dl>
+        <div className="who-card__name">
+          <h2>{identity.display_name}</h2>
+          <p>
+            {identity.registration_number || "No registration number"}
+            {about && <span> · {about}</span>}
+          </p>
+        </div>
+        <span className={`chip chip--${chip.tone}`}>{chip.text}</span>
       </div>
 
-      {hasDiscrepancy && (
-        <div style={{ marginTop: "1rem", padding: "0.75rem 1rem", background: "#fef2f2", border: "1.5px solid #fca5a5", borderRadius: "10px" }}>
-          <strong style={{ color: "#991b1b", display: "flex", alignItems: "center", gap: "6px", fontSize: "0.85rem" }}>
-            <span>⚠️</span> {onUms ? "UMS Record Discrepancy Detected" : "Differs from the Demo Record"}
-          </strong>
-          <ul style={{ margin: "0.4rem 0 0 0", paddingLeft: "1.2rem", fontSize: "0.8rem", color: "#7f1d1d" }}>
-            {discrepancies.map((d) => (
-              <li key={d.field}>
-                <strong>{d.label}:</strong> Student stated <u>{d.stated || "—"}</u>, but the {recordName} holds <u>{d.on_record || "—"}</u>
-              </li>
-            ))}
-          </ul>
-        </div>
+      <div className="who-card__strip">
+        {cgpa && (
+          <span className="who-card__stat">
+            <b>{cgpa}</b> CGPA
+          </span>
+        )}
+        {attendance && (
+          <span className="who-card__stat">
+            <b>{attendance}</b> attendance
+          </span>
+        )}
+        {identity.email && (
+          <a className="who-card__link" href={`mailto:${identity.email}`}>
+            Email
+          </a>
+        )}
+        {identity.phone && (
+          <a className="who-card__link" href={`tel:${identity.phone.replace(/\s+/g, "")}`}>
+            Call
+          </a>
+        )}
+        <InfoButton
+          title="About these details"
+          text={[
+            "The student typed these details. This portal never reads UMS, so confirm anything that matters there.",
+            allMatch
+              ? `They match ${recordName}.`
+              : differs.length > 0
+                ? `Some differ from ${recordName}, shown below.`
+                : "",
+            effectivePhoto && !identity.photo ? "The photo was read from an uploaded document." : "",
+          ]
+            .filter(Boolean)
+            .join("\n")}
+        />
+      </div>
+
+      {differs.length > 0 && (
+        <ul className="who-card__differs">
+          {differs.map((item) => (
+            <li key={item.field}>
+              <b>{item.label}:</b> student says {item.stated || "nothing"}, {recordName} has{" "}
+              {item.on_record || "nothing"}
+            </li>
+          ))}
+        </ul>
       )}
 
       {identity.missing.length > 0 && (
-        <p className="notice notice--unknown">
-          Not stated: {identity.missing.join(", ")}. You will have to ask for these.
-        </p>
+        <p className="who-card__missing">Not given: {identity.missing.join(", ")}</p>
       )}
-
-      <p className="fineprint">
-        {isFullMatch
-          ? onUms
-            ? `Compared with UMS (${identity.registration_number}). Name, registration number and standing match.`
-            : `Compared with a sample record (${identity.registration_number}), not with UMS yet. Name, registration number and standing match it.`
-          : hasDiscrepancy
-          ? `Stated values differ from the ${recordName}. Review before making a decision.`
-          : "Stated by the student. The “To verify” column on the left is where you review institutional standing."}
-      </p>
     </section>
   );
 }

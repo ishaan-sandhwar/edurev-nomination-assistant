@@ -197,6 +197,15 @@
   margin-bottom: 10px;
 }
 
+/* The title takes the room, so a chip and an info button sit together on the right. */
+.panel__head > .panel__title {
+  flex: 1 1 auto;
+}
+
+.panel__head > .info-button {
+  align-self: center;
+}
+
 .panel__title {
   font-family: var(--display);
   font-size: 1.05rem;
@@ -748,9 +757,23 @@
 }
 
 .reqlist__label {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 2px;
   font-weight: 600;
   color: var(--ink);
+}
+
+.reqlist__label .info-button {
+  width: 22px;
+  height: 22px;
+}
+
+.reqlist__heading {
+  margin: 4px 0 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-faint);
 }
 
 /* Still used by the identity prompts and the RPL notes, which are instructions
@@ -1086,6 +1109,97 @@
   min-width: 0;
 }
 
+/* The student, as a reviewer meets them: one compact card. */
+.who-card {
+  display: grid;
+  gap: 10px;
+}
+
+.who-card__top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.who-card__top .avatar {
+  width: 48px;
+  height: 48px;
+}
+
+.who-card__name h2 {
+  margin: 0;
+  font: 650 1.02rem/1.3 var(--display);
+}
+
+.who-card__name p {
+  margin: 2px 0 0;
+  font-size: 0.84rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.who-card__strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.who-card__stat,
+.who-card__link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 3px 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+
+.who-card__stat b {
+  color: var(--ink);
+}
+
+.who-card__link:hover,
+.who-card__link:focus-visible {
+  border-color: var(--brand);
+  color: var(--brand-deep);
+}
+
+.who-card__differs {
+  margin: 0;
+  padding: 8px 10px 8px 26px;
+  border-left: 2px solid var(--unknown);
+  background: var(--unknown-wash);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  font-size: 0.84rem;
+}
+
+.who-card__missing {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--unknown);
+}
+
+.who--none .notice {
+  margin: 0;
+}
+
+@media (max-width: 40rem) {
+  .who-card__top {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .who-card__top .chip {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
 .who__avatar-wrap {
   position: relative;
   flex: 0 0 auto;
@@ -1221,9 +1335,14 @@
   padding-top: calc(var(--step) * 3);
   border-top: 1px solid var(--rule);
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: calc(var(--step) * 2);
-  align-items: flex-start;
+  align-items: center;
+}
+
+.handover .fineprint {
+  flex-basis: 100%;
+  margin: 0;
 }
 
 /* The category an Incharge is holding. Reads as a continuation of the role chip
@@ -1322,6 +1441,30 @@
 
 .route-why .fineprint {
   margin: calc(var(--step) * 1) 0 0;
+}
+
+/* One line; the full reason opens from the "i". min-width 0 all the way up, or
+   the one unbroken line would widen the grid it sits in past a phone's screen. */
+.route-why:has(.route-why__line) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-block: 4px;
+  min-width: 0;
+}
+
+.review__head > * {
+  min-width: 0;
+}
+
+.route-why__line {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.88rem;
 }
 
 /* ------------------------------------------------ the student's workspace */
@@ -1507,7 +1650,8 @@
 
 .review__head > .notice,
 .review__head > .route-why,
-.review__head > .passed-by {
+.review__head > .passed-by,
+.review__head > .doc-alerts {
   margin: 8px 0 0;
 }
 
@@ -1668,6 +1812,118 @@
 @media (min-width: 60rem) {
   .readout-box {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.history__more {
+  margin: 0 0 6px;
+  font-size: 0.85rem;
+}
+
+/* The queue as names only: the stage's sign before each name. */
+.queue__title--only {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.queue__sign {
+  flex: none;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+/* A stage badge's sign, a step apart from its word. */
+.chip__sign {
+  margin-right: 4px;
+  font-size: 0.9em;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* "To verify" closed: one wide button with its progress; the list opens in a popup. */
+.verify-button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(60px, 120px) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.verify-button:hover,
+.verify-button:focus-visible {
+  border-color: var(--brand);
+}
+
+.verify-button__sign {
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.verify-button__text {
+  display: grid;
+  gap: 2px;
+}
+
+.verify-button__text strong {
+  font: 650 1rem/1.3 var(--display);
+}
+
+.verify-button__text span {
+  font-size: 0.84rem;
+  color: var(--ink-soft);
+}
+
+.verify-button__meter {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.verify-button__meter i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--unknown);
+}
+
+.verify-button--done .verify-button__meter i {
+  background: var(--met);
+}
+
+.verify-button__open {
+  padding: 4px 14px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-full);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--brand-deep);
+  background: var(--surface);
+}
+
+.checks-dialog .panel__head {
+  justify-content: flex-end;
+}
+
+@media (max-width: 40rem) {
+  .verify-button {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .verify-button__meter {
+    grid-column: 1 / -1;
   }
 }
 

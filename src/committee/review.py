@@ -414,9 +414,9 @@ def name_point(compared: int, is_consistent: bool) -> list[CheckPoint]:
     if compared < 2:
         return []
     label = (
-        "Confirm the names printed across this packet are the same person"
+        "Confirm the names printed on these documents are the same person"
         if is_consistent
-        else "The names printed across this packet are not all the same - confirm whose this is"
+        else "The names printed on these documents are not all the same - confirm whose this is"
     )
     return [CheckPoint(code="names:packet", label=label, against="the documents")]
 

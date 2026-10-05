@@ -1,15 +1,21 @@
-/* The analytics assistant: ask in your own words, get an answer, a table and a file.
+/* The analytics assistant: ask in your own words, get the answer as a picture.
  *
- * The question is read on the server by the local model into a request from fixed
- * lists, and the server computes the answer from this desk's own reach - the model
- * never sees a row (src/analytics/assistant.py). This screen shows what it
- * understood, so a reader can tell at once when it read the question wrongly, and
- * hands over any file it built.
+ * The question is read on the server into a request from fixed lists, and the
+ * server computes the answer from this desk's own reach - the model never sees a
+ * row (src/analytics/assistant.py). Here each answer leads with its sentence, then
+ * shows what the numbers look like - tiles for a handful of figures, bars for a
+ * ranking, stacked bars for outcomes - with the full table and any file one click
+ * away. What the question was taken to mean stays on the answer, so a reader can
+ * tell at once when it was read wrongly.
  */
 
 import { useState, type FormEvent } from "react";
 import { ApiError, askAnalytics, downloadAssistantFile, saveFile } from "../api/client";
 import type { AssistantAnswer, Reach } from "../api/types";
+import { Bars, StackedBars } from "../components/Charts";
+import { InfoButton } from "../components/InfoButton";
+import { Overlay } from "../components/Overlay";
+import { viewFor, type AnswerTable } from "../components/answerViz";
 
 interface Turn {
   question: string;
@@ -19,22 +25,130 @@ interface Turn {
 
 const EXAMPLES: Record<Reach, string[]> = {
   school: [
-    "Master report as a designed Excel",
-    "Which teacher decided the most last month?",
-    "CSE ke rejected NPTEL ka Excel chahiye",
-    "Why are internships being rejected?",
     "Department wise acceptance",
+    "Which teacher decided the most last month?",
+    "Why are internships being rejected?",
+    "CSE ke rejected NPTEL ka Excel chahiye",
+    "Master report as a designed Excel",
   ],
   department: [
     "Why were nominations rejected this month?",
     "What gets accepted most in NPTEL?",
-    "Timeline for this year as CSV",
     "Top 10 students who applied most",
+    "Timeline for this year as CSV",
     "Master report as a designed Excel",
   ],
 };
 
-export function Assistant({ reach, on }: { reach: Reach; on: boolean }) {
+function AnswerTableView({ table }: { table: AnswerTable }) {
+  return (
+    <div className="viz-table-wrap">
+      <table className="viz-table">
+        <thead>
+          <tr>
+            {table.columns.map((column) => (
+              <th key={column} scope="col">
+                {column}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map((row, rowIndex) => (
+            <tr key={rowIndex}>
+              {row.map((cell, cellIndex) => (
+                <td key={cellIndex}>{cell}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {table.total > table.rows.length && (
+        <p className="fineprint">
+          The first {table.rows.length} of {table.total}. Ask for the file to get them all.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Answer({ answer, onTake }: { answer: AssistantAnswer; onTake: (token: string) => void }) {
+  const [tableOpen, setTableOpen] = useState(false);
+  const table = answer.table && answer.table.rows.length > 0 ? answer.table : null;
+  const view = viewFor(table);
+  const points = answer.summary?.points ?? [];
+  const about = [`Understood as: ${answer.understood}`, ...answer.notes].join("\n");
+
+  return (
+    <div className="assistant__answer">
+      <p className="assistant__text">{answer.text}</p>
+
+      {view.kind === "tiles" && (
+        <div className="assistant__tiles">
+          {view.tiles.map((tile) => (
+            <div className="assistant__tile" key={tile.label}>
+              <strong>{tile.value}</strong>
+              <span>{tile.label}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {view.kind === "stacked" && (
+        <div className="assistant__chart">
+          <p className="assistant__chart-title">{table?.title}</p>
+          <StackedBars rows={view.rows} segments={view.segments} />
+        </div>
+      )}
+      {view.kind === "bars" && (
+        <div className="assistant__chart">
+          <p className="assistant__chart-title">
+            {table?.title} · {view.measure}
+          </p>
+          <Bars
+            rows={view.rows}
+            scale={view.percent ? 100 : undefined}
+            format={(value) => (view.percent ? `${value}%` : String(value))}
+          />
+        </div>
+      )}
+
+      {points.length > 0 && (
+        <ul className="assistant__points">
+          {points.map((point) => (
+            <li key={point}>{point}</li>
+          ))}
+        </ul>
+      )}
+
+      <div className="assistant__tools">
+        {answer.file && (
+          <button
+            className="button button--primary"
+            type="button"
+            onClick={() => onTake(answer.file!.token)}
+          >
+            Download {answer.file.filename}
+          </button>
+        )}
+        {table && (
+          <button className="viz-toggle" type="button" onClick={() => setTableOpen(true)}>
+            Table ({table.total})
+          </button>
+        )}
+        <span className="assistant__understood">{answer.understood}</span>
+        <InfoButton title="How this was read" text={about} label="How this question was read" />
+      </div>
+
+      {table && (
+        <Overlay open={tableOpen} onClose={() => setTableOpen(false)} title={table.title} size="lg">
+          <AnswerTableView table={table} />
+        </Overlay>
+      )}
+    </div>
+  );
+}
+
+export function Assistant({ reach }: { reach: Reach; on: boolean }) {
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
@@ -82,15 +196,14 @@ export function Assistant({ reach, on }: { reach: Reach; on: boolean }) {
         <h2 className="panel__title" id="assistant-title">
           Ask the assistant
         </h2>
-        <span className={`chip ${on ? "chip--met" : "chip--pending"}`}>
-          {on ? "Runs on this server" : "Keyword mode"}
-        </span>
+        <InfoButton
+          title="Ask the assistant"
+          text={
+            'Ask in English or Hinglish for any figure, list or file - "which teacher decided the most", "CSE ke rejected NPTEL ka excel".\n' +
+            "It answers only from what your desk may see, shows the numbers as a chart, and keeps the full table and the file one click away."
+          }
+        />
       </header>
-      <p className="fineprint">
-        Ask in English or Hinglish for any figure, list or file - "which teacher decided the
-        most", "CSE ke rejected NPTEL ka excel". It answers from what this desk may see, and
-        says what it understood.
-      </p>
       <form className="assistant__ask" onSubmit={submit}>
         <input
           className="field__input"
@@ -118,62 +231,9 @@ export function Assistant({ reach, on }: { reach: Reach; on: boolean }) {
         {turns.map((turn, index) => (
           <li key={`${turn.question}-${turns.length - index}`} className="assistant__turn">
             <p className="assistant__question">{turn.question}</p>
-            {!turn.answer && !turn.error && <p className="fineprint">Reading your question…</p>}
+            {!turn.answer && !turn.error && <p className="assistant__thinking">Working it out…</p>}
             {turn.error && <p className="notice notice--gap">{turn.error}</p>}
-            {turn.answer && (
-              <div className="assistant__answer">
-                <p className="assistant__understood">
-                  <span>Understood as</span> {turn.answer.understood}
-                </p>
-                <p className="assistant__text">{turn.answer.text}</p>
-                {turn.answer.summary && turn.answer.summary.points.length > 0 && (
-                  <ul className="assistant__points">
-                    {turn.answer.summary.points.map((point) => (
-                      <li key={point}>{point}</li>
-                    ))}
-                  </ul>
-                )}
-                {turn.answer.table && turn.answer.table.rows.length > 0 && (
-                  <div className="viz-table-wrap">
-                    <table className="viz-table">
-                      <caption>
-                        {turn.answer.table.title}
-                        {turn.answer.table.total > turn.answer.table.rows.length &&
-                          ` - first ${turn.answer.table.rows.length} of ${turn.answer.table.total}`}
-                      </caption>
-                      <thead>
-                        <tr>
-                          {turn.answer.table.columns.map((column) => (
-                            <th key={column} scope="col">
-                              {column}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {turn.answer.table.rows.map((row, rowIndex) => (
-                          <tr key={rowIndex}>
-                            {row.map((cell, cellIndex) => (
-                              <td key={cellIndex}>{cell}</td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-                {turn.answer.file && (
-                  <button className="button" type="button" onClick={() => take(turn.answer!.file!.token)}>
-                    Download {turn.answer.file.filename}
-                  </button>
-                )}
-                {turn.answer.notes.map((note) => (
-                  <p key={note} className="fineprint">
-                    {note}
-                  </p>
-                ))}
-              </div>
-            )}
+            {turn.answer && <Answer answer={turn.answer} onTake={take} />}
           </li>
         ))}
       </ol>

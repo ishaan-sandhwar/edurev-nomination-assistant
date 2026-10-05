@@ -16,6 +16,8 @@ import { useState } from "react";
 import { Overlay } from "../components/Overlay";
 import { Provenance } from "../components/Provenance";
 import { DocumentIntelligence } from "../components/DocumentIntelligence";
+import { DocumentAlerts } from "../components/DocumentAlerts";
+import { RAISED } from "../components/alertKit";
 import type { ExtractedField, ExtractionResult, ResearchFinding } from "../api/types";
 import { ROUTE_LABELS, documentTypeLabel, fieldLabel, fieldValue } from "../plain";
 
@@ -108,21 +110,29 @@ function labelFor(name: string, all: ExtractedField[]): string {
 }
 
 function FieldList({ fields, all = fields }: { fields: ExtractedField[]; all?: ExtractedField[] }) {
+  /* When every value needs checking - a page held back as a whole - it is said
+     once above the list, not under each row. */
+  const everyRow = fields.length > 1 && fields.every((field) => field.needs_review);
   return (
-    <dl className="readout__fields">
-      {fields.map((field) => (
-        <div
-          key={field.name}
-          className={`readout__row ${field.needs_review ? "readout__row--check" : ""}`}
-        >
-          <dt>{labelFor(field.name, all)}</dt>
-          <dd>
-            {fieldValue(field.name, field.value)}
-            {field.needs_review && <span className="readout__conf">unclear - check this</span>}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      {everyRow && <p className="readout__conf">Check every value below against the page.</p>}
+      <dl className="readout__fields">
+        {fields.map((field) => (
+          <div
+            key={field.name}
+            className={`readout__row ${field.needs_review && !everyRow ? "readout__row--check" : ""}`}
+          >
+            <dt>{labelFor(field.name, all)}</dt>
+            <dd>
+              {fieldValue(field.name, field.value)}
+              {field.needs_review && !everyRow && (
+                <span className="readout__conf">unclear - check this</span>
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </>
   );
 }
 
@@ -167,6 +177,17 @@ export function Evidence({
             </span>
           </header>
 
+          {/* Found on the file itself - an AI tool's label, a blank picture - and
+              said before the values read from it, which it may call into question. */}
+          <DocumentAlerts readings={[result]} showPage={false} />
+          {result.flags
+            .filter((flag) => !RAISED[flag.code])
+            .map((flag) => (
+              <p key={flag.code} className="notice notice--unknown">
+                {flag.message}
+              </p>
+            ))}
+
           {result.fields.length > 0 ? (
             <>
               <FieldList fields={onCard(result.fields)} all={result.fields} />
@@ -176,8 +197,8 @@ export function Evidence({
                 onClick={() => setDetailsOf(result.document_id || result.source_label)}
               >
                 {result.suggested_categories || result.verification
-                  ? `All ${result.fields.length} details, the category it suggests and how it was checked`
-                  : `See all ${result.fields.length} details read from this file`}
+                  ? `All ${result.fields.length} details and how it was checked`
+                  : `All ${result.fields.length} details`}
               </button>
             </>
           ) : (
@@ -186,12 +207,6 @@ export function Evidence({
               supplied — a person will read it.
             </p>
           )}
-
-          {result.flags.map((flag) => (
-            <p key={flag.code} className="notice notice--unknown">
-              {flag.message}
-            </p>
-          ))}
 
           {onReceipt && result.research?.needs_fee && (
             <ReceiptUpload onFile={(file) => onReceipt(result.document_id, file)} />

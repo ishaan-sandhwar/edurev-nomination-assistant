@@ -16,34 +16,36 @@ interface StepDef {
   desc: string;
 }
 
+/* Who does what, in the words a student uses. The last step happens in UMS,
+   outside this portal, so it is named as what happens there - never as done. */
 const STEPS: StepDef[] = [
   {
     key: "draft",
-    label: "Draft & Submission",
-    role: "Student",
-    icon: "🎓",
-    desc: "Evidence attached & details read",
+    label: "Sends it",
+    role: "You",
+    icon: "1",
+    desc: "Documents added and read",
   },
   {
     key: "committee",
-    label: "First Scrutiny",
-    role: "Standing Committee",
-    icon: "🏛️",
-    desc: "Cross-checks record, attendance & eligibility",
+    label: "Checks it",
+    role: "Head of Department",
+    icon: "2",
+    desc: "Checks your record and documents",
   },
   {
     key: "incharge",
-    label: "Final Ruling",
+    label: "Decides",
     role: "Category Incharge",
-    icon: "⚖️",
-    desc: "Final decision for this category",
+    icon: "3",
+    desc: "The final decision",
   },
   {
     key: "settled",
-    label: "UMS Benefit Applied",
+    label: "Applies it",
     role: "Examination / Attendance",
-    icon: "🏆",
-    desc: "Grade or attendance updated in UMS",
+    icon: "4",
+    desc: "Grade or attendance changed in UMS",
   },
 ];
 
@@ -143,12 +145,12 @@ export function JourneyStepper({ stage, stageLabel, history }: StepperProps) {
 
       {(isReturned || isRejected) && (
         <div className={`journey-stepper__alert ${isReturned ? "journey-stepper__alert--warn" : "journey-stepper__alert--reject"}`}>
-          <span>{isReturned ? "⚠️ Returned to student for remediation" : `❌ Rejected by ${rejectedBy}`}</span>
+          <span>{isReturned ? "Sent back to you for changes" : `Not accepted by ${rejectedBy}`}</span>
         </div>
       )}
       {stage === "on_hold" && (
         <div className="journey-stepper__alert journey-stepper__alert--warn">
-          <span>⏸ On hold at the Head of Department: waiting for the student to add what was asked</span>
+          <span>On hold with the Head of Department, waiting for what was asked</span>
         </div>
       )}
     </div>

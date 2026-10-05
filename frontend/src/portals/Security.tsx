@@ -16,8 +16,11 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, listSecurityEvents } from "../api/client";
 import type { SecurityEvent, SecurityEvents } from "../api/types";
 import { whenMoment } from "./Shared";
+import { plainDetail } from "../plain";
 import "./Security.css";
 
+/* Rows shown at a time: two hundred at once were ten screens of scrolling. */
+const PAGE = 25;
 const REFRESH_MS = 15_000;
 
 /* Plain words for each kind of refusal. A kind this build does not know is shown
@@ -31,6 +34,7 @@ const KIND_LABELS: Record<string, string> = {
   account_locked: "Login ID locked everywhere",
   address_throttled: "One device trying many login IDs",
   staff_signed_in: "Staff sign-in",
+  nomination_forwarded: "Nomination sent to another Head of Department",
   session_refused: "Expired or invalid sign-in",
   role_refused: "Tried to open another desk's page",
   draft_tampered: "Draft altered before it was sent",
@@ -77,6 +81,7 @@ export function SecurityPanel() {
     };
   }, [load]);
 
+  const [showing, setShowing] = useState(PAGE);
   const events = data?.events ?? [];
   const critical = events.filter((event) => event.severity === "critical").length;
 
@@ -87,10 +92,7 @@ export function SecurityPanel() {
           <h2 className="security__title" id="security-title">
             Security log
           </h2>
-          <p className="security__sub">
-            Staff sign-ins and everything the portal refused, newest first, refreshed
-            every 15 seconds. Repeats from one address within a minute share one row.
-          </p>
+          <p className="security__sub">Staff sign-ins and everything the portal refused, newest first.</p>
         </div>
         <button type="button" className="btn" onClick={() => void load()}>
           Refresh
@@ -147,10 +149,15 @@ export function SecurityPanel() {
       )}
 
       <ol className="security__list">
-        {events.map((event) => (
+        {events.slice(0, showing).map((event) => (
           <Row key={event.event_id} event={event} />
         ))}
       </ol>
+      {events.length > showing && (
+        <button type="button" className="btn security__more" onClick={() => setShowing(showing + PAGE)}>
+          Show {Math.min(PAGE, events.length - showing)} more of {events.length - showing}
+        </button>
+      )}
     </section>
   );
 }
@@ -164,7 +171,7 @@ function Row({ event }: { event: SecurityEvent }) {
         {event.repeats > 1 && <b className="security__repeats">×{event.repeats}</b>}
       </span>
       <span className="security__client">{event.client || "—"}</span>
-      <span className="security__detail">{event.detail}</span>
+      <span className="security__detail" title={event.detail}>{plainDetail(event.detail)}</span>
     </li>
   );
 }

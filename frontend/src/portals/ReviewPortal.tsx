@@ -28,6 +28,9 @@ import { ShareBar } from "../components/Charts";
 import { OUTCOME_SEGMENTS, outcomeCounts } from "../components/chartKit";
 import { useCallback, useState } from "react";
 import { Overlay } from "../components/Overlay";
+import { DocumentAlerts } from "../components/DocumentAlerts";
+import { SendOn } from "../components/SendOn";
+import { InfoButton } from "../components/InfoButton";
 import { EvidenceViewer } from "../components/EvidenceViewer";
 import { IssuerPages } from "../components/IssuerPages";
 import { NameCheck } from "../components/NameCheck";
@@ -42,12 +45,13 @@ import {
 import type { NominationDetail, NominationSummary, PrepareResponse, Role } from "../api/types";
 import { CourseMapping, DocumentPacket, RecordEvidence } from "../components/Panels";
 import { StudentNote } from "../components/StudentNote";
-import { Checks } from "./Checks";
+import { ChecksButton } from "./Checks";
 import { Readings } from "./Readings";
 import { changed, useLatest, usePoll } from "../usePoll";
 import { IdentityPanel } from "./Identity";
 import { RecordMatchPanel } from "../components/RecordMatch";
 import { History, PassedBy, StageBadge, whenMoment } from "./Shared";
+import { STAGE_SIGN } from "../components/chartKit";
 import { JourneyStepper } from "../components/JourneyStepper";
 import { HodProfileEditor } from "./HodProfile";
 import { AnalyticsPortal } from "./Analytics";
@@ -105,11 +109,20 @@ type ReviewView = "check" | "read" | "note" | "history";
 const REVIEW_VIEWS: [ReviewView, string][] = [
   ["check", "Check it"],
   ["read", "What was read"],
-  ["note", "Note and packet"],
+  ["note", "Note and documents"],
   ["history", "History"],
 ];
 
-export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?: boolean }) {
+export function ReviewPortal({
+  role,
+  isHod = false,
+  subjectId = "",
+}: {
+  role: ReviewRole;
+  isHod?: boolean;
+  /* Who is signed in, so the one holding a nomination is offered "Send to". */
+  subjectId?: string;
+}) {
   /* A Head of Department keeps a routing profile beside their queue; nobody else
      on the Committee is routed to, so nobody else sees the tab. */
   const [tab, setTab] = useState<"queue" | "analytics" | "profile">("queue");
@@ -299,11 +312,10 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
               >
                 {sheetPending ? "Building…" : `Download decisions (${settled.length})`}
               </button>
-              <p className="fineprint">
-                Every accepted and rejected nomination in this category, as an Excel
-                file for the Examination and Attendance departments. Returned work is
-                not in it: it is back with the student and is not a decision.
-              </p>
+              <InfoButton
+                title="Download decisions"
+                text="Every accepted and rejected nomination in this category, as an Excel file for the Examination and Attendance departments. Returned work is not in it: it is back with the student and is not a decision."
+              />
               {sheetNote && <p className="fineprint">{sheetNote}</p>}
             </div>
           )}
@@ -326,38 +338,27 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
                   type="button"
                   onClick={() => openOne(item.id)}
                 >
-                  {/* The name leads when there is one, with the claim beneath it.
-                      With no identity the title is the only thing to lead with, and
-                      repeating it underneath would just be the same line twice. */}
-                  <span className="queue__title">
-                    {item.identity?.is_supplied ? item.identity.display_name : item.title}
-                  </span>
-                  {item.identity?.is_supplied && (
-                    <span className="queue__sub">{item.title}</span>
-                  )}
-                  <StageBadge stage={item.stage} label={item.stage_label} />
-                  {holdLabel(item.hold) && (
-                    <span className={`chip chip--${holdLabel(item.hold)!.tone}`}>
-                      {holdLabel(item.hold)!.text}
+                  {/* Only the name in the list (his ask, 5 Oct): the claim, stage, hold
+                      and who passed it are on the nomination once opened, and in the
+                      hover title here. The stage stays as a coloured dot with its
+                      word for screen readers, so it is never colour alone. */}
+                  <span
+                    className="queue__title queue__title--only"
+                    title={[
+                      item.title,
+                      item.stage_label,
+                      holdLabel(item.hold)?.text,
+                      role === "committee" ? routeLabel(item.routing) : "",
+                      whenMoment(item.updated_at),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  >
+                    <span className="queue__sign" aria-hidden="true">
+                      {STAGE_SIGN[item.stage]}
                     </span>
-                  )}
-                  {role === "committee" && routeLabel(item.routing) && (
-                    <span className="queue__route">{routeLabel(item.routing)}</span>
-                  )}
-                  {/* Who on the Committee passed it on, before anything is opened:
-                      the Incharge reads a Head of Department's pass the way they
-                      read a signed file today. */}
-                  {item.passed_by && (
-                    <span className="queue__passed">
-                      Passed by{" "}
-                      {item.passed_by.person
-                        ? `${item.passed_by.person.name}, ${item.passed_by.person.designation}`
-                        : "the Standing Committee"}
-                    </span>
-                  )}
-                  <span className="queue__meta">
-                    <span>{item.identity?.registration_number || item.student_id}</span>
-                    <time dateTime={item.updated_at}>{whenMoment(item.updated_at)}</time>
+                    {item.identity?.is_supplied ? item.identity.display_name : "Name not given"}
+                    <span className="visually-hidden"> - {item.stage_label}</span>
                   </span>
                 </button>
               </li>
@@ -432,12 +433,21 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
                     reason is about who reads first, never about the claim. */}
                 {role === "committee" && open.routing?.reason && (
                   <div className="route-why">
-                    <strong>Why this reached you:</strong> {open.routing.reason}
-                    {open.routing.statement && (
-                      <p className="fineprint">
-                        It fits your own note: {open.routing.statement.summary}
-                      </p>
-                    )}
+                    <p className="route-why__line">
+                      <strong>Why you:</strong> {open.routing.reason}
+                    </p>
+                    <InfoButton
+                      title="Why this reached you"
+                      label="Why this reached you"
+                      text={[
+                        open.routing.reason,
+                        open.routing.statement
+                          ? `It fits your own note: ${open.routing.statement.summary}`
+                          : "",
+                      ]
+                        .filter(Boolean)
+                        .join("\n")}
+                    />
                   </div>
                 )}
 
@@ -464,6 +474,18 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
                     <p className="fineprint">Asked for: {open.hold.asked}</p>
                   </div>
                 )}
+
+                {/* What must not wait to be found - a file whose own label says an
+                    AI tool made it, a blank picture - at the top, before any tab. */}
+                <DocumentAlerts readings={payload?.evidence ?? []} />
+
+                {/* The Head of Department holding it keeps it or sends it on to one who
+                    covers its subject (the supervising faculty, 5 October 2026). */}
+                {role === "committee" &&
+                  open.stage === "committee_review" &&
+                  open.routing?.assigned_to === subjectId && (
+                    <SendOn key={open.id} nominationId={open.id} onSent={moved} />
+                  )}
               </section>
 
               <nav className="subtabs" aria-label="This nomination">
@@ -486,7 +508,7 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
                    this screen exists to remove. */
                 <div className="grid">
                   <div className="stack">
-                    <Checks
+                    <ChecksButton
                       nominationId={open.id}
                       points={open.verification_points ?? []}
                       checks={open.checks ?? {}}
@@ -504,7 +526,9 @@ export function ReviewPortal({ role, isHod = false }: { role: ReviewRole; isHod?
                     {/* Directly under the stated figures, because it is the answer
                         to the question that panel raises: the student stated these,
                         and this is how they compare to the record. */}
-                    <RecordMatchPanel match={open.record_match} />
+                    {/* Nothing to compare when the student gave no name or number:
+                        the panel above already says what to do. */}
+                    {open.identity?.is_supplied && <RecordMatchPanel match={open.record_match} />}
                   </div>
                   <div className="stack">
                     {/* Keyed on the nomination so switching records remounts the

@@ -1,0 +1,43 @@
+.info-button {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--ink-faint);
+  cursor: pointer;
+  flex: none;
+}
+
+.info-button:hover,
+.info-button:focus-visible {
+  color: var(--brand-deep);
+  background: var(--brand-wash);
+}
+
+.info-button__text {
+  margin: 0 0 10px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.info-button__text:last-child {
+  margin-bottom: 0;
+}
+
+/* The one-line panel a record match collapses to when there is no record. */
+.match--none {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.match--none p {
+  margin: 0;
+  flex: 1;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}

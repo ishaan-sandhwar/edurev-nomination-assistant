@@ -71,6 +71,7 @@ import { Evidence } from "./Evidence";
 import { History, StageBadge, whenMoment } from "./Shared";
 import { JourneyStepper } from "../components/JourneyStepper";
 import { EvidenceViewer } from "../components/EvidenceViewer";
+import { DocumentAlerts } from "../components/DocumentAlerts";
 import { CategoryHeader, CategoryPicker } from "../components/CategoryGrid";
 import { GateNotice } from "../components/GateNotice";
 import { Overlay } from "../components/Overlay";
@@ -1456,6 +1457,13 @@ export function StudentPortal({
 
                 {/* The send was stopped: the draft misses a published bar. Said in
                     place, with the way on, rather than as an error. */}
+                {/* Before they send it, the student sees what the reviewer will see
+                    first: a label in a file saying an AI tool made it, a blank
+                    photo. Remediation, in the reviewer's own words. */}
+                <DocumentAlerts
+                  readings={(open.payload as Partial<PrepareResponse> | undefined)?.evidence ?? []}
+                />
+
                 {cannotSend?.id === open.id && (
                   <div className="gate gate--closed" role="status">
                     <p className="gate__title">This can&rsquo;t be sent to a reviewer yet.</p>

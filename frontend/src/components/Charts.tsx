@@ -14,9 +14,42 @@
  * names come from the server and are data.
  */
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { InfoButton } from "./InfoButton";
 import { Overlay } from "./Overlay";
 import { niceTicks, percent, type Segment } from "./chartKit";
+
+/* Enter or Space on a focused mark does what a click does. */
+function activate(event: KeyboardEvent, act: () => void): void {
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    act();
+  }
+}
+
+/* The readout that follows the pointer over a bar: value first, then what it is. */
+interface Tip {
+  value: string;
+  label: string;
+  x: number;
+  y: number;
+}
+
+function TipBox({ tip }: { tip: Tip | null }) {
+  if (!tip) return null;
+  return (
+    <div className="viz-tip" style={{ left: tip.x, top: tip.y }} role="status">
+      <strong>{tip.value}</strong>
+      <span>{tip.label}</span>
+    </div>
+  );
+}
+
+/* Where a focused mark's tooltip sits: above its middle. */
+function above(element: Element): { x: number; y: number } {
+  const box = element.getBoundingClientRect();
+  return { x: box.left + box.width / 2, y: box.top };
+}
 
 export function Legend({ segments, shape = "box" }: { segments: Segment[]; shape?: "box" | "line" }) {
   return (
@@ -43,12 +76,18 @@ export function Legend({ segments, shape = "box" }: { segments: Segment[]; shape
 export function Figure({
   title,
   caption,
+  hint,
   table,
   children,
   actions,
 }: {
   title: string;
+  /* What the chart counts. Behind the "i", not printed under the title: worth
+     having, not worth reading every time. */
   caption?: string;
+  /* One short line under the title for what a reader can do here ("Click a bar to
+     see only that category"). */
+  hint?: string;
   table: ReactNode;
   children: ReactNode;
   actions?: ReactNode;
@@ -60,6 +99,7 @@ export function Figure({
       <figcaption className="viz-figure__head">
         <span className="viz-figure__title" id={`${id}-title`}>
           {title}
+          {caption && <InfoButton title={title} text={caption} label="What this chart counts" />}
         </span>
         <span className="viz-figure__tools">
           {actions}
@@ -69,11 +109,11 @@ export function Figure({
             aria-haspopup="dialog"
             onClick={() => setTableOpen(true)}
           >
-            Show table
+            Table
           </button>
         </span>
       </figcaption>
-      {caption && <p className="viz-figure__caption">{caption}</p>}
+      {hint && <p className="viz-figure__hint">{hint}</p>}
       <div className="viz-figure__body">{children}</div>
       <Overlay
         open={tableOpen}
@@ -101,10 +141,13 @@ export function StackedBars({
   rows,
   segments,
   emptyText = "Nothing to show for this selection.",
+  onPick,
 }: {
   rows: StackedRow[];
   segments: Segment[];
   emptyText?: string;
+  /* A row that can be chosen - a category to narrow the page to. */
+  onPick?: (key: string) => void;
 }) {
   const [tip, setTip] = useState<{ row: string; segment: string; value: number; x: number; y: number } | null>(
     null,
@@ -118,7 +161,15 @@ export function StackedBars({
         {rows.map((row) => {
           const total = segments.reduce((sum, s) => sum + (row.values[s.key] ?? 0), 0);
           return (
-            <li key={row.key} className="viz-stack__row">
+            <li
+              key={row.key}
+              className={`viz-stack__row ${onPick ? "viz-stack__row--pick" : ""}`}
+              onClick={onPick ? () => onPick(row.key) : undefined}
+              onKeyDown={onPick ? (event) => activate(event, () => onPick(row.key)) : undefined}
+              tabIndex={onPick ? 0 : undefined}
+              role={onPick ? "button" : undefined}
+              aria-label={onPick ? `Show only ${row.label}` : undefined}
+            >
               <span className="viz-stack__label" title={row.label}>
                 {row.label}
               </span>
@@ -174,6 +225,7 @@ export function Bars({
   format = (value: number) => String(value),
   scale,
   emptyText = "Nothing to show for this selection.",
+  onPick,
 }: {
   /* ``tone`` on a row overrides the chart's, for a row that is a state (a
      severity); the row's note must then say the state in words. */
@@ -182,41 +234,76 @@ export function Bars({
   format?: (value: number) => string;
   scale?: number;
   emptyText?: string;
+  onPick?: (key: string) => void;
 }) {
+  const [tip, setTip] = useState<Tip | null>(null);
   const max = scale ?? Math.max(1, ...rows.map((row) => row.value));
   if (rows.length === 0) return <p className="readout__empty">{emptyText}</p>;
   return (
-    <ul className="viz-stack__rows">
-      {rows.map((row) => (
-        <li key={row.key} className="viz-stack__row">
-          <span className="viz-stack__label" title={row.label}>
-            {row.label}
-          </span>
-          <span className="viz-stack__track">
-            <span
-              className={`viz-stack__bar viz-stack__bar--single viz-tone--${row.tone ?? tone}`}
-              style={{ width: `${Math.min(100, (row.value / max) * 100)}%` }}
-              role="img"
-              aria-label={`${row.label}: ${format(row.value)}`}
-            />
-            <span className="viz-stack__end">
-              {format(row.value)}
-              {row.note && <span className="viz-stack__note"> {row.note}</span>}
-            </span>
-          </span>
-        </li>
-      ))}
-    </ul>
+    <div className="viz-stack" onPointerLeave={() => setTip(null)}>
+      <ul className="viz-stack__rows">
+        {rows.map((row) => {
+          const said = { value: format(row.value), label: row.note ? `${row.label} ${row.note}` : row.label };
+          return (
+            <li
+              key={row.key}
+              className={`viz-stack__row ${onPick ? "viz-stack__row--pick" : ""}`}
+              onClick={onPick ? () => onPick(row.key) : undefined}
+              onKeyDown={onPick ? (event) => activate(event, () => onPick(row.key)) : undefined}
+              onPointerMove={(event) => setTip({ ...said, x: event.clientX, y: event.clientY })}
+              onFocus={(event) => setTip({ ...said, ...above(event.currentTarget) })}
+              onBlur={() => setTip(null)}
+              tabIndex={0}
+              role={onPick ? "button" : undefined}
+              aria-label={`${row.label}: ${format(row.value)}${onPick ? ". Show only this" : ""}`}
+            >
+              <span className="viz-stack__label" title={row.label}>
+                {row.label}
+              </span>
+              <span className="viz-stack__track">
+                <span
+                  className={`viz-stack__bar viz-stack__bar--single viz-tone--${row.tone ?? tone}`}
+                  style={{ width: `${Math.min(100, (row.value / max) * 100)}%` }}
+                />
+                <span className="viz-stack__end">
+                  {format(row.value)}
+                  {row.note && <span className="viz-stack__note"> {row.note}</span>}
+                </span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <TipBox tip={tip} />
+    </div>
   );
 }
 
 /* The funnel: an ordered ramp from registered to accepted, one hue, darker first. */
 export function Funnel({ steps }: { steps: { step: string; students: number }[] }) {
+  const [tip, setTip] = useState<Tip | null>(null);
   const first = Math.max(1, steps[0]?.students ?? 1);
   return (
+    <div className="viz-stack" onPointerLeave={() => setTip(null)}>
     <ol className="viz-funnel">
       {steps.map((step, index) => (
-        <li key={step.step} className="viz-funnel__step">
+        <li
+          key={step.step}
+          className="viz-funnel__step"
+          tabIndex={0}
+          onPointerMove={(event) =>
+            setTip({
+              value: `${step.students} students`,
+              label: index > 0 && steps[0].students > 0 ? `${step.step} · ${percent(step.students / steps[0].students)} of all` : step.step,
+              x: event.clientX,
+              y: event.clientY,
+            })
+          }
+          onFocus={(event) =>
+            setTip({ value: `${step.students} students`, label: step.step, ...above(event.currentTarget) })
+          }
+          onBlur={() => setTip(null)}
+        >
           <span className="viz-funnel__label">{step.step}</span>
           <span className="viz-stack__track">
             <span
@@ -235,6 +322,8 @@ export function Funnel({ steps }: { steps: { step: string; students: number }[] 
         </li>
       ))}
     </ol>
+    <TipBox tip={tip} />
+    </div>
   );
 }
 
@@ -557,6 +646,8 @@ export function ShareBar({
   label,
   showEmpty = true,
   compact = false,
+  hero = false,
+  onPick,
 }: {
   segments: Segment[];
   values: Record<string, number>;
@@ -565,12 +656,24 @@ export function ShareBar({
      person's nominations lists only the parts it has. */
   showEmpty?: boolean;
   compact?: boolean;
+  /* The page's lead figure: a taller bar, its total said beside it. */
+  hero?: boolean;
+  /* A part that can be chosen - an outcome to narrow the page to. */
+  onPick?: (key: string) => void;
 }) {
   const [tip, setTip] = useState<{ segment: string; value: number; x: number; y: number } | null>(null);
   const total = segments.reduce((sum, segment) => sum + (values[segment.key] ?? 0), 0);
   if (total === 0) return null;
   return (
-    <div className={`viz-share ${compact ? "viz-share--compact" : ""}`} onPointerLeave={() => setTip(null)}>
+    <div
+      className={`viz-share ${compact ? "viz-share--compact" : ""} ${hero ? "viz-share--hero" : ""}`}
+      onPointerLeave={() => setTip(null)}
+    >
+      {hero && (
+        <p className="viz-share__total">
+          <strong>{total}</strong> {label}
+        </p>
+      )}
       <span
         className="viz-share__bar"
         role="img"
@@ -582,8 +685,9 @@ export function ShareBar({
           return (
             <span
               key={segment.key}
-              className={`viz-share__part viz-tone--${segment.tone}`}
+              className={`viz-share__part viz-tone--${segment.tone} ${onPick ? "viz-share__part--pick" : ""}`}
               style={{ flexGrow: value }}
+              onClick={onPick ? () => onPick(segment.key) : undefined}
               onPointerMove={(event) =>
                 setTip({ segment: segment.label, value, x: event.clientX, y: event.clientY })
               }
@@ -596,8 +700,8 @@ export function ShareBar({
           .filter((segment) => showEmpty || (values[segment.key] ?? 0) > 0)
           .map((segment) => {
           const value = values[segment.key] ?? 0;
-          return (
-            <li key={segment.key} className="viz-legend__item">
+          const body = (
+            <>
               <span className={`viz-legend__key viz-legend__key--box viz-tone--${segment.tone}`} aria-hidden="true" />
               <span className="viz-legend__glyph" aria-hidden="true">
                 {segment.glyph}
@@ -605,6 +709,22 @@ export function ShareBar({
               {segment.label}
               <strong className="viz-share__count">{value}</strong>
               <span className="viz-share__pct">{percent(value / total)}</span>
+            </>
+          );
+          return (
+            <li key={segment.key} className="viz-legend__item">
+              {onPick && value > 0 ? (
+                <button
+                  type="button"
+                  className="viz-legend__pick"
+                  onClick={() => onPick(segment.key)}
+                  aria-label={`Show only ${segment.label}: ${value}`}
+                >
+                  {body}
+                </button>
+              ) : (
+                body
+              )}
             </li>
           );
         })}
@@ -627,17 +747,43 @@ export function StatTile({
   value,
   note,
   tone,
+  meter,
+  onPick,
 }: {
   label: string;
   value: string | number;
   note?: string;
   tone?: "good" | "critical" | "warning" | "serious" | "neutral";
+  /* A share, 0 to 1, drawn as a thin meter under the number. */
+  meter?: number | null;
+  /* The tile narrows the page to what it counts. */
+  onPick?: () => void;
 }) {
-  return (
-    <div className={`viz-tile ${tone ? `viz-tile--${tone}` : ""}`}>
+  const body = (
+    <>
       <span className="viz-tile__label">{label}</span>
       <span className="viz-tile__value">{value}</span>
+      {meter !== undefined && meter !== null && (
+        <span className="viz-tile__meter" aria-hidden="true">
+          <i
+            className={`viz-tone--${tone ?? "series-1"}`}
+            style={{ width: `${Math.max(0, Math.min(1, meter)) * 100}%` }}
+          />
+        </span>
+      )}
       {note && <span className="viz-tile__note">{note}</span>}
-    </div>
+    </>
+  );
+  return onPick ? (
+    <button
+      type="button"
+      className={`viz-tile viz-tile--pick ${tone ? `viz-tile--${tone}` : ""}`}
+      onClick={onPick}
+      aria-label={`${label}: ${value}. Show only these`}
+    >
+      {body}
+    </button>
+  ) : (
+    <div className={`viz-tile ${tone ? `viz-tile--${tone}` : ""}`}>{body}</div>
   );
 }

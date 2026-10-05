@@ -222,6 +222,7 @@ export default function App() {
           <ReviewPortal
             role={identity.role}
             isHod={identity.account?.designation === "Head of Department"}
+            subjectId={identity.subjectId}
           />
         )}
       </main>

@@ -1648,7 +1648,7 @@ def _settled_points(record) -> dict[str, dict[str, str]]:
     cross = _name_cross_match(record)
     if len(cross.comparable) >= 2 and cross.is_consistent:
         settled["names:packet"] = {
-            "by": f"the {len(cross.comparable)} names printed in this packet",
+            "by": f"the {len(cross.comparable)} names printed on the documents",
             "value": cross.stated_printed or "",
         }
 
