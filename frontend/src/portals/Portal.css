@@ -1670,3 +1670,26 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
+
+/* An account without a name: one box, in the middle, before anything else. */
+.name-gate {
+  max-width: 520px;
+  margin: 40px auto;
+  display: grid;
+  gap: 12px;
+}
+
+.name-gate__why {
+  margin: 0;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.name-gate__form {
+  display: grid;
+  gap: 12px;
+}
+
+.name-gate__form .notice {
+  margin: 0;
+}

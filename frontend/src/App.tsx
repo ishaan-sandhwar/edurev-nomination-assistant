@@ -21,6 +21,7 @@ import type {
   SessionAccount,
   SessionResponse,
 } from "./api/types";
+import { NameGate } from "./components/NameGate";
 import { Overlay } from "./components/Overlay";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { AdminPortal } from "./portals/AdminPortal";
@@ -142,6 +143,7 @@ export default function App() {
     ? identity.account.name || identity.account.login_id
     : identity.subjectId;
   const isStudent = identity.role === "student";
+  const needsName = isStudent && identity.account !== null && !identity.account.name;
 
   return (
     <>
@@ -198,7 +200,10 @@ export default function App() {
       </header>
 
       <main className="shell">
-        {isStudent && (
+        {/* A student account with no name reaches nothing until it has one: the
+            name is what reviewers compare with every certificate. */}
+        {needsName && <NameGate onNamed={enter} />}
+        {isStudent && !needsName && (
           <StudentPortal
             subjectId={identity.subjectId}
             example={identity.example}

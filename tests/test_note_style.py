@@ -22,6 +22,7 @@ from src.committee.decision_note import OPENING, THEIR_WAY, standard_message, wr
 from src.extraction.providers import ProviderReply
 from src.workflow.models import Action
 from src.workflow.store import get_store
+from tests.ready import ready_to_send
 from tests.sealing import sealed_body
 
 _handles = itertools.count()
@@ -340,6 +341,7 @@ class TestTheRoutes:
             },
         )
         nomination = client.post("/api/nominations", json=body, headers=headers).json()["id"]
+        ready_to_send(client, headers, nomination)
         client.post(
             f"/api/nominations/{nomination}/actions",
             json={"action": "submit", "confirm": True},

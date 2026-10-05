@@ -46,6 +46,7 @@ from src.workflow.accounts import (
 )
 from src.workflow.models import Role
 from src.workflow.store import get_store
+from tests.ready import READY_IDENTITY, ready_to_send
 from tests.sealing import sealed_body
 from tests.signing import TEST_PASSWORD, headers_of, new_account, open_account
 from tests.test_portal import sign_in
@@ -59,6 +60,7 @@ MOOC = {
         "I finished the course in the January 2026 session and scored 78 percent."
     ),
     "note_confirmed": True,
+    "identity": READY_IDENTITY,
 }
 
 
@@ -89,10 +91,17 @@ def activate(
     )
 
 
-def register(client: TestClient, login_id: str, password: str = TEST_PASSWORD):
+# A fictional student's full name, as the registration form now asks for one.
+TEST_NAME = "Asha Verma"
+
+
+def register(
+    client: TestClient, login_id: str, password: str = TEST_PASSWORD, full_name: str = TEST_NAME
+):
     """One attempt to create a student account. Returns the raw response."""
     return client.post(
-        "/api/accounts/register", json={"login_id": login_id, "password": password}
+        "/api/accounts/register",
+        json={"login_id": login_id, "password": password, "full_name": full_name},
     )
 
 
@@ -107,7 +116,9 @@ def everything_stored() -> str:
 
 
 def act(client: TestClient, headers: dict[str, str], nomination_id: str, action: str, reason=""):
-    """One confirmed move."""
+    """One confirmed move. A send first gives the draft a readable page."""
+    if action == "submit":
+        ready_to_send(client, headers, nomination_id)
     return client.post(
         f"/api/nominations/{nomination_id}/actions",
         json={"action": action, "reason": reason, "confirm": True},
@@ -765,3 +776,38 @@ class TestWhoPassedIt:
         logged = " ".join(" ".join(str(value) for value in tuple(row)) for row in rows)
         assert "sc-01" in logged
         assert "Neha Kapoor" not in logged and "Head of Department" not in logged
+
+
+class TestAFullName:
+    """A student gives their real full name before using the portal (5 October 2026)."""
+
+    @pytest.mark.parametrize(
+        "name",
+        ["Test User", "abc xyz", "Fake Name", "Ishaan", "Ishaan 123", "Asdf Ghjk", "R. Sharma"],
+    )
+    def test_registration_refuses_what_is_not_a_name(self, client: TestClient, name: str) -> None:
+        refused = register(client, "91000901", full_name=name)
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"]["field"] == "full_name"
+        assert accounts.get_accounts().get("91000901") is None
+
+    def test_registration_keeps_the_name_and_fills_the_form(self, client: TestClient) -> None:
+        created = register(client, "91000902", full_name="niyati mahajan")
+        assert created.status_code == 201, created.text
+        assert created.json()["account"]["name"] == "Niyati Mahajan"
+        assert created.json()["example_identity"]["full_name"] == "Niyati Mahajan"
+
+    def test_an_older_unnamed_account_gives_its_name(self, client: TestClient) -> None:
+        headers = open_account(
+            client, "91000903", new_account(Role.STUDENT, "91000903", display_name="")
+        )
+        refused = client.post("/api/account/name", json={"full_name": "Test Test"}, headers=headers)
+        assert refused.status_code == 422
+        named = client.post("/api/account/name", json={"full_name": "Ravi Kumar"}, headers=headers)
+        assert named.status_code == 200, named.text
+        assert named.json()["account"]["name"] == "Ravi Kumar"
+
+    def test_staff_cannot_use_the_student_name_route(self, client: TestClient) -> None:
+        staff = sign_in(client, "committee", "sc-name-1")
+        answer = client.post("/api/account/name", json={"full_name": "Ravi Kumar"}, headers=staff)
+        assert answer.status_code in (403, 404)

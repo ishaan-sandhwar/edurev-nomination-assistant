@@ -21,6 +21,7 @@ from src.api.main import app
 from src.workflow.accounts import get_accounts
 from src.workflow.models import Role, Stage
 from src.workflow.store import MAX_HOLD_DAYS, Store, get_store, set_store
+from tests.ready import READY_IDENTITY, ready_to_send
 from tests.sealing import sealed_body
 
 NOTE = "I finished the course in the January 2026 session and scored 78 percent."
@@ -31,6 +32,7 @@ MOOC = {
     "student_note": NOTE,
     "student_note_english": NOTE,
     "note_confirmed": True,
+    "identity": READY_IDENTITY,
 }
 
 
@@ -62,6 +64,8 @@ def sign_in(
 
 
 def act(client, headers, nomination_id, action, reason="", hold_until=""):
+    if action == "submit":
+        ready_to_send(client, headers, nomination_id)
     return client.post(
         f"/api/nominations/{nomination_id}/actions",
         json={"action": action, "reason": reason, "confirm": True, "hold_until": hold_until},

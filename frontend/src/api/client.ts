@@ -139,12 +139,34 @@ export interface CannotApply {
    student reads why rather than an error with no way on. */
 export function cannotApply(error: unknown): CannotApply | null {
   if (!(error instanceof ApiError) || error.status !== 409) return null;
-  const detail = error.detail as { message?: string; needs?: string; reasons?: unknown } | null;
-  if (!detail || detail.needs !== "eligibility") return null;
-  return {
-    message: detail.message ?? "",
-    reasons: Array.isArray(detail.reasons) ? (detail.reasons as GateReason[]) : [],
-  };
+  const detail = error.detail as {
+    message?: string;
+    needs?: string;
+    reasons?: unknown;
+    missing?: unknown;
+  } | null;
+  if (!detail) return null;
+  if (detail.needs === "eligibility") {
+    return {
+      message: detail.message ?? "",
+      reasons: Array.isArray(detail.reasons) ? (detail.reasons as GateReason[]) : [],
+    };
+  }
+  /* The nomination is not filled in yet - no name, no registration number, or no
+     page a person can read. Shown in the same place, worded as what to add. */
+  if (detail.needs === "completeness" && Array.isArray(detail.missing)) {
+    return {
+      message: detail.message ?? "",
+      reasons: (detail.missing as { field: string; label: string }[]).map((item) => ({
+        code: item.field,
+        text: item.label,
+        short: item.label,
+        where: item.field === "documents" ? "claim" : "profile",
+        missing: true,
+      })),
+    };
+  }
+  return null;
 }
 
 /* ------------------------------------------------------------------ session */
@@ -347,13 +369,23 @@ export async function logIn(
 export async function registerStudent(
   loginId: string,
   password: string,
+  fullName: string,
 ): Promise<SessionResponse> {
   return opened(
     request<SessionResponse>("/api/accounts/register", {
       method: "POST",
-      body: JSON.stringify({ login_id: loginId.trim(), password }),
+      body: JSON.stringify({ login_id: loginId.trim(), password, full_name: fullName.trim() }),
     }),
   );
+}
+
+/* A student gives their full name, on an account made before it was asked for.
+ * Answers with who the session belongs to now, name included. */
+export async function nameOwnAccount(fullName: string): Promise<SessionResponse> {
+  return request<SessionResponse>("/api/account/name", {
+    method: "POST",
+    body: JSON.stringify({ full_name: fullName.trim() }),
+  });
 }
 
 /* Choose a password with the one-time setup code the Internal Team issued, and be

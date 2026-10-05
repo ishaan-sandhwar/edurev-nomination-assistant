@@ -209,6 +209,31 @@ def example_standing_for(subject_id: str) -> dict[str, object]:
     return dict(EXAMPLE_STANDING.get((subject_id or "").strip(), {}))
 
 
+# What a student's standing opens with when no record exists for them - which is
+# every account a student creates for themselves until UMS is connected. Asked for
+# on 5 October 2026, so nobody types six figures before they see the form.
+#
+# A starting point the student edits, sent to the form only. It is never the
+# record side of a comparison (``example_standing_for`` is, and stays empty for
+# these handles), so a student who leaves it unchanged is shown stating it - not
+# matching a record nobody holds. Figures that clear the common published bars,
+# so a first look at the form is not a page of refusals over numbers nobody typed.
+DEFAULT_STANDING: dict[str, object] = {
+    "cgpa": 8.0,
+    "year_of_study": 3,
+    "attendance_excluding_bonus": 80.0,
+    "attendance_excluding_bonus_and_duty_leave": 75.0,
+    "current_term_number": 5,
+    "active_backlogs": 0,
+    "has_indiscipline_record": False,
+}
+
+
+def starting_standing_for(subject_id: str) -> dict[str, object]:
+    """The standing a student's form opens with: their record where one exists, else the default."""
+    return example_standing_for(subject_id) or dict(DEFAULT_STANDING)
+
+
 def example_for(subject_id: str) -> StudentIdentity:
     """The student's record, as far as this system can obtain one.
 

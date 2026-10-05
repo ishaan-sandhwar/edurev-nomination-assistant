@@ -33,7 +33,7 @@ import logging
 import re
 import threading
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Annotated, Any
 
@@ -60,6 +60,7 @@ from src.api.models import (
     CheckRequest,
     ClaimDraftRequest,
     LoginRequest,
+    NameRequest,
     NominationRequest,
     NoteRewriteRequest,
     RegisterRequest,
@@ -106,7 +107,7 @@ from src.extraction.pipeline import (
 from src.extraction.qr import read_codes as read_qr_codes
 from src.extraction.schema import DocumentType, Extraction
 from src.extraction.security import MAX_IMAGE_PIXELS, validate_upload
-from src.extraction.visual import extract_visual_assets
+from src.extraction.visual import extract_visual_assets, looks_blank
 from src.research.catalogue import load_catalogue
 from src.research.engine import research as research_document
 from src.research.receipt import amount_paid
@@ -133,8 +134,10 @@ from src.verification.simplilearn import check_simplilearn
 from src.verification.verify import verify_extraction
 from src.workflow import identity, security_log
 from src.workflow.accounts import (
+    REGISTRATION_NUMBER_SHAPE,
     Account,
     AccountExists,
+    AccountNotFound,
     AccountValidationError,
     LockedOut,
     NotAnAccessCode,
@@ -328,6 +331,25 @@ SESSION_NOTE = (
 def _session_payload(session: Session) -> dict[str, Any]:
     """Who a session belongs to, as every sign-in route and the session read report it."""
     account = get_accounts().by_subject(session.subject_id, session.role)
+    example = identity.example_for(session.subject_id)
+    if (
+        account is not None
+        and session.role is Role.STUDENT
+        and not example.registration_number
+        and REGISTRATION_NUMBER_SHAPE.fullmatch(account.login_id)
+    ):
+        # A student's login ID is the registration number they created the account
+        # with, so the form opens with it rather than empty. Their own words, not a
+        # University record (design rules §2, rule 4), and still editable.
+        example = replace(example, registration_number=account.login_id)
+    if (
+        account is not None
+        and session.role is Role.STUDENT
+        and not example.full_name
+        and account.display_name
+    ):
+        # The full name they gave for the account, checked when they gave it.
+        example = replace(example, full_name=account.display_name)
     return {
         "role": session.role.value,
         "role_label": ROLE_LABELS[session.role],
@@ -344,11 +366,17 @@ def _session_payload(session: Session) -> dict[str, Any]:
         # somebody typing their own name. It is a fixture in this repository and
         # the portal says so; nothing here was read from any University system
         # (design rules §2, rules 4 and 5).
-        "example_identity": identity.example_for(session.subject_id).to_json(),
+        "example_identity": example.to_json(),
         # The standing that goes with it - CGPA, attendance, term. Held apart
         # from the identity because that record carries no history, and sent
         # empty for any handle without a fixture.
-        "example_standing": identity.example_standing_for(session.subject_id),
+        # A student without one opens on the default standing instead, to edit
+        # (src/workflow/identity.py, DEFAULT_STANDING).
+        "example_standing": (
+            identity.starting_standing_for(session.subject_id)
+            if session.role is Role.STUDENT
+            else identity.example_standing_for(session.subject_id)
+        ),
     }
 
 
@@ -443,7 +471,7 @@ def register_student(request: RegisterRequest, http: Request) -> dict[str, Any]:
     client = client_address(http.scope)
     try:
         account = get_accounts().register_student(
-            request.login_id, request.password, client=client
+            request.login_id, request.password, client=client, full_name=request.full_name
         )
     except AccountValidationError as error:
         raise _rule_broken(error) from None
@@ -452,6 +480,25 @@ def register_student(request: RegisterRequest, http: Request) -> dict[str, Any]:
     except LockedOut as error:
         raise _locked(error, client) from None
     return _open_desk(account, client)
+
+
+@router.post("/api/account/name")
+def name_own_account(session: StudentSession, request: NameRequest) -> dict[str, Any]:
+    """A student gives their full name, on an account made before it was asked for.
+
+    The portal reaches nothing for such an account until this is done (5 October
+    2026, "fake names not allowed"): the name is checked as at registration, and it
+    becomes the name on their nominations, compared with every certificate's.
+    """
+    try:
+        get_accounts().name_student(session.subject_id, request.full_name)
+    except AccountValidationError as error:
+        raise _rule_broken(error) from None
+    except AccountNotFound:
+        raise HTTPException(
+            status_code=404, detail="No student account holds this session."
+        ) from None
+    return _session_payload(session)
 
 
 @router.post("/api/accounts/activate", status_code=status.HTTP_201_CREATED)
@@ -2073,6 +2120,50 @@ REUSE_MUST_BE_DECLARED = (
 )
 
 
+# What a reviewer cannot act on a nomination without, asked for when a student
+# sends one. On 5 October 2026 two Heads of Department received a nomination with
+# no name, no registration number and one photo of a dark table: there was nothing
+# to decide and no one to ask. This is not a judgement on the claim (design rules
+# §2, rule 7 governs those) - it is a form that has not been filled in yet, said to
+# the one person who can fill it.
+NOT_READY_TO_SEND = (
+    "A reviewer cannot act on this nomination yet. Add what is listed, then send it."
+)
+
+
+def _missing_before_send(store: Any, held: Nomination) -> list[dict[str, str]]:
+    """What the student has to add before a reviewer can act, or nothing.
+
+    Pages are judged from the files held, not from the readings in the draft: a
+    picture is looked at again here (a few milliseconds), so a blank photo counts
+    for nothing however the draft was put together.
+    """
+    missing: list[dict[str, str]] = []
+    if not held.identity.full_name.strip():
+        missing.append({"field": "full_name", "label": "Your name"})
+    if not held.identity.registration_number.strip():
+        missing.append({"field": "registration_number", "label": "Your registration number"})
+
+    readable = 0
+    for listed in store.list_evidence(held.id):
+        if listed.media_type.startswith("image/"):
+            page = store.read_evidence(held.id, listed.document_id)
+            if page is None or looks_blank(page.body):
+                continue
+        readable += 1
+    if readable == 0:
+        missing.append(
+            {
+                "field": "documents",
+                "label": (
+                    "At least one document a person can read - a blank or dark photo "
+                    "does not count"
+                ),
+            }
+        )
+    return missing
+
+
 def _accepted_prior_uses(nomination_id: str) -> list[str]:
     """Documents in this packet that already backed an accepted nomination.
 
@@ -2124,6 +2215,18 @@ def act_on_nomination(
                         "message": CANNOT_SUBMIT,
                         "needs": "eligibility",
                         "reasons": [reason.to_json() for reason in gate.reasons],
+                    },
+                )
+            # Asked after the bar: a student who cannot apply is not sent to fetch
+            # a document first.
+            missing = _missing_before_send(store, held)
+            if missing:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "message": NOT_READY_TO_SEND,
+                        "needs": "completeness",
+                        "missing": missing,
                     },
                 )
 

@@ -29,6 +29,7 @@ from src.workflow.accounts import get_accounts
 from src.workflow.models import Role
 from src.workflow.store import Store, get_store, set_store
 from tests.pdf_builder import make_pdf
+from tests.ready import READY_IDENTITY, ready_to_send
 from tests.sealing import sealed_body
 
 NOTE = "I finished the course in the January 2026 session and scored 78 percent."
@@ -122,11 +123,13 @@ def submit(
             "student_note": NOTE,
             "student_note_english": NOTE,
             "note_confirmed": True,
+            "identity": READY_IDENTITY,
         },
     )
     created = client.post("/api/nominations", json=body, headers=headers)
     assert created.status_code == 201, created.text
     nomination = created.json()["id"]
+    ready_to_send(client, headers, nomination)
     moved = client.post(
         f"/api/nominations/{nomination}/actions",
         json={"action": "submit", "confirm": True},
@@ -433,6 +436,7 @@ class TestOverHttp:
                 "student_note": NOTE,
                 "student_note_english": NOTE,
                 "note_confirmed": True,
+                "identity": READY_IDENTITY,
             },
         )
         nomination = client.post("/api/nominations", json=body, headers=headers).json()["id"]
@@ -788,9 +792,11 @@ class TestRoutingUnderAttack:
                 "student_note": NOTE,
                 "student_note_english": NOTE,
                 "note_confirmed": True,
+                "identity": READY_IDENTITY,
             },
         )
         third = client.post("/api/nominations", json=body, headers=headers).json()["id"]
+        ready_to_send(client, headers, third)
         refused = client.post(
             f"/api/nominations/{third}/actions",
             json={"action": "submit", "confirm": True},

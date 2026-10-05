@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 
 from src.api.main import app
 from tests.pdf_builder import NPTEL_CERTIFICATE_TEXT, make_pdf
+from tests.ready import ready_to_send
 from tests.test_portal import create, sign_in
 
 # A PE header behind a .pdf name. The signature check must catch it before the
@@ -56,7 +57,9 @@ def act(
     action: str,
     reason: str = "",
 ):
-    """Move a nomination one stage."""
+    """Move a nomination one stage. A send first gives the draft a readable page."""
+    if action == "submit":
+        ready_to_send(client, headers, nomination_id)
     return client.post(
         f"/api/nominations/{nomination_id}/actions",
         json={"action": action, "confirm": True, "reason": reason},

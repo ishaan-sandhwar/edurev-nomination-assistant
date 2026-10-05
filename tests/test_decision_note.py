@@ -18,6 +18,7 @@ from src.committee.decision_note import tidy, write_note
 from src.extraction.providers import ProviderReply
 from src.workflow.models import Action
 from src.workflow.store import get_store
+from tests.ready import READY_IDENTITY, ready_to_send
 from tests.sealing import sealed_body
 
 
@@ -112,8 +113,10 @@ class TestTheRoute:
         body = sealed_body(client, headers, {
             "category": "nptel_mooc", "title": "ML", "payload": {"eligibility": [], "packet": {}},
             "student_note": note, "student_note_english": note, "note_confirmed": True,
+            "identity": READY_IDENTITY,
         })
         nomination = client.post("/api/nominations", json=body, headers=headers).json()["id"]
+        ready_to_send(client, headers, nomination)
         client.post(f"/api/nominations/{nomination}/actions",
                     json={"action": "submit", "confirm": True}, headers=headers)
         get_store().set_route(nomination, "pool", "", {})

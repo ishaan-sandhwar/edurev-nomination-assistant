@@ -33,6 +33,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from tests.ready import READY_IDENTITY, readable_page
+
 STARTUP_TIMEOUT_SECONDS = 60.0
 POLL_INTERVAL_SECONDS = 0.25
 
@@ -144,10 +146,19 @@ def draft(http: httpx.Client, headers: dict[str, str], title: str) -> str:
                 "I finished the course in the January 2026 session and scored 78 percent."
             ),
             "note_confirmed": True,
+            "identity": READY_IDENTITY,
         },
     )
     assert response.status_code == 201, response.text
-    return str(response.json()["id"])
+    nomination_id = str(response.json()["id"])
+    # A send needs one page a person can read (src/api/portal.py).
+    attached = http.post(
+        f"/api/nominations/{nomination_id}/evidence",
+        headers=headers,
+        files={"file": ("page.pdf", readable_page(), "application/pdf")},
+    )
+    assert attached.status_code == 201, attached.text
+    return nomination_id
 
 
 def move(http: httpx.Client, headers: dict[str, str], nomination_id: str, **body) -> httpx.Response:

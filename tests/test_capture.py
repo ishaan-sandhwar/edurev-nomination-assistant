@@ -878,7 +878,9 @@ class TestTheReviewerIsToldAboutTheStatedName:
         student = sign_in(client, "student", "anon-capture-8")
         certificate = unique_certificate("900000108")
         upload(client, student, certificate)
-        nomination_id = create(client, student, identity={"full_name": HOLDER})
+        nomination_id = create(
+            client, student, identity={"full_name": HOLDER, "registration_number": "12300008"}
+        )
         attach(client, student, nomination_id, certificate)
 
         committee = sign_in(client, "committee", "anon-rev-c5")

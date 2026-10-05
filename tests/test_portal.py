@@ -34,6 +34,7 @@ from src.workflow.models import (
     next_stage,
 )
 from tests.pdf_builder import NPTEL_CERTIFICATE_TEXT, make_pdf, make_scan
+from tests.ready import READY_IDENTITY, ready_to_send
 from tests.sealing import sealed_body, student_headers
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -51,6 +52,7 @@ MOOC = {
         "I finished the course in the January 2026 session and scored 78 percent."
     ),
     "note_confirmed": True,
+    "identity": READY_IDENTITY,
 }
 
 
@@ -91,7 +93,9 @@ def act(
     action: str,
     reason: str = "",
 ):
-    """Perform one confirmed action."""
+    """Perform one confirmed action. A send first gives the draft a readable page."""
+    if action == "submit":
+        ready_to_send(client, headers, nomination_id)
     return client.post(
         f"/api/nominations/{nomination_id}/actions",
         json={"action": action, "reason": reason, "confirm": True},

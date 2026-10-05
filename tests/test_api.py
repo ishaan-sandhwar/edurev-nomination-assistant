@@ -320,6 +320,10 @@ class TestHardRules:
         ("post", "/api/login"),
         ("post", "/api/accounts/register"),
         ("post", "/api/accounts/activate"),
+        # A student giving their full name on an account made before it was asked
+        # for. Their own account only, in this system's own store; it grants
+        # nothing and reaches no institutional system.
+        ("post", "/api/account/name"),
         # People and access (src/workflow/accounts.py): the Internal Team adds a
         # person, renames them, resets an account, or disables them. Accounts live
         # in this system's own store, grant no benefit (rule 1), and every route

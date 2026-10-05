@@ -25,6 +25,7 @@ from src.api.main import app
 from src.workflow import identity
 from src.workflow.identity import LABELS, VERIFY_IN_UMS, StudentIdentity, from_json
 from tests.pdf_builder import make_pdf
+from tests.ready import ready_to_send
 from tests.sealing import sealed_body
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -73,6 +74,8 @@ def create(client: TestClient, headers: dict[str, str], **overrides) -> dict:
     body = sealed_body(client, headers, body)
     response = client.post("/api/nominations", json=body, headers=headers)
     assert response.status_code == 201, response.text
+    # Every nomination here is sent; each carries a page a person can read.
+    ready_to_send(client, headers, response.json()["id"])
     return response.json()
 
 
@@ -330,3 +333,27 @@ def test_example_standing_cannot_be_mutated_through_the_seam() -> None:
     first = identity.example_standing_for("anon-0417")
     first["cgpa"] = 1.0
     assert identity.example_standing_for("anon-0417")["cgpa"] == 7.6
+
+
+def test_a_student_with_no_record_opens_on_the_default_standing() -> None:
+    """Asked for on 5 October 2026: a new account's form is filled, not blank."""
+    assert identity.starting_standing_for("anon-9999") == identity.DEFAULT_STANDING
+    assert identity.starting_standing_for("anon-0417")["cgpa"] == 7.6
+
+
+def test_the_default_is_a_starting_point_not_a_record() -> None:
+    """The record side stays empty, so leaving the default matches nothing."""
+    assert identity.starting_standing_for("anon-9999")
+    assert identity.example_standing_for("anon-9999") == {}
+
+
+def test_the_default_cannot_be_mutated_through_the_seam() -> None:
+    first = identity.starting_standing_for("anon-9999")
+    first["cgpa"] = 1.0
+    assert identity.DEFAULT_STANDING["cgpa"] == 8.0
+
+
+def test_a_new_students_session_carries_the_default(client: TestClient) -> None:
+    session = sign_in(client, "student", "anon-new-standing")
+    standing = client.get("/api/session", headers=session).json()["example_standing"]
+    assert standing == identity.DEFAULT_STANDING

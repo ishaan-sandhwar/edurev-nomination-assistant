@@ -39,7 +39,7 @@ import { ThemeToggle } from "../components/ThemeToggle";
 import "./SignIn.css";
 
 type Mode = "signin" | "create" | "code";
-type FieldName = "login_id" | "password" | "confirm" | "setup_code";
+type FieldName = "full_name" | "login_id" | "password" | "confirm" | "setup_code";
 type FieldErrors = Partial<Record<FieldName, string>>;
 
 interface Message {
@@ -250,7 +250,7 @@ function fieldRefusal(error: unknown): { field: FieldName; message: string } | n
   if (!(error instanceof ApiError) || error.status !== 422) return null;
   const detail = error.detail as { field?: unknown; message?: unknown } | null;
   if (!detail || typeof detail.field !== "string" || typeof detail.message !== "string") return null;
-  const known: FieldName[] = ["login_id", "password", "confirm", "setup_code"];
+  const known: FieldName[] = ["full_name", "login_id", "password", "confirm", "setup_code"];
   const field = known.find((name) => name === detail.field);
   return field ? { field, message: detail.message } : null;
 }
@@ -271,6 +271,7 @@ export function SignIn({
      new account. Same request either way; different words. */
   const [resetting, setResetting] = useState(false);
   const [loginId, setLoginId] = useState("");
+  const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [code, setCode] = useState("");
@@ -356,6 +357,10 @@ export function SignIn({
   function problems(): FieldErrors {
     const found: FieldErrors = {};
     const typed = loginId.trim();
+    if (mode === "create" && fullName.trim().split(/\s+/).filter(Boolean).length < 2) {
+      found.full_name =
+        "Give your full name as on your Aadhaar card or University ID - first name and surname.";
+    }
     if (!typed) {
       found.login_id = `Enter your ${desk.idLabel.toLowerCase()}.`;
     } else if (mode === "create" && !REGISTRATION_NUMBER.test(typed)) {
@@ -388,7 +393,7 @@ export function SignIn({
       if (mode === "signin") {
         session = await logIn(role, loginId, password);
       } else if (mode === "create") {
-        session = await registerStudent(loginId, password);
+        session = await registerStudent(loginId, password, fullName);
       } else {
         session = await activateAccount(role, loginId, normaliseAccessCode(code) ?? "", password);
       }
@@ -619,11 +624,35 @@ export function SignIn({
               </div>
             )}
 
+            {mode === "create" && (
+              <Field
+                id={`${ids}-name`}
+                label="Full name, as on your Aadhaar or University ID"
+                error={errors.full_name}
+              >
+                {(described) => (
+                  <input
+                    ref={firstField}
+                    id={`${ids}-name`}
+                    className="auth__input"
+                    value={fullName}
+                    onChange={(event) => setFullName(event.target.value)}
+                    autoComplete="name"
+                    autoCapitalize="words"
+                    placeholder="First name and surname"
+                    aria-invalid={Boolean(errors.full_name)}
+                    aria-describedby={described}
+                    maxLength={80}
+                  />
+                )}
+              </Field>
+            )}
+
             <div className={mode === "code" ? "auth__pair" : undefined}>
               <Field id={`${ids}-login`} label={desk.idLabel} error={errors.login_id}>
                 {(described) => (
                   <input
-                    ref={firstField}
+                    ref={mode === "create" ? undefined : firstField}
                     id={`${ids}-login`}
                     className="auth__input"
                     value={loginId}

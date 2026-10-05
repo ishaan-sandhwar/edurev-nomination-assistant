@@ -168,6 +168,15 @@ class RegisterRequest(BaseModel):
 
     login_id: str = ""
     password: str = ""
+    full_name: str = ""
+
+
+class NameRequest(BaseModel):
+    """A student giving their full name, on an account made before it was asked for."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str = ""
 
 
 class ActivateRequest(BaseModel):

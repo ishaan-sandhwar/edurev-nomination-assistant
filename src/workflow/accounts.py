@@ -524,6 +524,71 @@ def check_password(password: str, login_id: str) -> str:
     return normalised
 
 
+# A student's full name, asked for when they create their account (5 October
+# 2026: "fake names not allowed"). Nothing here can prove a name is someone's own -
+# that is UMS's to say - but it can refuse what is plainly not a person's name: one
+# word, digits, a placeholder, a keyboard run. Reviewers then compare it with the
+# name printed on every certificate the student uploads (src/committee/names.py).
+FULL_NAME_MIN = 5
+FULL_NAME_MAX = 80
+# Words that stand in for a name rather than being one.
+PLACEHOLDER_NAMES: frozenset[str] = frozenset(
+    {
+        "abc", "abcd", "abcde", "admin", "anon", "anonymous", "asdf", "bar", "demo",
+        "dummy", "example", "fake", "foo", "hello", "hi", "ipsum", "lorem", "na",
+        "name", "nobody", "none", "null", "qwerty", "sample", "someone", "student",
+        "surname", "test", "tester", "testing", "unknown", "user", "xyz", "xxx",
+    }
+)
+_NAME_WORD = re.compile(r"^[^\W\d_]+(?:['\-][^\W\d_]+)*\.?$")
+_KEYBOARD_RUNS = ("qwer", "wert", "asdf", "sdfg", "zxcv", "xcvb", "hjkl")
+_VOWELS = set("aeiouy")
+
+# The name as the student's Aadhaar card or University ID gives it (his word, 5
+# October 2026) - only the name: no Aadhaar number or ID card is asked for or kept.
+FULL_NAME_RULE = (
+    "Give your full name as it is on your Aadhaar card or University ID - your first "
+    "name and your surname, in letters."
+)
+
+
+def check_full_name(value: str) -> str:
+    """A student's full name as it will be kept, or why it cannot be taken as one.
+
+    Two words at least, each of them letters, two of them two letters or more - so
+    "R. Sharma" is asked for the first name in full. Refused as plainly not a name:
+    a placeholder word, a word with no vowel at all, the same letter three times
+    running, a keyboard run, or the same word twice and nothing else. Typed in all
+    capitals or all small letters, it is kept with capitals at the start of words.
+    """
+    name = " ".join((value or "").split())
+    if len(name) < FULL_NAME_MIN or len(name) > FULL_NAME_MAX:
+        raise AccountValidationError("full_name", FULL_NAME_RULE)
+    words = name.split(" ")
+    if len(words) < 2 or not all(_NAME_WORD.match(word) for word in words):
+        raise AccountValidationError("full_name", FULL_NAME_RULE)
+    letters = [re.sub(r"[^\w]", "", word).casefold() for word in words]
+    if sum(len(word) >= 2 for word in letters) < 2:
+        raise AccountValidationError(
+            "full_name", "Write your first name and your surname in full, not as initials."
+        )
+    plainly_not = (
+        any(word in PLACEHOLDER_NAMES for word in letters)
+        or any(re.search(r"(.)\1\1", word) for word in letters)
+        or any(run in word for word in letters for run in _KEYBOARD_RUNS)
+        or any(len(word) >= 4 and word.isascii() and not set(word) & _VOWELS for word in letters)
+        or len(set(letters)) == 1
+    )
+    if plainly_not:
+        raise AccountValidationError(
+            "full_name",
+            "That does not look like a person's name. " + FULL_NAME_RULE,
+        )
+    if name.isupper() or name.islower():
+        name = " ".join(word[:1].upper() + word[1:].lower() for word in words)
+    return name
+
+
 # ---------------------------------------------------------------------------
 # What an account is
 # ---------------------------------------------------------------------------
@@ -1143,7 +1208,9 @@ class AccountDirectory:
         )
         return self._require(account.login_id)
 
-    def register_student(self, login_id: str, password: str, client: str = "") -> Account:
+    def register_student(
+        self, login_id: str, password: str, client: str = "", full_name: str = ""
+    ) -> Account:
         """Create a student's own account from a registration number and a password.
 
         Only a student's 8-digit registration number is accepted, so no staff
@@ -1160,6 +1227,7 @@ class AccountDirectory:
                 "A student registration number has 8 digits, like 12416912. Staff "
                 "accounts are added by the Internal Team.",
             )
+        named = check_full_name(full_name)
         chosen = check_password(password, typed)
         where = security_log.clean(client, 64) or "unknown"
 
@@ -1178,9 +1246,9 @@ class AccountDirectory:
                 "INSERT INTO accounts (login_id, role, subject_id, display_name, designation,"
                 " department, category, code_salt, code_hash, code_issued_at, password_hash,"
                 " password_set_at, is_active, is_demo, created_at, updated_at)"
-                " VALUES (?, ?, ?, '', ?, '', '', '', '', '', ?, ?, 1, 0, ?, ?)",
+                " VALUES (?, ?, ?, ?, ?, '', '', '', '', '', ?, ?, 1, 0, ?, ?)",
                 (
-                    typed, Role.STUDENT.value, handle, FIXED_DESIGNATIONS[Role.STUDENT],
+                    typed, Role.STUDENT.value, handle, named, FIXED_DESIGNATIONS[Role.STUDENT],
                     sealed, stamp, stamp, stamp,
                 ),
             )
@@ -1204,6 +1272,29 @@ class AccountDirectory:
             detail="a student created their own account",
         )
         return self._require(typed)
+
+    def name_student(self, subject_id: str, full_name: str) -> Account:
+        """Give a student's own account its full name, checked as at registration.
+
+        For accounts made before a name was asked for: they reach nothing in the
+        portal until it is given. Only the student's own name, on their own account.
+        """
+        account = self.by_subject(subject_id, Role.STUDENT)
+        if account is None:
+            raise AccountNotFound("No student account holds this session.")
+        named = check_full_name(full_name)
+        if named == account.display_name:
+            return account
+        with self._connection:
+            self._connection.execute(
+                "UPDATE accounts SET display_name = ?, updated_at = ? WHERE login_id = ?",
+                (named, _stamp(), account.login_id),
+            )
+            self._audit(
+                account.login_id, "named", Role.STUDENT.value, subject_id,
+                "gave their full name",
+            )
+        return self._require(account.login_id)
 
     def _refuse_registration(
         self, connection: sqlite3.Connection, login_id: str, client: str

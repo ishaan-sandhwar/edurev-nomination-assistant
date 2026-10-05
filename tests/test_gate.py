@@ -30,6 +30,7 @@ from src.eligibility.gate import BARS, check, check_standing, check_stored
 from src.eligibility.rules import lowest_revenue_slab
 from src.schemas import Achievement, Category, StudentProfile
 from src.workflow.store import Store, get_store, set_store
+from tests.ready import READY_IDENTITY, ready_to_send
 from tests.sealing import student_headers
 
 NOTE = "I completed this in the January 2026 session with the certificate attached."
@@ -520,6 +521,7 @@ def saved(client: TestClient, headers: dict[str, str], payload: dict) -> str:
             "student_note": NOTE,
             "student_note_english": NOTE,
             "note_confirmed": True,
+            "identity": READY_IDENTITY,
         },
     )
     assert response.status_code == 201, response.text
@@ -527,6 +529,7 @@ def saved(client: TestClient, headers: dict[str, str], payload: dict) -> str:
 
 
 def submit(client: TestClient, headers: dict[str, str], nomination: str):
+    ready_to_send(client, headers, nomination)
     return client.post(
         f"/api/nominations/{nomination}/actions",
         headers=headers,
