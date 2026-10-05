@@ -104,8 +104,10 @@ export function RoutingPanel() {
           <p className="routing__sub">
             A submitted nomination goes to one Head of Department: a student&rsquo;s own for an
             admit card or score card; otherwise one covering its subject area - their own whenever
-            they cover it, else the best fit with room, at most {overview?.capacity ?? 10} open forms
-            each. When everyone in a subject area is full it waits here and moves on its own.
+            they cover it, else the best fit
+            {overview?.capacity
+              ? `, at most ${overview.capacity} open forms each. When everyone in a subject area is full it waits here and moves on its own.`
+              : ". There is no limit on how many one Head of Department holds."}
           </p>
         </div>
         <button type="button" className="btn" onClick={() => void load()}>
@@ -154,8 +156,12 @@ export function RoutingPanel() {
               )}
             </div>
             <div className="routing__load">
-              <span className={row.open >= (overview?.capacity ?? 10) ? "routing__full" : ""}>
-                {row.open} / {overview?.capacity ?? 10} open
+              <span
+                className={
+                  overview?.capacity && row.open >= overview.capacity ? "routing__full" : ""
+                }
+              >
+                {overview?.capacity ? `${row.open} / ${overview.capacity} open` : `${row.open} open`}
               </span>
               <span>{row.courses.length} courses</span>
               <span>{row.statements.length} notes</span>

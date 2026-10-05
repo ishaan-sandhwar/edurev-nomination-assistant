@@ -81,7 +81,9 @@ export function SendOn({
                 {option.department ? ` · ${option.department}` : ""} · {option.why} ·{" "}
                 {option.full
                   ? `full (${option.open} waiting, max ${option.capacity})`
-                  : `${option.open} waiting · max ${option.capacity}`}
+                  : option.capacity
+                    ? `${option.open} waiting · max ${option.capacity}`
+                    : `${option.open} waiting`}
               </option>
             ))}
           </select>
@@ -102,7 +104,7 @@ export function SendOn({
         title={chosen ? `Send to ${chosen.name}?` : ""}
         subtitle={
           chosen
-            ? `${chosen.why} · ${chosen.open} waiting with them now, max ${chosen.capacity}`
+            ? `${chosen.why} · ${chosen.open} waiting with them now${chosen.capacity ? `, max ${chosen.capacity}` : ""}`
             : undefined
         }
         size="sm"

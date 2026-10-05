@@ -257,6 +257,10 @@ nomination and decides nothing; the receiver can send it back to the student's o
 Department. Administrative claims stay with the student's own. The rules below still route the
 nominations of a student with no Head of Department allocated.
 
+**Also on 5 October 2026 (his word): no limit per Head of Department by default.** Rules 4 and 5
+below apply only when `PORTAL_HOD_CAPACITY` is set; unset, nobody is ever full and nothing waits,
+and "Send to" lists each Head of Department with how many they hold, not a maximum.
+
 A submitted nomination goes to one Head of Department on the Standing Committee
 (`src/routing/`), by the faculty's rules:
 

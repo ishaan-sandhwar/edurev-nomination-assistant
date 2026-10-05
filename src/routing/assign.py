@@ -55,7 +55,10 @@ from src.workflow.store import Nomination, Store
 logger = logging.getLogger(__name__)
 
 CAPACITY_ENV = "PORTAL_HOD_CAPACITY"
-DEFAULT_CAPACITY = 10
+# No limit unless one is set (his word, 5 October 2026: "ye limit wala feature
+# remove"). With every nomination going to the student's own Head of Department
+# first, a cap only got in the way; ``PORTAL_HOD_CAPACITY`` sets one again.
+DEFAULT_CAPACITY = 0
 
 # Categories whose evidence is administrative by nature.
 ADMIN_CATEGORIES = frozenset(
@@ -101,13 +104,18 @@ _lock = threading.Lock()
 
 
 def capacity() -> int:
-    """How many open forms one Head of Department holds before the next is chosen."""
+    """How many open forms one Head of Department holds before the next is chosen; 0 is no limit."""
     raw = os.environ.get(CAPACITY_ENV, "").strip()
     try:
         value = int(raw) if raw else DEFAULT_CAPACITY
     except ValueError:
         return DEFAULT_CAPACITY
-    return max(1, min(value, 1000))
+    return max(0, min(value, 1000))
+
+
+def is_full(held: int, limit: int) -> bool:
+    """Whether a desk holding ``held`` open forms is at the limit. Never, with no limit."""
+    return limit > 0 and held >= limit
 
 
 @dataclass(frozen=True)
@@ -348,7 +356,7 @@ def decide(
         # Best fit first, then fewest open forms, then a stable order.
         ranked.sort(key=lambda row: (-row[0], row[1], row[2].login_id))
         for strength, held, hod, statement, shared in ranked:
-            if held >= limit:
+            if is_full(held, limit):
                 continue
             why = []
             if shared:
@@ -366,7 +374,8 @@ def decide(
                     "shared_courses": shared,
                     "fit": strength,
                     "reason": f"About {about}. Routed to a Head of Department who covers it and "
-                    f"had room ({held} of {limit} open){fit}.",
+                    + (f"had room ({held} of {limit} open)" if limit else f"holds {held} now")
+                    + f"{fit}.",
                 },
             )
         return Decision(
@@ -631,7 +640,7 @@ def _place_waiting(
     )
     for hod in ranked:
         held = open_counts.get(hod.subject_id, 0)
-        if held < limit:
+        if not is_full(held, limit):
             return Decision(
                 "assigned",
                 hod.subject_id,
@@ -688,7 +697,7 @@ def forward_options(store: Store, record: Nomination) -> dict[str, Any]:
             "own_hod": hod.subject_id == own_hod,
             "open": held,
             "capacity": limit,
-            "full": held >= limit and hod.subject_id != own_hod,
+            "full": is_full(held, limit) and hod.subject_id != own_hod,
             "fit": strength,
         }
 

@@ -7,7 +7,7 @@ The rules under test are the faculty's own (23 September 2026), in the order
 * anything else goes by subject domain, to a Head of Department covering it;
 * the student's own Head of Department takes it whenever they cover the domain,
   whatever they already hold;
-* otherwise the best match with room, at most ``PORTAL_HOD_CAPACITY`` each;
+* otherwise the best match with room - at most ``PORTAL_HOD_CAPACITY`` each, when set;
 * everyone full: it waits, unseen, and moves on its own when room opens;
 * nobody for the domain: the student's own, else the whole Committee.
 
@@ -546,7 +546,8 @@ class TestProfiles:
         assert [item["key"] for item in profile["domains"]] == ["ai_ml", "data_science"]
         assert profile["courses"] == [{"code": "INT395", "name": "Machine Learning"}]
         assert len(profile["statements"]) == 1
-        assert profile["capacity"] == 10
+        # No limit unless one is set (5 October 2026): 0 says so.
+        assert profile["capacity"] == 0
         history = [row["detail"] for row in get_accounts().audit("hod.self")]
         assert any("course added: INT395" in line for line in history)
 
@@ -974,3 +975,32 @@ class TestSendingOn:
         listed = options(client, own, nomination).json()
         assert listed["options"] == []
         assert "stays with the student's own" in listed["note"]
+
+
+class TestNoLimitByDefault:
+    """His word, 5 October 2026: no limit per Head of Department unless one is set."""
+
+    def test_nobody_is_full_without_a_limit(self, monkeypatch) -> None:
+        from src.routing.assign import capacity, is_full
+
+        monkeypatch.delenv("PORTAL_HOD_CAPACITY", raising=False)
+        assert capacity() == 0
+        assert not is_full(500, capacity())
+
+    def test_a_limit_can_still_be_set(self, monkeypatch) -> None:
+        from src.routing.assign import capacity, is_full
+
+        monkeypatch.setenv("PORTAL_HOD_CAPACITY", "3")
+        assert capacity() == 3
+        assert is_full(3, capacity()) and not is_full(2, capacity())
+
+    def test_a_crowded_domain_never_waits_without_a_limit(self) -> None:
+        busy = {"hod-a": 40, "hod-b": 55}
+        decision = decide(
+            source("Deep learning with PyTorch"),
+            [card("hod-a", ("ai_ml",)), card("hod-b", ("ai_ml",))],
+            None,
+            busy,
+            0,
+        )
+        assert (decision.state, decision.assigned_to) == ("assigned", "hod-a")

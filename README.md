@@ -106,7 +106,7 @@ has a working default.
 | `PORTAL_FORWARDED_HEADER` | a client-address header set by a tunnel or proxy on this machine, e.g. `cf-connecting-ip` | no |
 | `PORTAL_CORS_ORIGINS` | extra browser origins for a dev frontend served from elsewhere | no |
 | `PORTAL_API_DOCS` | serve `/docs`, `/redoc` and `/openapi.json`; off unless `1` | no |
-| `PORTAL_HOD_CAPACITY` | open forms one Head of Department holds before routing picks the next in the domain; default 10 | no |
+| `PORTAL_HOD_CAPACITY` | a limit on open forms per Head of Department; unset means no limit (the default) | no |
 
 A variable already set in the shell beats the file, so a one-off run needs no
 edit:
@@ -198,11 +198,13 @@ password. Turn them off before the portal faces real people.
 | Category Incharge, one per category | `incharge.nptel`, `incharge.grade`, `incharge.attendance`, … | `EDU-INCH-NPTL`, `-GRAD`, `-ATTN`, … |
 | Internal Team | `team.admin` | `EDU-DEMO-TEAM` |
 
-**Routing to a Head of Department.** A submitted nomination goes to one Head of
-Department on the Committee (`src/routing/`): an admit card or score card to the
-student's own Head, anything else by subject domain - the student's own Head
-whenever they cover it, else the best fit with room (at most `PORTAL_HOD_CAPACITY`
-open forms each); when everyone in the domain is full it waits and moves on its own.
+**Routing to a Head of Department.** A submitted nomination goes first to the
+student's own Head of Department, who keeps it or sends it on with **Send to** - a
+list of the Heads of Department who cover its subject (since 5 October 2026). For a
+student with no Head of Department allocated it is routed (`src/routing/`): an admit
+card or score card to the whole Committee, anything else by subject domain to the
+best fit. There is no limit on how many one Head of Department holds unless
+`PORTAL_HOD_CAPACITY` sets one.
 Each Head of Department keeps domains, courses taught and their own benefit sentences
 under **My routing profile**; the Internal Team sees the load, allocates each
 student's own Head and can edit any profile under **Heads of Department and

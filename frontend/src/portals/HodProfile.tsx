@@ -122,22 +122,27 @@ export function HodProfileEditor({ api, heading }: { api: HodProfileApi; heading
 
   const chosen = new Set(profile.domains.map((item) => item.key));
   const labels = new Map(profile.domain_catalogue.map((item) => [item.key, item.label]));
-  const full = profile.open >= profile.capacity;
+  /* No limit unless the Internal Team sets one (PORTAL_HOD_CAPACITY): 0 is none. */
+  const full = profile.capacity > 0 && profile.open >= profile.capacity;
 
   return (
     <section className="panel hod" aria-label="Routing profile">
       <header className="panel__head">
         <h2 className="panel__title">{heading ?? "My routing profile"}</h2>
         <span className={`chip ${full ? "chip--gap" : "chip--met"}`}>
-          {profile.open} of {profile.capacity} open forms
+          {profile.capacity > 0
+            ? `${profile.open} of ${profile.capacity} open forms`
+            : `${profile.open} open forms`}
         </span>
       </header>
       <p className="fineprint">
         {profile.name}
         {profile.department && ` · ${profile.department}`}. A claim in one of your subject
         areas can come to you; one that fits a course you teach, or a sentence you wrote, reaches
-        you before others. Past {profile.capacity} open forms the next Head of Department in that
-        subject area takes it - your own students&rsquo; claims always come to you.
+        you before others.
+        {profile.capacity > 0 &&
+          ` Past ${profile.capacity} open forms the next Head of Department in that subject area takes it.`}{" "}
+        Your own students&rsquo; claims always come to you first.
       </p>
       {error && <p className="notice notice--gap">{error}</p>}
 

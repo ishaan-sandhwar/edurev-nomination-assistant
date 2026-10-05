@@ -767,7 +767,7 @@ def attention(snapshot: Snapshot, limit: int = TOP) -> dict[str, Any]:
         full_desks = [
             {"name": snapshot.reviewer_name(handle), "open_now": count, "capacity": capacity}
             for handle, count in held.most_common()
-            if count >= capacity
+            if capacity and count >= capacity
         ]
     now = snapshot.generated_at
     return {

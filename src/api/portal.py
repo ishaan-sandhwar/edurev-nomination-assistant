@@ -1473,10 +1473,13 @@ def _queue_note(role: Role, category: Category | None = None, is_hod: bool = Fal
     if role is Role.STUDENT:
         return "Your nominations, at every stage."
     if role is Role.COMMITTEE and is_hod:
+        limit = routing_capacity()
         return (
-            f"Nominations routed to you - your own students', and claims in the domains "
-            f"you cover - at most {routing_capacity()} open at once, and those you have "
-            "handled. Returning one ends it here; it does not reach the Category Incharge."
+            "Nominations routed to you - your own students', and claims in the domains "
+            "you cover"
+            + (f" - at most {limit} open at once" if limit else "")
+            + ", and those you have handled. Returning one ends it here; it does not "
+            "reach the Category Incharge."
         )
     if role is Role.COMMITTEE:
         return (
