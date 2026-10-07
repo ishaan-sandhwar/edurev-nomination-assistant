@@ -49,6 +49,11 @@ class DiscoveryState(TypedDict, total=False):
 
     portal_screenshot: bytes | None
     result_screenshot: bytes | None
+    # Whether the holder's name is outlined on the result picture.
+    result_marked: bool
+    # True when the portal could not be loaded at all - a network fault, not a
+    # finding, so the run is not recorded as an attempt.
+    unreachable: bool
     is_login_gated: bool
 
     status: str

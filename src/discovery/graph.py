@@ -229,6 +229,7 @@ def build_graph(
                 "portal_url": url,
                 "source": source,
                 "status": "portal_unreadable",
+                "unreachable": True,
                 "notes": [
                     f"The portal on {domain} could not be read: {page.error or 'it was empty'}."
                 ],
@@ -307,6 +308,7 @@ def build_graph(
             "positive_result": outcome.positive,
             "sandbox_success": outcome.success,
             "result_screenshot": outcome.screenshot_bytes,
+            "result_marked": outcome.marked,
             "notes": [outcome.reason],
         }
 
@@ -321,10 +323,13 @@ def build_graph(
 
     async def human_review(state: DiscoveryState) -> dict[str, Any]:
         """Hand the run to a person, keeping whatever the agent found."""
+        # A portal that could not be loaded at all is a fault of the network, not
+        # something for a person to finish - and recorded, it would hold the next
+        # upload's run back for a week.
         found_something = bool(state.get("portal_url") or state.get("search_results"))
         recipe_id = (
             store.save(state, store.RecipeStatus.NEEDS_PERSON)
-            if persist and found_something
+            if persist and found_something and not state.get("unreachable")
             else None
         )
         return {

@@ -115,6 +115,8 @@ class RunRead:
     error: str = ""
     screenshot_bytes: bytes | None = None
     is_login_gated: bool = False
+    # Whether the holder's name was outlined on the page before it was pictured.
+    marked: bool = False
 
 
 class PortalBrowser(Protocol):
@@ -129,6 +131,7 @@ class PortalBrowser(Protocol):
         candidate_name: str,
         secondary_value: str = "",
         qr_payload: bytes = b"",
+        mark_name: str = "",
     ) -> RunRead: ...
 
 
@@ -285,7 +288,9 @@ class PlaywrightPortalBrowser:
             if now != before and not busy and still >= ANSWER_STILL_MS:
                 return
 
-    async def _run_scan(self, recipe: DiscoveredRecipe, qr_payload: bytes) -> RunRead:
+    async def _run_scan(
+        self, recipe: DiscoveredRecipe, qr_payload: bytes, mark_name: str = ""
+    ) -> RunRead:
         """Show the portal's own scanner the certificate's QR code, and read its answer.
 
         Chromium is started with a fake camera whose only picture is the code, redrawn
@@ -335,8 +340,11 @@ class PlaywrightPortalBrowser:
                         await page.locator(recipe.scan_selector).first.click()
                         await self._await_answer(page, before, in_flight)
                         text = await page.inner_text("body")
+                        marked = await self._mark(page, mark_name)
                         picture = await self._picture(page)
-                        return RunRead(final_url=page.url, text=text, screenshot_bytes=picture)
+                        return RunRead(
+                            final_url=page.url, text=text, screenshot_bytes=picture, marked=marked
+                        )
                     finally:
                         await browser.close()
             except Exception as error:  # noqa: BLE001 - every browser failure reads alike
@@ -344,6 +352,21 @@ class PlaywrightPortalBrowser:
                 return RunRead(
                     final_url="", text="", error="the portal's scanner could not be shown the code"
                 )
+
+    async def _mark(self, page: Any, name: str) -> bool:
+        """Outline the holder's name on the answer: the one mark this system adds.
+
+        The same outline the registered issuers' pictures carry (capture.py), so a
+        reviewer finds the name at a glance; the caption says the outline is ours.
+        """
+        if not name.strip():
+            return False
+        from src.verification.capture import MARK_COLOUR, MARK_LIMIT, MARK_SCRIPT
+
+        try:
+            return await page.evaluate(MARK_SCRIPT, [name, MARK_COLOUR, MARK_LIMIT]) > 0
+        except Exception:  # noqa: BLE001 - an outline is a courtesy, never a failure
+            return False
 
     async def _picture(self, page: Any) -> bytes | None:
         """The whole page as a JPEG, cut off at ``MAX_PICTURE_HEIGHT``."""
@@ -405,14 +428,19 @@ class PlaywrightPortalBrowser:
         candidate_name: str,
         secondary_value: str = "",
         qr_payload: bytes = b"",
+        mark_name: str = "",
     ) -> RunRead:
-        """Drive the recipe once and return what the result area says and shows."""
+        """Drive the recipe once and return what the result area says and shows.
+
+        ``mark_name`` is outlined on the answer before it is pictured - the holder's
+        name, on the run made with the certificate's own number, never the control's.
+        """
         try:
             from playwright.async_api import async_playwright
         except ImportError:
             return RunRead(final_url="", text="", error="the browser is not installed")
         if recipe.kind is RecipeKind.SCAN:
-            return await self._run_scan(recipe, qr_payload)
+            return await self._run_scan(recipe, qr_payload, mark_name)
 
         start = recipe.start_url(certificate_id)
         domain = registrable_domain(host_of(recipe.portal_url))
@@ -466,8 +494,12 @@ class PlaywrightPortalBrowser:
                         text = await page.locator(recipe.result_selector).first.inner_text()
                     else:
                         text = await page.inner_text("body")
+                    marked = await self._mark(page, mark_name)
                     return RunRead(
-                        final_url=page.url, text=text, screenshot_bytes=await self._picture(page)
+                        final_url=page.url,
+                        text=text,
+                        screenshot_bytes=await self._picture(page),
+                        marked=marked,
                     )
                 finally:
                     await browser.close()

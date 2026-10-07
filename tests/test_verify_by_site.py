@@ -562,3 +562,82 @@ class TestSavedForTheNextCertificate:
         search_agent(SearchedPortal())
         _, known = certificate("Example Academy")
         assert not use.verify_can_discover(verification, known, "")
+
+
+# ------------------------------------------- the name outlined, and why not
+# His ask, 7 October 2026: "its opened but not marked my name like circling or
+# squaring" - the registered issuers' pictures outline the holder's name; the
+# agent's did not.
+
+
+class OutliningPortal(TabbedPortal):
+    """A portal held in memory whose browser can outline a name, as the real one does."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.marks: list[str] = []
+
+    async def run(
+        self,
+        recipe: DiscoveredRecipe,
+        certificate_id: str,
+        candidate_name: str,
+        secondary_value: str = "",
+        mark_name: str = "",
+    ) -> RunRead:
+        self.marks.append(mark_name)
+        read = await super().run(recipe, certificate_id, candidate_name, secondary_value)
+        return RunRead(
+            final_url=read.final_url,
+            text=read.text,
+            screenshot_bytes=read.screenshot_bytes,
+            marked=bool(mark_name) and mark_name in read.text,
+        )
+
+
+class TestTheNameIsOutlined:
+    def test_only_the_real_run_s_answer_is_outlined(self) -> None:
+        portal = OutliningPortal()
+        final = run_agent(portal, printed=site("outlined"))
+        assert portal.marks == ["", HOLDER]
+        assert final["result_marked"] is True
+
+    def test_the_kept_picture_says_its_outline_is_ours(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def outlined(*args, **kwargs):
+            return {
+                "status": "candidate",
+                "sandbox_success": True,
+                "result_marked": True,
+                "result_screenshot": b"marked-answer",
+                "portal_url": PORTAL,
+                "notes": [],
+            }
+
+        monkeypatch.setattr("src.discovery.graph.discover", outlined)
+        asyncio.run(
+            use.discover_for_document(
+                "Example Skills", REAL_ID, HOLDER, student_id="anon-marked", document_id="7a1b"
+            )
+        )
+        kept = get_store().staged_capture("anon-marked", "7a1b")
+        assert kept is not None and kept.marked is True
+
+
+class TestWhyACheckDidNotRun:
+    def test_a_site_that_would_not_load_is_said_and_not_recorded(self) -> None:
+        class Down(TabbedPortal):
+            async def read(self, url: str) -> PageRead:
+                return PageRead(final_url=url, html="", error="the portal could not be loaded")
+
+        final = run_agent(Down(), printed=site("down"), issuer="Down Skills")
+        assert final["unreachable"] is True
+        assert not store.recently_tried("Down Skills", "2000-01-01T00:00:00+00:00")
+        assert "network" in use._why_not_checked(final)
+
+    def test_a_spent_daily_budget_is_said_as_that(self) -> None:
+        said = use._why_not_checked(
+            {"status": "refused", "refused": "this student's discovery budget of 3 a day is spent"}
+        )
+        assert "tomorrow" in said

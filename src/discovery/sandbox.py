@@ -29,6 +29,7 @@ of its text. No name, no identifier and no page text is stored.
 from __future__ import annotations
 
 import hashlib
+import inspect
 import re
 import secrets
 import string
@@ -56,6 +57,16 @@ class SandboxOutcome:
     control: dict[str, Any]
     positive: dict[str, Any] | None = None
     screenshot_bytes: bytes | None = None
+    # Whether the holder's name is outlined on that picture.
+    marked: bool = False
+
+
+def takes(browser: PortalBrowser, parameter: str) -> bool:
+    """Whether this browser's ``run`` accepts a parameter (older doubles take fewer)."""
+    try:
+        return parameter in inspect.signature(browser.run).parameters
+    except (TypeError, ValueError):
+        return False
 
 
 def control_identifier(certificate_id: str) -> str:
@@ -180,6 +191,9 @@ async def run_sandbox(
         )
 
     shown = {"qr_payload": qr_payload} if scanning else {}
+    if takes(browser, "mark_name"):
+        # Outlined on the real run's answer only: the control's page is never kept.
+        shown["mark_name"] = candidate_name
     positive_run = await browser.run(recipe, certificate_id, typed_name, **shown)
     positive = summarise(positive_run, certificate_id, candidate_name, domain)
     # The real run's page only. The control run's page is the portal's answer for a
@@ -224,4 +238,5 @@ async def run_sandbox(
         control,
         positive,
         screenshot_bytes=shot,
+        marked=positive_run.marked,
     )

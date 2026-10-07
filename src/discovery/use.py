@@ -38,6 +38,7 @@ from urllib.parse import urlsplit
 from src.discovery import store
 from src.discovery.page import PlaywrightPortalBrowser, PortalBrowser
 from src.discovery.safety import host_of, on_domain, registrable_domain
+from src.discovery.sandbox import takes
 from src.extraction.schema import DocumentType, Extraction
 from src.verification.capture import APPROVED_PORTAL, CANDIDATE_PORTAL
 from src.verification.router import _page_names_the_holder as names_the_holder
@@ -192,6 +193,8 @@ async def check_with_approved_recipe(
         extra["secondary_value"] = sec_val
     if scanning:
         extra["qr_payload"] = qr_payload
+    if holder and takes(active_browser, "mark_name"):
+        extra["mark_name"] = holder
     run = await active_browser.run(
         recipe,
         certificate_id,
@@ -211,7 +214,7 @@ async def check_with_approved_recipe(
             image=run.screenshot_bytes,
             name_sought=bool(holder),
             names_holder=bool(holder) and names_the_holder(run.text, holder),
-            marked=False,
+            marked=bool(getattr(run, "marked", False)),
             media_type="image/jpeg",
             page_text=" ".join(run.text.split())[:1000],
             address_source=APPROVED_PORTAL if is_approved else CANDIDATE_PORTAL,
@@ -422,7 +425,7 @@ async def discover_for_document(
             subject=f"student:{student_id}" if student_id else "",
             detail=f"discovery for an unknown issuer not started: {refused}",
         )
-        return None
+        return {"status": "refused", "refused": refused}
     final: dict[str, Any] | None = None
     try:
         # Named only when there is one, so a caller standing in for the agent with the
@@ -458,7 +461,7 @@ async def discover_for_document(
                 # The sandbox passes only when the real run named the holder. The
                 # graph never ends on a "confirmed" status, which this used to test.
                 names_holder=bool(candidate_name) and bool(final.get("sandbox_success")),
-                marked=False,
+                marked=bool(final.get("result_marked")),
                 media_type="image/jpeg",
                 page_text=notes_str[:1000],
                 address_source=CANDIDATE_PORTAL,
@@ -485,6 +488,28 @@ def _answered_for_it(final: dict[str, Any]) -> bool:
         and positive.get("text_sha256")
         and positive.get("text_sha256") != control.get("text_sha256")
     )
+
+
+def _why_not_checked(final: dict[str, Any] | None) -> str:
+    """The sentence a student reads when a run on a new site gave no answer, or ""."""
+    if final is None:
+        return "Another check is running. Press Verify again shortly."
+    refused = str(final.get("refused") or "")
+    if "a day" in refused:
+        return (
+            "Today's three automatic checks on new sites are used. Press Verify again "
+            "tomorrow."
+        )
+    if "an hour" in refused:
+        return "Many checks ran in the last hour. Press Verify again in a while."
+    if refused:
+        return "Another check is running. Press Verify again shortly."
+    if final.get("unreachable"):
+        return (
+            "The issuer's site could not be opened just now - the network may be blocking "
+            "it. Press Verify again later."
+        )
+    return ""
 
 
 async def verify_by_discovery(
@@ -523,7 +548,7 @@ async def verify_by_discovery(
         final = None
         note = "The issuer's site took too long to answer. Press Verify again in a few minutes."
     else:
-        note = "" if final is not None else "Another check is running. Press Verify again shortly."
+        note = _why_not_checked(final)
     if final is not None and final.get("is_login_gated"):
         return _behind_a_login(verification, issuer_for(extraction, portal), portal)
     picture = get_store().staged_capture(student_id, extraction.document_id)
