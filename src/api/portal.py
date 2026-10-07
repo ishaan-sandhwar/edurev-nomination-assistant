@@ -103,6 +103,7 @@ from src.discovery.use import (
 )
 from src.eligibility.constants import CATEGORY_LABELS
 from src.eligibility.gate import CANNOT_SUBMIT, check_stored
+from src.eligibility.matrices import MAX_TYPED_CHARS, clean_typed
 from src.extraction.cache import ExtractionCache, content_hash
 from src.extraction.dossier import dossier_to_fields, extract_dossier
 from src.extraction.links import read_link_annotations
@@ -1399,6 +1400,11 @@ def _reasons_into(
 # checklist code such as ACHIEVEMENT_CERTIFICATE.
 ATTACHED_FOR_SHAPE = re.compile(r"[A-Z0-9_]{1,64}")
 
+# The one row a student may add beyond the checklist (7 October 2026): a document
+# that supports the claim and is on no list. The student says what it is; the
+# words travel with the page as ``student_label`` and are allowed on this row only.
+OTHER_DOCUMENT = "OTHER_DOCUMENT"
+
 TAMPERED = (
     "This draft was not saved, because part of what the portal prepared for it was "
     "changed before it came back. Nothing was stored. Upload the pages again and "
@@ -1472,6 +1478,16 @@ def _checked_payload(
             isinstance(attached, str) and ATTACHED_FOR_SHAPE.fullmatch(attached)
         ):
             _refuse_tampered(session, http, f"the checklist row of page {number}")
+        described = item.get("student_label")
+        if described is not None:
+            if (
+                not isinstance(described, str)
+                or len(described) > MAX_TYPED_CHARS
+                or attached != OTHER_DOCUMENT
+            ):
+                _refuse_tampered(session, http, f"the description of page {number}")
+            # The student's own words, kept printable and single-spaced.
+            item["student_label"] = clean_typed(described)
         for key in ("research", "suggested_categories"):
             if item.get(key) is not None and not isinstance(item.get(key), dict):
                 _refuse_tampered(session, http, f"the {key} of page {number}")
@@ -2163,8 +2179,9 @@ def _with_held_readings(
         document_id = item.get("document_id") if isinstance(item, dict) else None
         if document_id in stored:
             kept = dict(stored[document_id])
-            if "attached_for" in item:
-                kept["attached_for"] = item["attached_for"]
+            for key in ("attached_for", "student_label"):
+                if key in item:
+                    kept[key] = item[key]
             merged.append(kept)
         else:
             merged.append(item)
@@ -2759,8 +2776,9 @@ async def check_held_page(
     found = False
     for page in pages if isinstance(pages, list) else []:
         if isinstance(page, dict) and page.get("document_id") == document_id:
-            if "attached_for" in page:
-                fresh["attached_for"] = page["attached_for"]
+            for key in ("attached_for", "student_label"):
+                if key in page:
+                    fresh[key] = page[key]
             replaced.append(fresh)
             found = True
         else:

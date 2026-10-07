@@ -259,3 +259,12 @@
     gap: 0;
   }
 }
+
+/* A page the student added beyond the checklist, said in the student's colour:
+   their assignment, never the system's reading. */
+.page-card__added {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--unknown);
+}

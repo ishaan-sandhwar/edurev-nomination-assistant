@@ -219,3 +219,15 @@
   color: var(--ink-faint);
 }
 
+
+/* The student's own extra row (7 October 2026): not part of the checklist, so it
+   is set apart from the rows above it, and its description sits under its name. */
+.doc--extra {
+  background: color-mix(in srgb, var(--brand-wash) 45%, transparent);
+}
+
+.doc__what {
+  margin-top: 6px;
+  min-height: 36px;
+  font-size: 0.85rem;
+}

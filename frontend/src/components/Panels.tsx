@@ -14,6 +14,7 @@
 
 import { useState } from "react";
 import type { DocumentRequirement, Packet } from "../api/types";
+import { MAX_DESCRIPTION, OTHER_DOCUMENT, addedByStudent } from "../extraDocument";
 import { InfoButton } from "./InfoButton";
 import { ViewPage, type PageSource } from "./PageView";
 import "./Panels.css";
@@ -77,6 +78,8 @@ export function DocumentPacket({
   onAttach,
   onDetach,
   attachments = {},
+  extra,
+  added = [],
 }: {
   packet: Packet;
   /* Given only where a student is preparing their own packet. The reviewer's
@@ -85,6 +88,10 @@ export function DocumentPacket({
   onDetach?: (code: string) => void;
   /* What was uploaded on each row, for the student's own screen. */
   attachments?: Record<string, RowAttachment>;
+  /* The student's own extra document: what they say it is, and how to change it. */
+  extra?: { label: string; onLabel: (text: string) => void };
+  /* On the reviewer's copy: documents the student added beyond the checklist. */
+  added?: { label: string }[];
 }) {
   const [busyCode, setBusyCode] = useState<string | null>(null);
   /* The bar counts uploads and nothing else. It used to divide by every
@@ -110,6 +117,101 @@ export function DocumentPacket({
   const applicable = meter.required.length;
   const percent = Math.round(meter.ratio * 100);
   const attachable = onAttach !== undefined;
+
+  /* The right-hand side of a row: the file and Remove, the upload, or - on the
+     reviewer's read-only copy - where the row stands. */
+  const control = (code: string, attachment: RowAttachment | undefined, state: UploadState) =>
+    attachable && attachment ? (
+      <span className="doc__attached">
+        <span className="doc__state" data-state={state}>
+          {state === "read" ? "read" : "attached"}
+        </span>
+        <span className="doc__file" title={attachment.name}>
+          {attachment.name}
+        </span>
+        {attachment.page && (
+          <ViewPage source={attachment.page} title={attachment.name} className="doc__view" />
+        )}
+        {onDetach && (
+          <button type="button" className="doc__remove" onClick={() => onDetach(code)}>
+            Remove
+          </button>
+        )}
+      </span>
+    ) : attachable ? (
+      <label className="doc__attach" data-busy={busyCode === code}>
+        <input
+          type="file"
+          accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+          disabled={busyCode !== null}
+          onChange={async (event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (!file) return;
+            setBusyCode(code);
+            try {
+              await onAttach?.(code, file);
+            } finally {
+              setBusyCode(null);
+            }
+          }}
+        />
+        <span>{busyCode === code ? "Reading…" : "Upload"}</span>
+      </label>
+    ) : (
+      /* Never the same mark for both. "Read" is this system's reading of a file;
+         "attached by student" is the student saying which row a file answers, and
+         rendering them alike would present an assignment as a finding. */
+      <span className="doc__state" data-state={state}>
+        {state === "read" ? "read" : state === "stated" ? "attached by student" : "not attached"}
+      </span>
+    );
+
+  /* The extra row: never in the meter or the count above, because the
+     University's checklist does not ask for it. A file on it is the student's
+     assignment, so it is never shown as read. */
+  const extraAttachment = attachments[OTHER_DOCUMENT];
+  const extraState: UploadState = extraAttachment ? "stated" : "missing";
+  const extraRows =
+    attachable && extra ? (
+      <li className="doc doc--extra" data-state={extraState}>
+        <span className="doc__dot" data-state={extraState} aria-hidden="true" />
+        <span className="doc__body">
+          <span className="doc__name">
+            Another document (optional)
+            <InfoButton
+              title="Another document"
+              label="What this row is for"
+              text="Anything that supports your claim and is not on the list above, such as a letter from the organisers. Say what it is. It is read like your other files, it is not counted in the checklist, and the Committee sees it marked as added by you."
+            />
+          </span>
+          <input
+            className="field__input doc__what"
+            type="text"
+            maxLength={MAX_DESCRIPTION}
+            value={extra.label}
+            aria-label="What the other document is"
+            placeholder="What is it? For example: letter from the organisers"
+            onChange={(event) => extra.onLabel(event.target.value)}
+          />
+        </span>
+        {control(OTHER_DOCUMENT, extraAttachment, extraState)}
+      </li>
+    ) : (
+      added.map((item, index) => (
+        <li key={`added-${index}`} className="doc doc--extra" data-state="stated">
+          <span className="doc__dot" data-state="stated" aria-hidden="true" />
+          <span className="doc__body">
+            <span className="doc__name">Another document</span>
+            <span className="doc__note">{addedByStudent(item.label)}</span>
+          </span>
+          <span className="doc__state" data-state="stated">
+            attached by student
+          </span>
+        </li>
+      ))
+    );
+  const hasExtra = (attachable && extra !== undefined) || added.length > 0;
 
   return (
     <section className="panel">
@@ -140,9 +242,12 @@ export function DocumentPacket({
       </header>
       <div className="card">
         {applicable === 0 ? (
-          <p className="empty">
-            Nothing in this packet is a file. What it needs is under “From your record”.
-          </p>
+          <>
+            <p className="empty">
+              Nothing in this packet is a file. What it needs is under “From your record”.
+            </p>
+            {hasExtra && <ul className="docs">{extraRows}</ul>}
+          </>
         ) : (
           <>
             <div className="meter" aria-label={`${percent}% complete`}>
@@ -194,67 +299,11 @@ export function DocumentPacket({
                       </span>
                       {check && <span className="doc__note doc__note--check">{check}</span>}
                     </span>
-                    {attachable && attachment ? (
-                      <span className="doc__attached">
-                        <span className="doc__state" data-state={state}>
-                          {state === "read" ? "read" : "attached"}
-                        </span>
-                        <span className="doc__file" title={attachment.name}>
-                          {attachment.name}
-                        </span>
-                        {attachment.page && (
-                          <ViewPage
-                            source={attachment.page}
-                            title={attachment.name}
-                            className="doc__view"
-                          />
-                        )}
-                        {onDetach && (
-                          <button
-                            type="button"
-                            className="doc__remove"
-                            onClick={() => onDetach(document.code)}
-                          >
-                            Remove
-                          </button>
-                        )}
-                      </span>
-                    ) : attachable ? (
-                      <label className="doc__attach" data-busy={busyCode === document.code}>
-                        <input
-                          type="file"
-                          accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                          disabled={busyCode !== null}
-                          onChange={async (event) => {
-                            const file = event.target.files?.[0];
-                            event.target.value = "";
-                            if (!file) return;
-                            setBusyCode(document.code);
-                            try {
-                              await onAttach?.(document.code, file);
-                            } finally {
-                              setBusyCode(null);
-                            }
-                          }}
-                        />
-                        <span>{busyCode === document.code ? "Reading…" : "Upload"}</span>
-                      </label>
-                    ) : (
-                      /* Never the same mark for both. "Read" is this system's
-                         reading of a file; "attached by student" is the student
-                         saying which row a file answers, and rendering them alike
-                         would present an assignment as a finding. */
-                      <span className="doc__state" data-state={state}>
-                        {state === "read"
-                          ? "read"
-                          : state === "stated"
-                            ? "attached by student"
-                            : "not attached"}
-                      </span>
-                    )}
+                    {control(document.code, attachment, state)}
                   </li>
                 );
               })}
+              {hasExtra && extraRows}
             </ul>
           </>
         )}

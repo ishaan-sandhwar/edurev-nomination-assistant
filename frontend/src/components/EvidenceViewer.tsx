@@ -20,6 +20,7 @@ import type {
   Identity,
   VisualAssets,
 } from "../api/types";
+import { OTHER_DOCUMENT, addedByStudent } from "../extraDocument";
 import { documentTypeLabel, fieldLabel, fieldValue, fileName } from "../plain";
 import "./EvidenceViewer.css";
 
@@ -347,6 +348,9 @@ export function EvidenceViewer({
 
               <div className="page-card__body">
                 <p className="page-card__kind">{documentTypeLabel(kind)}</p>
+                {reading?.attached_for === OTHER_DOCUMENT && (
+                  <p className="page-card__added">{addedByStudent(reading.student_label)}</p>
+                )}
                 <p className="page-card__name">
                   {printedName || <span className="page-card__missing">No name on the page</span>}
                   {nameCheck === true && (

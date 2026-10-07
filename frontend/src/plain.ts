@@ -6,6 +6,8 @@
  * of students and staff who never see the code. Every screen asks here instead.
  */
 
+import { OTHER_DOCUMENT, OTHER_DOCUMENT_LABEL } from "./extraDocument";
+
 const FIELD_LABELS: Record<string, string> = {
   document_type: "Document",
   holder_name: "Name",
@@ -99,9 +101,15 @@ export function fieldValue(name: string, value: unknown): string {
    of document it is, found among the readings that carry the same name. */
 export function fileName(
   label: string,
-  readings?: { source_label: string; document_type?: string | null }[],
+  readings?: {
+    source_label: string;
+    document_type?: string | null;
+    attached_for?: string | null;
+  }[],
 ): string {
   const reading = readings?.find((item) => item.source_label === label);
+  /* The student's extra page says so in its name, not only once it is opened. */
+  if (reading?.attached_for === OTHER_DOCUMENT) return OTHER_DOCUMENT_LABEL;
   if (reading) return documentTypeLabel(reading.document_type);
   return /^[0-9a-f]{8,}\.[a-z0-9]+$/i.test(label) ? "Uploaded document" : label;
 }

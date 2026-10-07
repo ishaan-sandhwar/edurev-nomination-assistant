@@ -265,7 +265,10 @@ export function Evidence({
           <header className="readout__head">
             <span className="readout__name">
               {result.attached_for && labels[result.attached_for] && (
-                <b className="readout__for">{labels[result.attached_for]}</b>
+                <b className="readout__for">
+                  {labels[result.attached_for]}
+                  {result.student_label ? `: ${result.student_label}` : ""}
+                </b>
               )}
               {documentTypeLabel(result.document_type)}
             </span>

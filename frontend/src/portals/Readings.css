@@ -119,3 +119,11 @@
   line-height: 1.5;
   color: var(--ink-soft);
 }
+
+/* Under the document's name when the student added it beyond the checklist. */
+.reading__added {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--unknown);
+}

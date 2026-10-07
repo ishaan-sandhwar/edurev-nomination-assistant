@@ -1006,6 +1006,8 @@ export interface ExtractionResult {
      the checklist, because no classifier can type what it is. Saved with the
      draft, so the reviewer sees which requirement the student said it answers. */
   attached_for?: string;
+  /* On the "Another document" row only: what the student says the file is. */
+  student_label?: string;
   document_id: string;
   source_label: string;
   route: string;

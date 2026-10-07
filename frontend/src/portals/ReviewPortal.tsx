@@ -44,6 +44,7 @@ import {
 } from "../api/client";
 import type { NominationDetail, NominationSummary, PrepareResponse, Role } from "../api/types";
 import { DocumentPacket, RecordEvidence } from "../components/Panels";
+import { OTHER_DOCUMENT } from "../extraDocument";
 import { StudentNote } from "../components/StudentNote";
 import { ChecksButton } from "./Checks";
 import { Readings } from "./Readings";
@@ -554,7 +555,14 @@ export function ReviewPortal({
                   />
                   {/* No tick handler: the packet is read-only here. What the
                       student attached is theirs, and a reviewer's to confirm. */}
-                  {hasPacket && <DocumentPacket packet={payload!.packet!} />}
+                  {hasPacket && (
+                    <DocumentPacket
+                      packet={payload!.packet!}
+                      added={(payload?.evidence ?? [])
+                        .filter((item) => item.attached_for === OTHER_DOCUMENT)
+                        .map((item) => ({ label: item.student_label ?? "" }))}
+                    />
+                  )}
                   {/* What is not a file, and so is not in the meter above. */}
                   {hasPacket && (
                     <RecordEvidence

@@ -53,7 +53,9 @@ READING = "extract"
 # reasons a page was not checked, rewritten the same way (portal._reasons_into).
 PREPARED_UNSEALED = frozenset({"evidence", SEAL_KEY, "note", "not_checked"})
 # Keys of a page's reading the browser sets or refreshes after the upload.
-READING_UNSEALED = frozenset({SEAL_KEY, "attached_for", "research", "suggested_categories"})
+READING_UNSEALED = frozenset(
+    {SEAL_KEY, "attached_for", "student_label", "research", "suggested_categories"}
+)
 
 
 def _normalise(value: Any) -> Any:

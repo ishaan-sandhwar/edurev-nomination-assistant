@@ -72,6 +72,7 @@ import { DocumentPacket, RecordEvidence } from "../components/Panels";
 import type { RowAttachment } from "../components/Panels";
 import type { PageSource } from "../components/PageView";
 import { NoteField } from "../components/StudentNote";
+import { MAX_DESCRIPTION, OTHER_DOCUMENT, OTHER_DOCUMENT_LABEL } from "../extraDocument";
 import { LevelChoice, NotInTableNote, RouteChoice } from "./GradeUpChoice";
 import { OTHER_ROUTE, routeLabel } from "./gradeUp";
 import { PriorClaims } from "../components/PriorClaims";
@@ -379,7 +380,9 @@ export function StudentPortal({
       Array.from(
         new Set(
           evidence.flatMap((item) =>
-            item.attached_for && !(item.checklist_codes ?? []).includes(item.attached_for)
+            item.attached_for &&
+            item.attached_for !== OTHER_DOCUMENT &&
+            !(item.checklist_codes ?? []).includes(item.attached_for)
               ? [item.attached_for]
               : [],
           ),
@@ -481,8 +484,25 @@ export function StudentPortal({
     ]) {
       labels[item.code] = item.label;
     }
+    labels[OTHER_DOCUMENT] = OTHER_DOCUMENT_LABEL;
     return labels;
   }, [result]);
+
+  /* What the student says their extra document is. Typed before the file is
+     chosen it waits here; once the file is on the row it travels with the file's
+     reading, so a draft reopened later shows the same words. */
+  const [extraDraft, setExtraDraft] = useState("");
+  const extraItem = evidence.find((item) => item.attached_for === OTHER_DOCUMENT);
+  const extraLabel = extraItem?.student_label ?? extraDraft;
+  function setExtraLabel(text: string): void {
+    const words = text.slice(0, MAX_DESCRIPTION);
+    setExtraDraft(words);
+    setEvidence((prior) =>
+      prior.map((item) =>
+        item.attached_for === OTHER_DOCUMENT ? { ...item, student_label: words } : item,
+      ),
+    );
+  }
 
   /* Where a file on this screen can be shown back from, for its View button: the
      copy still in this browser, or - for a page the draft being edited already
@@ -546,7 +566,10 @@ export function StudentPortal({
     if (!reading) return;
     if (held) {
       const read = await extractDocument(held.file, undefined, url, true);
-      holdEvidence({ ...read, attached_for: reading.attached_for }, held.file);
+      holdEvidence(
+        { ...read, attached_for: reading.attached_for, student_label: reading.student_label },
+        held.file,
+      );
       setError(null);
       return;
     }
@@ -556,7 +579,9 @@ export function StudentPortal({
     const read = await checkHeldPage(editingId, documentId, url);
     setEvidence((prior) =>
       prior.map((item) =>
-        item.document_id === documentId ? { ...read, attached_for: item.attached_for } : item,
+        item.document_id === documentId
+          ? { ...read, attached_for: item.attached_for, student_label: item.student_label }
+          : item,
       ),
     );
     setError(null);
@@ -575,7 +600,10 @@ export function StudentPortal({
     try {
       const read = await extractDocument(file);
       detachRow(code);
-      holdEvidence({ ...read, attached_for: code }, file);
+      holdEvidence(
+        { ...read, attached_for: code, ...(code === OTHER_DOCUMENT ? { student_label: extraLabel } : {}) },
+        file,
+      );
       setError(null);
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "That file could not be read.");
@@ -1054,6 +1082,7 @@ export function StudentPortal({
     setEvidence([]);
     setFiles([]);
     setNotChecked({});
+    setExtraDraft("");
     forgetPairings();
     setAchievement(INITIAL_ACHIEVEMENT);
     setResult(null);
@@ -1221,7 +1250,9 @@ export function StudentPortal({
               <GradeUpBranch
                 achievement={claim}
                 detected={detectedAchievement}
-                hasDocument={evidence.length > 0}
+                /* The extra row is not the achievement's own proof, so it alone does
+                   not turn "upload a document" into "choose it". */
+                hasDocument={evidence.some((item) => item.attached_for !== OTHER_DOCUMENT)}
                 onChange={setAchievement}
               />
             )}
@@ -1298,6 +1329,7 @@ export function StudentPortal({
                 onAttach={attachToRow}
                 onDetach={detachRow}
                 attachments={attachments}
+                extra={{ label: extraLabel, onLabel: setExtraLabel }}
               />
             )}
             {result && (

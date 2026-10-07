@@ -19,6 +19,7 @@
 
 import type { ExtractionResult } from "../api/types";
 import { safeHref } from "../api/links";
+import { OTHER_DOCUMENT, addedByStudent } from "../extraDocument";
 import { ROUTE_LABELS, documentTypeLabel, fieldLabel, fieldValue } from "../plain";
 import "./Readings.css";
 
@@ -40,6 +41,9 @@ export function Readings({ readings }: { readings: ExtractionResult[] }) {
             <header className="reading__head">
               <span className="reading__name">
                 Document {index + 1}: {documentTypeLabel(reading.document_type)}
+                {reading.attached_for === OTHER_DOCUMENT && (
+                  <span className="reading__added">{addedByStudent(reading.student_label)}</span>
+                )}
               </span>
               <span className="reading__route">
                 {ROUTE_LABELS[reading.route] ?? reading.route}
