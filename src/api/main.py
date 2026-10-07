@@ -61,6 +61,7 @@ from src.eligibility.constants import (
     CRITERIA_PENDING_CATEGORIES,
     DOCUMENTED_CATEGORIES,
 )
+from src.eligibility.matrices import typed_grade_up
 from src.env import load as load_env
 from src.mapping import syllabus
 from src.mapping.corpus import CourseCorpus, load_corpus
@@ -375,6 +376,26 @@ def open_categories(standing: ProfileIn, session: StudentSession) -> dict[str, A
     }
 
 
+@app.get("/api/grade-upgradation/learned")
+def grade_upgradation_learned(session: StudentSession) -> dict[str, Any]:
+    """Levels the Committee has accepted that the published table does not print.
+
+    Separate from the routes above, which are the University's own table and public:
+    these are words students typed, offered only after the Committee accepted them
+    and two different students used them (src/learning/typed_levels.py), and only
+    to a signed-in student.
+    """
+    from src.eligibility.matrices import OTHER_ROUTE, GradeUpCategory
+    from src.learning.typed_levels import get_typed_levels
+
+    store = get_typed_levels()
+    learned = {
+        route: [item.to_json() for item in store.offered(route)]
+        for route in (*(item.value for item in GradeUpCategory), OTHER_ROUTE)
+    }
+    return {"learned": {route: items for route, items in learned.items() if items}}
+
+
 @app.get("/api/grade-upgradation/routes")
 def grade_upgradation_routes() -> dict[str, Any]:
     """The nine achievement types Grade Upgradation grades, and the levels of each.
@@ -481,6 +502,14 @@ def prepare(request: PrepareRequest, session: StudentSession) -> dict[str, Any]:
         ],
         "mapping": None,
         "disclaimer": DISCLAIMER,
+        # What the student typed where the University's table had nothing that fits.
+        # Sealed with the rest, so the words the decision teaches the portal
+        # (src/learning/typed_levels.py) are the words this draft was checked with.
+        "typed_grade_up": (
+            typed_grade_up(achievement.grade_up_route, achievement.grade_up_level)
+            if achievement.category is Category.GRADE_UPGRADATION
+            else None
+        ),
     }
 
     if request.include_mapping:

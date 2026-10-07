@@ -28,6 +28,7 @@ Three rules hold throughout, and each of them is a test:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import Enum
 from typing import Final
@@ -650,6 +651,68 @@ PARTICIPATION_EARNS_NOTHING: Final[Flag] = Flag(
     source=f"{CRITERIA} 8",
 )
 
+# A level the student typed because the table prints none that fits - a "Best
+# Pipeline Award", a placing the table grades in other words (asked for on 7 October
+# 2026). Not participation and not a refusal: nothing in the table says what it
+# earns, so the Committee decides.
+LEVEL_NOT_IN_TABLE: Final[Flag] = Flag(
+    kind=FlagKind.POLICY_CAVEAT,
+    code="GRADE_UP_LEVEL_NOT_IN_TABLE",
+    message=(
+        "The level was typed in by the student and is not one the published table "
+        "prints. The table neither promises nor refuses anything for it: the "
+        "Committee decides what it earns."
+    ),
+    source=f"{CRITERIA} 8",
+)
+
+# The same, one step earlier: the achievement is none of the nine the table grades.
+ACHIEVEMENT_NOT_IN_TABLE: Final[Flag] = Flag(
+    kind=FlagKind.POLICY_CAVEAT,
+    code="GRADE_UP_ACHIEVEMENT_NOT_IN_TABLE",
+    message=(
+        "The achievement was described by the student and is none of the nine the "
+        "published table grades. The Committee decides what it earns."
+    ),
+    source=f"{CRITERIA} 8",
+)
+
+# The route a student names when the achievement is none of the nine. Deliberately
+# not a GradeUpCategory: iterating the enum must still give the nine published
+# routes and nothing else.
+OTHER_ROUTE: Final[str] = "other"
+
+# The longest level or description kept from what a student types. The longest
+# level the Manual prints runs to about forty characters; twice that holds "Best
+# Pipeline Award, AgentIQ Datathon" and leaves no room for a paragraph.
+MAX_TYPED_CHARS: Final[int] = 80
+
+# Part of a printed level finds its row only when it is at least this long and
+# lies in one row alone: "tier-i, 1st" is one row, "i" is in nine of them. Before
+# levels could be typed only the portal's own list reached this lookup, so the
+# loose match was never tested against a stray letter.
+MIN_PARTIAL_CHARS: Final[int] = 6
+
+# A typed level that records taking part rather than a placing.
+TAKING_PART = re.compile(r"particip|took part|taking part|attended")
+
+
+def fold_level(text: str) -> str:
+    """A level as compared: lower case, one space between words, nothing at the ends."""
+    return " ".join(text.casefold().split())
+
+
+def clean_typed(text: str) -> str:
+    """What a student typed, as it is kept: printable, single-spaced and capped."""
+    # A tab or a line break separates words; anything else unprintable is dropped.
+    printable = "".join(
+        " " if character.isspace() else character
+        for character in text
+        if character.isspace() or character.isprintable()
+    )
+    return " ".join(printable.split())[:MAX_TYPED_CHARS].strip()
+
+
 PLACEMENT_SERVICES_ROUTE_FLAG: Final[Flag] = Flag(
     kind=FlagKind.POLICY_CAVEAT,
     code="HANDLED_BY_PLACEMENT_SERVICES",
@@ -674,23 +737,49 @@ def grade_up_benefit(
 
     Returns ``(None, flags)`` when nothing in the table covers the level, which is
     the honest answer for a participation certificate: the table has no row for it,
-    and inventing one would be inventing a benefit.
+    and inventing one would be inventing a benefit. A level the student typed that
+    is not participation says so instead - the Committee's call, not "nothing".
     """
     rows = grade_up_rows(category)
-    needle = level.strip().lower()
+    needle = fold_level(level)
     for row in rows:
-        if row.level.lower() == needle:
+        if fold_level(row.level) == needle:
             return row, _row_flags(row)
-    for row in rows:
-        if needle and needle in row.level.lower():
-            return row, _row_flags(row)
+    if len(needle) >= MIN_PARTIAL_CHARS:
+        holding = [row for row in rows if needle in fold_level(row.level)]
+        if len(holding) == 1:
+            return holding[0], _row_flags(holding[0])
     if rows and all(row.kind is BenefitKind.PLACEMENT_SERVICES_ROUTE for row in rows):
         # Every row of this route goes through Placement Services, so where it is
         # applied for does not wait on the level being named.
         return None, (PLACEMENT_SERVICES_ROUTE_FLAG,)
+    if needle and not TAKING_PART.search(needle):
+        return None, (LEVEL_NOT_IN_TABLE,)
     if category is GradeUpCategory.HACKATHON:
         return None, (PARTICIPATION_EARNS_NOTHING,)
     return None, ()
+
+
+def typed_grade_up(route: str, level: str) -> dict[str, object] | None:
+    """The part of a Grade Upgradation claim the student typed, or None if none was.
+
+    Kept with the prepared draft so that, when the nomination is decided, the words
+    and the decision can be learned together (src/learning/typed_levels.py).
+    """
+    stated = route.strip().lower()
+    words = clean_typed(level)
+    if not words:
+        return None
+    if stated == OTHER_ROUTE:
+        return {"route": OTHER_ROUTE, "level": words}
+    try:
+        category = GradeUpCategory(stated)
+    except ValueError:
+        return None
+    row, flags = grade_up_benefit(category, words)
+    if row is not None or LEVEL_NOT_IN_TABLE not in flags:
+        return None
+    return {"route": category.value, "level": words}
 
 
 def _row_flags(row: GradeUpRow) -> tuple[Flag, ...]:

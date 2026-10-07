@@ -37,6 +37,7 @@ import type {
   EvidenceList,
   ExtractionResult,
   GateReason,
+  GradeUpLearnedResponse,
   GradeUpRoutesResponse,
   CheckRecord,
   Identity,
@@ -348,6 +349,11 @@ export function fetchCourses(signal?: AbortSignal): Promise<CoursesResponse> {
 
 export function fetchGradeUpRoutes(signal?: AbortSignal): Promise<GradeUpRoutesResponse> {
   return request<GradeUpRoutesResponse>("/api/grade-upgradation/routes", { signal });
+}
+
+/* Levels the Committee accepted that the table does not print (signed-in only). */
+export function fetchGradeUpLearned(signal?: AbortSignal): Promise<GradeUpLearnedResponse> {
+  return request<GradeUpLearnedResponse>("/api/grade-upgradation/learned", { signal });
 }
 
 /* The finding for a file this student uploaded, worked out again - asked while a

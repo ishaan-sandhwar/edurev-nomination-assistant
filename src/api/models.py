@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from src.committee.decision_note import MAX_NOTE
 from src.committee.draft import MAX_READINGS, Reading, SignedFacts
 from src.committee.note import MAX_NOTE_CHARS
+from src.eligibility.matrices import clean_typed
 from src.schemas import Achievement, Category, StudentProfile
 from src.verification.not_checked import MAX_DETAIL_CHARS, REASONS
 from src.workflow.grant import CA_COUNT, MAX_COURSE_CHARS
@@ -78,6 +79,12 @@ class AchievementIn(BaseModel):
     # graded, not as a 422 that says only "invalid".
     grade_up_route: str = Field(default="", max_length=64)
     grade_up_level: str = Field(default="", max_length=120)
+
+    @field_validator("grade_up_level")
+    @classmethod
+    def _typed_level(cls, value: str) -> str:
+        """A level may be typed by hand, so it is kept printable, single-spaced and short."""
+        return clean_typed(value)
 
     community_service_hours: float | None = Field(default=None, ge=0)
     organization_has_80g_registration: bool | None = None

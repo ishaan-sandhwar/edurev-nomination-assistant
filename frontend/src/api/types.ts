@@ -356,6 +356,16 @@ export interface GradeUpRoutesResponse {
   note: string;
 }
 
+/* Words students typed that the Committee accepted, per route ("other" included). */
+export interface LearnedLevel {
+  level: string;
+  accepted: number;
+}
+
+export interface GradeUpLearnedResponse {
+  learned: Record<string, LearnedLevel[]>;
+}
+
 export interface PrepareRequest {
   profile: ProfileIn;
   achievement: AchievementIn;
@@ -911,6 +921,8 @@ export interface ResearchFinding {
   /* A certificate whose fee nothing knows yet: a receipt in the packet can set it.
      Absent from a finding served by an older build. */
   needs_fee?: boolean;
+  /* How Grade Upgradation would read the document, whichever category ranks first. */
+  grade_up?: { route: string; level: string };
 }
 
 export interface ResearchAgain {

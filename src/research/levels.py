@@ -24,13 +24,22 @@ PUBLICATION_WORDS = re.compile(
 )
 PATENT_WORDS = re.compile(r"patent|ipindia|\bwipo\b|inventor")
 COPYRIGHT_WORDS = re.compile(r"copyright|design registration|industrial design")
+# Technical competitions by the names they go by. Kept to technical ones: the
+# table's row is "Technical competition / Hackathon", and a quiz or a dance
+# competition is not it.
 HACKATHON_WORDS = re.compile(
-    r"hackathon|coding competition|\bicpc\b|smart india hackathon|ideathon|datathon"
+    r"hackathon|datathon|ideathon|codathon|buildathon|designathon|\bicpc\b"
+    r"|coding competition|coding contest|programming contest|coding challenge"
 )
 ASSESSMENT_WORDS = re.compile(r"\bamcat\b|cocubes?|mercer|\bmettl\b")
 
 LEVEL_CERTIFICATION_INTERNATIONAL = "International, completed"
 LEVEL_CERTIFICATION_NATIONAL = "National, completed"
+
+
+def is_competition(text: str) -> bool:
+    """Whether a certificate's own words place it in a technical competition."""
+    return bool(HACKATHON_WORDS.search(text))
 
 
 def publication_level(text: str) -> str:
@@ -128,6 +137,7 @@ __all__ = [
     "LEVEL_CERTIFICATION_NATIONAL",
     "certificate_route",
     "grade_up_route",
+    "is_competition",
     "patent_level",
     "publication_level",
 ]

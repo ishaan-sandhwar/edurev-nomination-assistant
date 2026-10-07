@@ -259,3 +259,9 @@ class Finding:
     # True for a certificate whose fee counts (engine.FEE_SHOWN) and nothing knows
     # yet, so a receipt in the same packet can be offered to it.
     needs_fee: bool = False
+    # How Grade Upgradation would read this document - its route and level - whichever
+    # category ranks first, so a student who chose Grade Upgradation sees the type
+    # read from the page rather than "upload a document" under the one they uploaded
+    # (7 October 2026). Empty when nothing on the page places it.
+    grade_up_route: str = ""
+    grade_up_level: str = ""

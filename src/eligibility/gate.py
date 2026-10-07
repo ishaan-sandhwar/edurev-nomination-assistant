@@ -108,6 +108,8 @@ FROM_STANDING: Final[frozenset[str]] = frozenset(
 
 # Flags the engine raises that the student should read as a caution, or as a stop.
 PARTICIPATION_ONLY: Final[str] = "COMPETITION_PARTICIPATION_ONLY"
+TYPED_LEVEL: Final[str] = "GRADE_UP_LEVEL_NOT_IN_TABLE"
+DESCRIBED_ACHIEVEMENT: Final[str] = "GRADE_UP_ACHIEVEMENT_NOT_IN_TABLE"
 PLACEMENT_SERVICES: Final[str] = "HANDLED_BY_PLACEMENT_SERVICES"
 
 # Advisory criteria whose note the student should read beside the Save button.
@@ -260,6 +262,20 @@ def _flag_cautions(category: Category, flags: set[str]) -> list[Reason]:
             "competition or hackathon, not for taking part."
         )
         cautions.append(Reason(PARTICIPATION_ONLY, text, text))
+    # Typed because the University's table has nothing that fits. A caution, never
+    # a stop: the Committee has the discretion the table does not.
+    if category is Category.GRADE_UPGRADATION and TYPED_LEVEL in flags:
+        text = (
+            "Your level is not one the University's table lists. You can still send "
+            "it: the Committee decides what it earns."
+        )
+        cautions.append(Reason(TYPED_LEVEL, text, text))
+    if category is Category.GRADE_UPGRADATION and DESCRIBED_ACHIEVEMENT in flags:
+        text = (
+            "Your achievement is not one of the nine the University's table lists. "
+            "You can still send it: the Committee decides what it earns."
+        )
+        cautions.append(Reason(DESCRIBED_ACHIEVEMENT, text, text))
     if category is Category.REVENUE_GENERATION and REVENUE_GRADE_UP_CGPA in flags:
         text = (
             "Revenue Generation sets no CGPA, but its Grade Upgradation is given as per "

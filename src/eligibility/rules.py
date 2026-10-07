@@ -43,7 +43,15 @@ from src.eligibility.constants import (
     RPL_MAX_EXEMPTED_COURSES,
     RPL_REQUIRED_EXAM_GRADE,
 )
-from src.eligibility.matrices import GradeUpCategory, grade_up_benefit, grade_up_rows
+from src.eligibility.matrices import (
+    ACHIEVEMENT_NOT_IN_TABLE,
+    LEVEL_NOT_IN_TABLE,
+    OTHER_ROUTE,
+    GradeUpCategory,
+    clean_typed,
+    grade_up_benefit,
+    grade_up_rows,
+)
 from src.schemas import (
     Achievement,
     Category,
@@ -611,6 +619,30 @@ def _stated_grade_up_route(achievement: Achievement) -> tuple[GradeUpCategory | 
         ]
 
 
+def _described_achievement(
+    requirements: list[Requirement], achievement: Achievement
+) -> RuleOutput:
+    """Grade Upgradation for an achievement the student described in their own words.
+
+    None of the nine routes fits it, so no row of the table says what it earns. That
+    is reported as the Committee's decision, never as a refusal (design rules §2,
+    rule 7): the table is silent, not negative.
+    """
+    described = clean_typed(achievement.grade_up_level)
+    return (
+        requirements,
+        ["Grade upgradation in a mapped course"],
+        [
+            f'Described by the student: "{described}".'
+            if described
+            else "The achievement has not been described yet.",
+            "It is none of the nine achievements the published table grades, so no "
+            "row says what it earns. The Committee decides.",
+        ],
+        [ACHIEVEMENT_NOT_IN_TABLE],
+    )
+
+
 def rule_grade_upgradation(profile: StudentProfile, achievement: Achievement) -> RuleOutput:
     """Grade Upgradation: CGPA floor, mark-sheet timing, and the published benefit cell.
 
@@ -635,6 +667,9 @@ def rule_grade_upgradation(profile: StudentProfile, achievement: Achievement) ->
             field_label="Final mark sheet status",
         ),
     ]
+
+    if achievement.grade_up_route.strip().lower() == OTHER_ROUTE:
+        return _described_achievement(requirements, achievement)
 
     route, flags = _stated_grade_up_route(achievement)
 
@@ -661,16 +696,19 @@ def rule_grade_upgradation(profile: StudentProfile, achievement: Achievement) ->
 
     if row is None:
         levels = ", ".join(item.level for item in grade_up_rows(route))
-        return (
-            requirements,
-            ["Grade upgradation in a mapped course"],
-            [
+        if LEVEL_NOT_IN_TABLE in row_flags:
+            advisory = (
+                f'Level typed in by the student: "{clean_typed(achievement.grade_up_level)}". '
+                f"The published table has no row for {route.label} at that level, so "
+                f"the Committee decides what it earns. The levels it prints are: {levels}."
+            )
+        else:
+            advisory = (
                 f"No row of the published table covers {route.label} at "
                 f"{achievement.grade_up_level.strip() or 'an unstated level'}. "
                 f"The levels it grades are: {levels or 'none - this route is not tabled'}."
-            ],
-            flags,
-        )
+            )
+        return requirements, ["Grade upgradation in a mapped course"], [advisory], flags
 
     advisories = [f"Published row: {route.label} - {row.level}."]
     if row.course_note:

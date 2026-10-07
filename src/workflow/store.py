@@ -1262,6 +1262,8 @@ class Store:
         # that fails must lose one training sample rather than a person's decision.
         if settling and held:
             self._record_for_learning(record, destination, held)
+        if settling:
+            self._learn_typed_level(record, destination)
 
         return self.get(nomination_id)  # type: ignore[return-value]
 
@@ -1811,6 +1813,31 @@ class Store:
                 "The learning corpus was not written for %s: %s",
                 record.id,
                 type(error).__name__,
+            )
+
+    @staticmethod
+    def _learn_typed_level(record: Nomination, stage: Stage) -> None:
+        """Keep the level the student typed beside the decision, for the next student.
+
+        Read from the sealed draft, so it is the level the claim was checked with.
+        Swallowed and logged like the corpus above: a decision never fails for this.
+        """
+        typed = record.payload.get("typed_grade_up")
+        if not isinstance(typed, dict):
+            return
+        try:
+            from src.learning.typed_levels import get_typed_levels
+
+            get_typed_levels().record(
+                nomination_id=record.id,
+                student_id=record.student_id,
+                route=str(typed.get("route", "")),
+                level=str(typed.get("level", "")),
+                outcome=stage.value,
+            )
+        except Exception as error:  # noqa: BLE001 - a decision never fails for this
+            logger.warning(
+                "The typed level was not kept for %s: %s", record.id, type(error).__name__
             )
 
     def prior_uses(

@@ -32,6 +32,7 @@ import {
   fetchCategories,
   fetchCourses,
   listNominations,
+  fetchGradeUpLearned,
   fetchGradeUpRoutes,
   needsReuseNote,
   needsVerification,
@@ -54,6 +55,7 @@ import type {
   CourseOption,
   ExtractionResult,
   GradeUpRoute,
+  LearnedLevel,
   Identity,
   NominationDetail,
   NominationSummary,
@@ -70,6 +72,8 @@ import { DocumentPacket, RecordEvidence } from "../components/Panels";
 import type { RowAttachment } from "../components/Panels";
 import type { PageSource } from "../components/PageView";
 import { NoteField } from "../components/StudentNote";
+import { LevelChoice, NotInTableNote, RouteChoice } from "./GradeUpChoice";
+import { OTHER_ROUTE, routeLabel } from "./gradeUp";
 import { PriorClaims } from "../components/PriorClaims";
 import { ProfileForm } from "../components/ProfileForm";
 import { changed, useLatest, usePoll } from "../usePoll";
@@ -130,6 +134,10 @@ function researchedGradeUp(evidence: ExtractionResult[]): DetectedGradeUp | null
         level: pick.grade_up_level,
       };
     }
+    /* Read by the server whichever category ranked first, so a student who chose
+       Grade Upgradation sees the type the page shows (7 October 2026). */
+    const read = item.research?.grade_up;
+    if (read?.route) return { route: read.route, level: read.level };
   }
   return null;
 }
@@ -1213,6 +1221,7 @@ export function StudentPortal({
               <GradeUpBranch
                 achievement={claim}
                 detected={detectedAchievement}
+                hasDocument={evidence.length > 0}
                 onChange={setAchievement}
               />
             )}
@@ -1726,18 +1735,23 @@ function StandingLine({ profile, onEdit }: { profile: ProfileIn; onEdit: () => v
  *
  * The route and level arrive with the research finding (src/research/levels.py),
  * read off the uploaded page on the server; the student confirms or changes them
- * rather than being asked from scratch.
+ * rather than being asked from scratch. Where the table has nothing that fits,
+ * the student types it (GradeUpChoice.tsx) and the Committee decides.
  */
 function GradeUpBranch({
   achievement,
   detected,
+  hasDocument,
   onChange,
 }: {
   achievement: AchievementIn;
   detected: DetectedGradeUp | null;
+  /* A document is uploaded but did not say which achievement it is. */
+  hasDocument: boolean;
   onChange: (next: AchievementIn) => void;
 }) {
   const [routes, setRoutes] = useState<GradeUpRoute[]>([]);
+  const [learned, setLearned] = useState<Record<string, LearnedLevel[]>>({});
   const [picking, setPicking] = useState(false);
 
   useEffect(() => {
@@ -1745,70 +1759,107 @@ function GradeUpBranch({
     fetchGradeUpRoutes(controller.signal)
       .then((body) => setRoutes(body.routes))
       .catch(() => undefined);
+    /* Words the Committee accepted before. Optional: without them the list is the
+       table's levels and "Other - type it", which is all a first student needs. */
+    fetchGradeUpLearned(controller.signal)
+      .then((body) => setLearned(body.learned))
+      .catch(() => undefined);
     return () => controller.abort();
   }, []);
 
-  const chosen = routes.find((route) => route.value === achievement.grade_up_route);
+  /* The route the claim is evaluated on: the student's, else the one read. */
+  const route = achievement.grade_up_route || detected?.route || "";
+  const levelsOf = (value: string) => routes.find((item) => item.value === value)?.levels ?? [];
+  const asks = route === OTHER_ROUTE || levelsOf(route).length > 0;
+  const setLevel = (level: string) =>
+    onChange({ ...achievement, grade_up_route: route, grade_up_level: level });
+
+  /* Both questions together: the type, then its level - or, for an achievement
+     none of the nine fits, the student's own words for it. */
+  const choices = (
+    <div className="manual-override-box">
+      <RouteChoice
+        routes={routes}
+        value={route}
+        onChange={(next) => onChange({ ...achievement, grade_up_route: next, grade_up_level: "" })}
+      />
+      {asks && (
+        <LevelChoice
+          label={route === OTHER_ROUTE ? "What the achievement is" : "Level"}
+          levels={levelsOf(route)}
+          learned={learned[route] ?? []}
+          value={achievement.grade_up_level ?? ""}
+          describing={route === OTHER_ROUTE}
+          onChange={setLevel}
+        />
+      )}
+    </div>
+  );
 
   // If detected, render the zero-manual-input AI confirmation card
   if (detected) {
-    /* The route the claim is evaluated on, and its level. A level the document
-       does not state is left for the student to pick right here - never filled in
-       with a guess that reads as something the page said. */
-    const effectiveRoute = routes.find(
-      (route) => route.value === (achievement.grade_up_route || detected.route),
-    );
+    /* A level the document printed is shown as read. Anything else - none printed,
+       or one the student changed - stays a choice in the card, never filled in with
+       a guess that reads as something the page said. */
     const level = achievement.grade_up_level || detected.level;
-    const levelOptions = effectiveRoute?.levels ?? [];
+    const readOff = detected.level !== "" && level === detected.level;
+    const outsideTable = level !== "" && routes.length > 0 && !levelsOf(route).includes(level);
+    /* Once the student changes the type, it is theirs, not the page's. */
+    const typeRead = route === detected.route;
     return (
       <section className="panel auto-intel-panel">
         <header className="panel__head">
           <h2 className="panel__title">Your achievement</h2>
-          <span className="auto-intel-pill">✓ Read from your document</span>
+          <span className="auto-intel-pill">
+            {typeRead ? "✓ Read from your document" : "Chosen by you"}
+          </span>
         </header>
 
         <div className="auto-intel-grid">
           <div className="auto-intel-item">
             <span className="auto-intel-item__label">Achievement type</span>
-            <strong className="auto-intel-item__val">
-              {chosen?.label ?? detected.route}
-            </strong>
+            <strong className="auto-intel-item__val">{routeLabel(routes, route)}</strong>
           </div>
 
           <div className="auto-intel-item">
-            <span className="auto-intel-item__label">Recognised level</span>
-            {level ? (
-              <strong className="auto-intel-item__val auto-intel-item__val--highlight">{level}</strong>
-            ) : levelOptions.length > 0 ? (
-              <select
-                className="field__input"
-                aria-label="Level"
-                value=""
-                onChange={(event) =>
-                  onChange({
-                    ...achievement,
-                    grade_up_route: achievement.grade_up_route || detected.route,
-                    grade_up_level: event.target.value,
-                  })
-                }
-              >
-                <option value="">Choose the level (not printed on the document)</option>
-                {levelOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
+            <span className="auto-intel-item__label">
+              {route === OTHER_ROUTE ? "What it is" : "Recognised level"}
+            </span>
+            {readOff || picking || !asks ? (
+              <>
+                <strong
+                  className={
+                    level
+                      ? "auto-intel-item__val auto-intel-item__val--highlight"
+                      : "auto-intel-item__val"
+                  }
+                >
+                  {level || "Not stated"}
+                </strong>
+                {outsideTable && <NotInTableNote />}
+              </>
             ) : (
-              <strong className="auto-intel-item__val">Not stated</strong>
+              <LevelChoice
+                levels={levelsOf(route)}
+                learned={learned[route] ?? []}
+                value={achievement.grade_up_level ?? ""}
+                describing={route === OTHER_ROUTE}
+                onChange={setLevel}
+              />
             )}
           </div>
         </div>
 
         <div className="auto-intel-footer">
           <span className="auto-intel-source">
-            Read from <strong>your document</strong>
-            {level ? "" : " · pick the level above"}
+            {typeRead ? (
+              <>
+                Read from <strong>your document</strong>
+              </>
+            ) : (
+              "You changed what was read"
+            )}
+            {level ? "" : " · pick or type the level above"}
           </span>
           <button
             type="button"
@@ -1819,49 +1870,24 @@ function GradeUpBranch({
           </button>
         </div>
 
-        {picking && (
-          <div className="manual-override-box">
-            <label className="field">
-              <span className="field__label">Achievement type</span>
-              <select
-                className="field__input"
-                value={achievement.grade_up_route ?? ""}
-                onChange={(event) =>
-                  onChange({
-                    ...achievement,
-                    grade_up_route: event.target.value,
-                    grade_up_level: "",
-                  })
-                }
-              >
-                {routes.map((route) => (
-                  <option key={route.value} value={route.value}>
-                    {route.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+        {picking && choices}
+      </section>
+    );
+  }
 
-            {chosen && chosen.levels.length > 0 && (
-              <label className="field">
-                <span className="field__label">Level</span>
-                <select
-                  className="field__input"
-                  value={achievement.grade_up_level ?? ""}
-                  onChange={(event) =>
-                    onChange({ ...achievement, grade_up_level: event.target.value })
-                  }
-                >
-                  {chosen.levels.map((level) => (
-                    <option key={level} value={level}>
-                      {level}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-        )}
+  /* A document is here, but nothing on it placed the achievement: ask, rather than
+     keep saying "upload a document" under the one just uploaded. */
+  if (hasDocument) {
+    return (
+      <section className="panel auto-intel-panel">
+        <header className="panel__head">
+          <h2 className="panel__title">Your achievement</h2>
+        </header>
+        <p className="field__note">
+          Your document does not show which of these it is, so choose it here. If none
+          fits, choose “Something else” and describe it.
+        </p>
+        {choices}
       </section>
     );
   }
@@ -1888,51 +1914,7 @@ function GradeUpBranch({
         </div>
       </div>
 
-      {picking && (
-        <div className="manual-override-box">
-          <label className="field">
-            <span className="field__label">Achievement Type</span>
-            <select
-              className="field__input"
-              value={achievement.grade_up_route ?? ""}
-              onChange={(event) =>
-                onChange({
-                  ...achievement,
-                  grade_up_route: event.target.value,
-                  grade_up_level: "",
-                })
-              }
-            >
-              <option value="">Not stated</option>
-              {routes.map((route) => (
-                <option key={route.value} value={route.value}>
-                  {route.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {chosen && chosen.levels.length > 0 && (
-            <label className="field">
-              <span className="field__label">Level</span>
-              <select
-                className="field__input"
-                value={achievement.grade_up_level ?? ""}
-                onChange={(event) =>
-                  onChange({ ...achievement, grade_up_level: event.target.value })
-                }
-              >
-                <option value="">Not stated</option>
-                {chosen.levels.map((level) => (
-                  <option key={level} value={level}>
-                    {level}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-      )}
+      {picking && choices}
     </section>
   );
 }

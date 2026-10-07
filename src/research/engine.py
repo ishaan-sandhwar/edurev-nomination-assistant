@@ -47,9 +47,10 @@ from src.extraction.schema import (
     Extraction,
     reads_as_a_label,
 )
+from src.learning.typed_levels import learned_level_on
 from src.research import store
 from src.research.catalogue import Catalogue, CatalogueEntry, load_catalogue, normalise
-from src.research.levels import grade_up_route
+from src.research.levels import grade_up_route, is_competition
 from src.research.lookup import LookupRequest, research_enabled, start
 from src.research.mooc_list import MoocList, load_mooc_list
 from src.research.receipt import amount_paid
@@ -556,6 +557,65 @@ def credential_ranking(
     )
 
 
+# A certificate of a result in a technical competition. The credential routes
+# assume a course; a placing in a hackathon is a row of the Grade Upgradation table
+# instead (criteria.md §8 row 4), and hackathons and innovation challenges are also a
+# kind of project the Manual names (criteria.md §5).
+COMPETITION_ROUTES: Final[tuple[Route, ...]] = (
+    (
+        Category.GRADE_UPGRADATION,
+        1.0,
+        "A 1st, 2nd or 3rd position in a technical competition or hackathon is on the "
+        "Grade Upgradation table; an award the table does not list goes to the Committee",
+    ),
+    (
+        Category.PROJECTS,
+        0.55,
+        "Hackathons and innovation challenges are a kind of project the Manual names",
+    ),
+)
+
+COMPETITION_LABEL = "Certificate from a competition"
+
+# What the student still has to say, in the Manual's terms - never a refusal.
+COMPETITION_RAISE = (
+    "Choose the level: the table grades a 1st, 2nd or 3rd position by the organiser's "
+    "tier. An award it does not list can be typed in, and the Committee decides what "
+    "it earns."
+)
+
+
+def competition_ranking(base: SuggestionSet) -> SuggestionSet:
+    """Rank the categories a competition result supports: Grade Upgradation first."""
+    collected: dict[Category, list[Reason]] = {}
+    for category, weight, why in COMPETITION_ROUTES:
+        collected.setdefault(category, []).append(
+            Reason(evidence=Evidence.RESEARCH, detail=why, weight=weight)
+        )
+    for category, reasons in _carried(base).items():
+        collected.setdefault(category, []).extend(reasons)
+    suggestions = tuple(
+        sorted(
+            (
+                CategorySuggestion(
+                    category=category,
+                    score=round(sum(reason.weight for reason in reasons), 4),
+                    reasons=tuple(reasons),
+                )
+                for category, reasons in collected.items()
+            ),
+            key=lambda item: (-item.score, item.category.value),
+        )
+    )
+    method = "research+precedent" if "precedent" in base.method else "research"
+    return SuggestionSet(
+        document_id=base.document_id,
+        suggestions=suggestions,
+        method=method,
+        notes=base.notes if "precedent" in base.method else (),
+    )
+
+
 def with_standing(
     ranking: SuggestionSet, document_type: DocumentType, cgpa: float | None
 ) -> SuggestionSet:
@@ -593,6 +653,23 @@ def with_standing(
         method=ranking.method,
         notes=ranking.notes,
     )
+
+
+def route_and_level(
+    document_type: DocumentType, page: str, profile: CredentialProfile | None = None
+) -> tuple[str, str]:
+    """The route and level read off the page, and a level the Committee accepted before.
+
+    The table's own levels are read first (src/research/levels.py). Where the page
+    gives none of them, words the Committee has accepted for this route are looked
+    for on the page itself - "Best Pipeline Position", once a decision has taught
+    it - so the level is filled from what this page prints, never from what another
+    student typed.
+    """
+    route, level = grade_up_route(document_type, page, profile)
+    if route and not level:
+        level = learned_level_on(route, page)
+    return route, level
 
 
 def _grade_up_benefit(route: str, level: str) -> str:
@@ -644,7 +721,7 @@ def certificate_pick(
             practice=PRACTICE_LISTED if kind is CredentialKind.LISTED_MOOC else "",
         )
     if category is Category.GRADE_UPGRADATION:
-        route, level = grade_up_route(document_type, page, profile)
+        route, level = route_and_level(document_type, page, profile)
         tier = profile.fee_tier if profile is not None else FeeTier.UNKNOWN
         practice = ""
         if kind is CredentialKind.INDUSTRY_CERTIFICATION and tier is FeeTier.PREMIUM:
@@ -674,7 +751,7 @@ def certificate_pick(
 def document_pick(category: Category, document_type: DocumentType, page: str) -> Pick:
     """What the form opens with for anything that is not a certificate."""
     if category is Category.GRADE_UPGRADATION:
-        route, level = grade_up_route(document_type, page)
+        route, level = route_and_level(document_type, page)
         return Pick(
             category=category,
             grade_up_route=route,
@@ -919,6 +996,41 @@ def _participation_finding(extraction: Extraction, base: SuggestionSet) -> Findi
     )
 
 
+def _competition_finding(extraction: Extraction, base: SuggestionSet, page: str) -> Finding:
+    """A certificate of a result in a technical competition: Grade Upgradation first.
+
+    The credential routes assume a course, and opened the form on Recognition of Prior
+    Learning for a datathon's "Certificate of Achievement" (7 October 2026). The tier
+    and position decide the benefit, so neither is guessed: the student chooses the
+    level, or types an award the table does not list. Words the Committee has
+    accepted before are read off the page itself (route_and_level).
+    """
+    route, level = route_and_level(DocumentType.MOOC_CERTIFICATE, page)
+    pick = Pick(
+        category=Category.GRADE_UPGRADATION,
+        grade_up_route=route,
+        grade_up_level=level,
+        benefit=_grade_up_benefit(route, level),
+    )
+    facts = [Fact("What it is", COMPETITION_LABEL, FactSource.DOCUMENT)]
+    if level:
+        facts.append(Fact("Level", level, FactSource.DOCUMENT))
+    return Finding(
+        document_id=extraction.document_id,
+        headline=f"{COMPETITION_LABEL} - {level}" if level else COMPETITION_LABEL,
+        kind=DocumentType.MOOC_CERTIFICATE.value,
+        kind_label=COMPETITION_LABEL,
+        facts=tuple(facts),
+        ranking=competition_ranking(base),
+        pick=pick,
+        raises=() if level else (COMPETITION_RAISE,),
+        status=ResearchStatus.COMPLETE,
+        note=NOTE,
+        grade_up_route=route,
+        grade_up_level=level,
+    )
+
+
 def _raises(
     pick: Pick | None, kind: CredentialKind, profile: CredentialProfile | None, cgpa: float | None
 ) -> list[str]:
@@ -998,6 +1110,13 @@ def research(
         and mooc_list.match(page) is None
     ):
         return _participation_finding(extraction, base)
+    if (
+        document_type is DocumentType.MOOC_CERTIFICATE
+        and is_competition(normalised)
+        and catalogue.match(page) is None
+        and mooc_list.match(page) is None
+    ):
+        return _competition_finding(extraction, base, normalised)
 
     is_certificate = document_type is DocumentType.MOOC_CERTIFICATE or (
         document_type is DocumentType.UNRECOGNISED and catalogue.match(page) is not None
@@ -1037,6 +1156,7 @@ def research(
         facts = _certificate_facts(
             extraction, kind, name, resolved, match, mooc_list, cgpa, catalogue
         )
+        read_route, read_level = route_and_level(document_type, normalised, profile)
         return Finding(
             document_id=extraction.document_id,
             headline=headline,
@@ -1049,6 +1169,8 @@ def research(
             status=status,
             note=NOTE,
             needs_fee=kind in FEE_SHOWN and (profile is None or profile.fee is None),
+            grade_up_route=read_route,
+            grade_up_level=read_level,
         )
 
     ranking = with_standing(base, document_type, cgpa)
@@ -1063,6 +1185,7 @@ def research(
     headline = (
         label if pick is None or not pick.grade_up_level else f"{label} - {pick.grade_up_level}"
     )
+    read_route, read_level = route_and_level(document_type, normalised)
     return Finding(
         document_id=extraction.document_id,
         headline=headline,
@@ -1074,11 +1197,14 @@ def research(
         raises=tuple(_raises(pick, CredentialKind.UNKNOWN, None, cgpa)),
         status=ResearchStatus.COMPLETE,
         note=NOTE,
+        grade_up_route=read_route,
+        grade_up_level=read_level,
     )
 
 
 __all__ = [
     "CATEGORY_BENEFITS",
+    "COMPETITION_ROUTES",
     "CREDENTIAL_ROUTES",
     "FEE_BONUS",
     "PRACTICE_LISTED",
