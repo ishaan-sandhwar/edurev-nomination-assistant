@@ -43,19 +43,111 @@
   color: var(--ink);
 }
 
-/* The University's crest, very large and very faint, behind the words: the one
-   ornament on the page, and it is the institution's own mark. */
-.auth__watermark {
-  position: absolute;
-  z-index: -1;
-  right: -120px;
-  bottom: -100px;
-  width: 460px;
-  height: auto;
-  opacity: 0.07;
-  filter: grayscale(1) brightness(1.9);
-  pointer-events: none;
-  user-select: none;
+/* The campus behind the University's words: its own photographs at dusk, one
+   after another, under a dark veil the words stay readable on. Only beside the
+   form on a laptop - on a phone the identity is a bar, and no photograph is
+   loaded at all. */
+.auth__photos {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .auth__identity {
+    background: #0b0e17;
+    color: #fff;
+  }
+
+  .auth__photos {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .auth__photos img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+    animation: auth-campus 24s linear infinite;
+  }
+
+  /* Each in view for a third of the cycle, crossing into the next. The first is
+     already showing when the page opens. */
+  .auth__photos picture:nth-child(1) img {
+    animation-delay: -1.2s;
+  }
+
+  .auth__photos picture:nth-child(2) img {
+    animation-delay: 6.8s;
+  }
+
+  .auth__photos picture:nth-child(3) img {
+    animation-delay: 14.8s;
+  }
+
+  .auth__photos::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      180deg,
+      rgb(7 9 16 / 0.66) 0%,
+      rgb(7 9 16 / 0.4) 36%,
+      rgb(7 9 16 / 0.62) 62%,
+      rgb(7 9 16 / 0.88) 100%
+    );
+  }
+
+  .auth__identity .auth__wordmark {
+    text-shadow: 0 2px 18px rgb(0 0 0 / 0.45);
+  }
+
+  .auth__identity .auth__university span,
+  .auth__identity .auth__purpose {
+    color: rgb(255 255 255 / 0.84);
+  }
+
+  .auth__identity .auth__steps span,
+  .auth__identity .auth__motto {
+    color: rgb(255 255 255 / 0.72);
+  }
+
+  .auth__identity .auth__motto {
+    border-top-color: rgb(255 255 255 / 0.22);
+  }
+
+  .auth__identity .auth__steps li::before {
+    border-color: var(--brand-bright);
+    background: color-mix(in srgb, var(--brand) 60%, transparent);
+    color: #fff;
+  }
+}
+
+@keyframes auth-campus {
+  0% {
+    opacity: 0;
+  }
+
+  5% {
+    opacity: 1;
+  }
+
+  33% {
+    opacity: 1;
+  }
+
+  38% {
+    opacity: 0;
+  }
+
+  100% {
+    opacity: 0;
+  }
 }
 
 .auth__institution {
@@ -604,7 +696,6 @@
     color: var(--ink-soft);
   }
 
-  .auth__watermark,
   .auth__university span,
   .auth__purpose,
   .auth__closing {
@@ -637,6 +728,15 @@
 @media (prefers-reduced-motion: reduce) {
   .auth__card {
     animation: none;
+  }
+
+  /* One photograph, still. */
+  .auth__photos img {
+    animation: none;
+  }
+
+  .auth__photos picture:first-child img {
+    opacity: 1;
   }
 
   .auth__desk,

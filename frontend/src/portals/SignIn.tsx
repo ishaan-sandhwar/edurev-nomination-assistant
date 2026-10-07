@@ -26,6 +26,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import crest from "../assets/lpu-crest.png";
+import campusBlock from "../assets/campus/campus-block.jpg";
+import campusMain from "../assets/campus/campus-main.jpg";
+import campusTower from "../assets/campus/campus-tower.jpg";
 import {
   ApiError,
   activateAccount,
@@ -66,6 +69,14 @@ interface Desk {
 /* Teachers and Heads sign in with their own University registration number,
    shorter than a student's. */
 const STAFF_ID_PLACEHOLDER = "e.g. 30648";
+
+/* The campus at dusk, shown one after another behind the University's words.
+   Resized copies of the photographs the author added on 7 October 2026. */
+const CAMPUS = [campusMain, campusTower, campusBlock] as const;
+/* Where the identity is a pane beside the form (SignIn.css). Narrower, it is a bar
+   and each picture falls back to NOTHING - a phone downloads no photograph. */
+const LAPTOP = "(min-width: 960px)";
+const NOTHING = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 
 /* Line icons on a 24-unit grid, drawn in the tab's own colour. */
 function Icon({ children }: { children: ReactNode }) {
@@ -523,7 +534,16 @@ export function SignIn({
   return (
     <div className="auth">
       <aside className="auth__identity">
-        <img className="auth__watermark" src={crest} alt="" aria-hidden="true" />
+        {/* The campus itself behind the University's words, one photograph after
+            another; on a phone the identity is a bar and none is loaded. */}
+        <div className="auth__photos" aria-hidden="true">
+          {CAMPUS.map((photo) => (
+            <picture key={photo}>
+              <source media={LAPTOP} srcSet={photo} />
+              <img src={NOTHING} alt="" decoding="async" />
+            </picture>
+          ))}
+        </div>
         <div className="auth__institution">
           <img className="auth__crest" src={crest} alt="" width={48} height={48} />
           <p className="auth__university">
