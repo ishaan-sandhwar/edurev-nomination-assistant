@@ -10,9 +10,10 @@ So the recipe runs twice. First with a **control**: an identifier shaped like th
 real one - letters where it has letters, digits where it has digits - that cannot
 belong to anyone. If the holder's name appears for that, the page shows names
 regardless of the record, and the recipe fails. Only then, and only where the
-portal came from the document itself or sits on a domain carrying the issuer's
-name, is it run with the real identifier. It passes when the name appears for the
-real identifier, not for the control, and the two pages differ.
+portal came from the document itself (its QR code, or an address printed on it) or
+sits on a domain carrying the issuer's name, is it run with the real identifier.
+It passes when the name appears for the real identifier, not for the control, and
+the two pages differ.
 
 Nothing a run reads is kept but what that decision needs: whether the name was
 read, whether the identifier was echoed, the domain the page ended on and a hash
@@ -109,7 +110,10 @@ async def run_sandbox(
     if control["names_holder"]:
         return SandboxOutcome(False, ECHO_REASON, control)
 
-    if not (source == "qr" or domain_carries_issuer(host_of(recipe.portal_url), issuer_name)):
+    # A portal the document itself named - in its QR code or printed as text - is the
+    # issuer's own claim about where it verifies, so the real identifier may go to it.
+    from_document = source in ("qr", "printed")
+    if not (from_document or domain_carries_issuer(host_of(recipe.portal_url), issuer_name)):
         return SandboxOutcome(
             False,
             "The control run passed, but the portal's website does not carry the issuer's "

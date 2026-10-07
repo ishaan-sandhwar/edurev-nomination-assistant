@@ -21,11 +21,35 @@ from typing import Any, Protocol
 from src.browser_loop import with_a_browser_loop
 from src.discovery.recipe import DiscoveredRecipe, RecipeKind
 from src.discovery.safety import host_of, on_domain, registrable_domain
+from src.discovery.synthesize import OTHER_WAY_IN, QUOTABLE, REVEAL_WORDS, has_identifier_field
 
 logger = logging.getLogger(__name__)
 
 PAGE_TIMEOUT_MS = 20_000
 SETTLE_TIMEOUT_MS = 8_000
+# A result page is pictured whole - Pickl.ai prints the holder's name under an
+# embedded copy of the certificate, below the first screen - but never taller than
+# this, so an endless page cannot become an endless picture.
+MAX_PICTURE_HEIGHT = 4_000
+# How long a submitted form is given to answer, how often it is looked at, and how
+# long its words must stay unchanged to count as the answer.
+ANSWER_TIMEOUT_MS = 20_000
+ANSWER_POLL_MS = 400
+ANSWER_STILL_MS = 1_500
+# Words a page shows while it is still working on the answer.
+BUSY_WORDS = re.compile(
+    r"\b(?:verifying|loading|processing|searching|checking|please\s+wait)\b\s*(?:\.\.\.|…)",
+    re.IGNORECASE,
+)
+
+# Every visible control a page could be switched with, and the words on it.
+CONTROLS_SCRIPT = """() => [...document.querySelectorAll('button, a, [role="tab"]')]
+    .filter((element) => element.offsetWidth || element.offsetHeight)
+    .map((element) => ({
+        tag: element.tagName.toLowerCase(),
+        role: element.getAttribute('role') || '',
+        words: (element.innerText || '').trim().replace(/\\s+/g, ' '),
+    }))"""
 
 # The page as the model sees it: form structure and the words around it, nothing
 # that executes and nothing that identifies a visitor.
@@ -76,6 +100,8 @@ class PageRead:
     error: str = ""
     screenshot_bytes: bytes | None = None
     is_login_gated: bool = False
+    # The control pressed to show the identifier box, as a selector, or "".
+    revealed_by: str = ""
 
 
 @dataclass(frozen=True)
@@ -138,6 +164,21 @@ def visible_text(html: str) -> str:
     return re.sub(r"\s+", " ", soup.get_text(" ")).strip()
 
 
+def _cropped(shot: bytes) -> bytes:
+    """A picture no taller than ``MAX_PICTURE_HEIGHT``, as JPEG."""
+    import io
+
+    from PIL import Image
+
+    with Image.open(io.BytesIO(shot)) as image:
+        if image.height <= MAX_PICTURE_HEIGHT:
+            return shot
+        top = image.crop((0, 0, image.width, MAX_PICTURE_HEIGHT)).convert("RGB")
+    buffer = io.BytesIO()
+    top.save(buffer, format="JPEG", quality=60)
+    return buffer.getvalue()
+
+
 class PlaywrightPortalBrowser:
     """The real browser. Headless Chromium, one browser per operation."""
 
@@ -163,6 +204,65 @@ class PlaywrightPortalBrowser:
         with contextlib.suppress(Exception):
             await page.wait_for_load_state("networkidle", timeout=SETTLE_TIMEOUT_MS)
 
+    async def _reveal(self, page: Any) -> str:
+        """Press the tab that shows the certificate number box; its selector, or "" if none.
+
+        Only a control whose own words name a certificate number or ID is pressed -
+        "Verify with Certificate Number" - never one leading to another way in.
+        """
+        controls = await page.evaluate(CONTROLS_SCRIPT)
+        for control in controls:
+            words = control.get("words") or ""
+            if not REVEAL_WORDS.search(words) or OTHER_WAY_IN.search(words):
+                continue
+            if not QUOTABLE.match(words):
+                continue
+            tag = control["tag"]
+            if tag not in ("button", "a"):
+                tag = f'[role="{control["role"]}"]'
+            selector = f'{tag}:text-is("{words}")'
+            try:
+                await page.locator(selector).first.click(timeout=PAGE_TIMEOUT_MS)
+            except Exception:  # noqa: BLE001 - a control that will not press reveals nothing
+                continue
+            return selector
+        return ""
+
+    async def _await_answer(self, page: Any, before: str, in_flight: set[Any]) -> None:
+        """Wait for the page to answer a submit: its words changed, then quiet and still.
+
+        Waiting for the network to go idle is not enough once a page has loaded - it
+        already was, so the wait returns at once and the page is read while it still
+        says "Verifying..." (Pickl.ai, 7 October 2026). So the page's own words are
+        watched until they differ from before the submit, no request is open, no
+        busy word is showing, and nothing has changed for a moment.
+        """
+        waited = still = 0
+        last = before
+        while waited < ANSWER_TIMEOUT_MS:
+            await page.wait_for_timeout(ANSWER_POLL_MS)
+            waited += ANSWER_POLL_MS
+            try:
+                now = await page.inner_text("body")
+            except Exception:  # noqa: BLE001 - a page between two documents has no words yet
+                still = 0
+                continue
+            if now != last:
+                last, still = now, 0
+                continue
+            still += ANSWER_POLL_MS
+            busy = bool(in_flight) or bool(BUSY_WORDS.search(now))
+            if now != before and not busy and still >= ANSWER_STILL_MS:
+                return
+
+    async def _picture(self, page: Any) -> bytes | None:
+        """The whole page as a JPEG, cut off at ``MAX_PICTURE_HEIGHT``."""
+        try:
+            shot = await page.screenshot(type="jpeg", quality=60, full_page=True)
+        except Exception:  # noqa: BLE001 - a run without a picture is still a run
+            return None
+        return _cropped(shot)
+
     @with_a_browser_loop
     async def read(self, url: str) -> PageRead:
         """Load one portal page and return its HTML and screenshot."""
@@ -184,14 +284,22 @@ class PlaywrightPortalBrowser:
                     is_login = has_password or any(
                         m in lower_url for m in ("/login", "/signin", "/auth/", "/cas/login")
                     )
+                    html = await page.content()
+                    revealed_by = ""
+                    if not is_login and not has_identifier_field(html):
+                        revealed_by = await self._reveal(page)
+                        if revealed_by:
+                            await self._settle(page)
+                            html = await page.content()
                     screenshot: bytes | None = None
                     with contextlib.suppress(Exception):
                         screenshot = await page.screenshot(type="jpeg", quality=60)
                     return PageRead(
                         final_url=page.url,
-                        html=await page.content(),
+                        html=html,
                         screenshot_bytes=screenshot,
                         is_login_gated=is_login,
+                        revealed_by=revealed_by,
                     )
                 finally:
                     await browser.close()
@@ -220,8 +328,24 @@ class PlaywrightPortalBrowser:
                 browser = await driver.chromium.launch(headless=True)
                 try:
                     page = await self._guarded_page(browser, domain)
+                    in_flight: set[Any] = set()
+
+                    def opened(request: Any) -> None:
+                        in_flight.add(request)
+
+                    def closed(request: Any) -> None:
+                        in_flight.discard(request)
+
+                    page.on("request", opened)
+                    page.on("requestfinished", closed)
+                    page.on("requestfailed", closed)
                     await page.goto(start, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS)
                     if recipe.kind is RecipeKind.FORM:
+                        # A page built in a framework ignores what is typed before it
+                        # has finished starting, so it is let settle first.
+                        await self._settle(page)
+                        if recipe.reveal_selector:
+                            await page.locator(recipe.reveal_selector).first.click()
                         if recipe.dropdown_selector and recipe.dropdown_value:
                             with contextlib.suppress(Exception):
                                 await page.locator(recipe.dropdown_selector).first.select_option(
@@ -237,20 +361,20 @@ class PlaywrightPortalBrowser:
                                 await page.locator(recipe.secondary_selector).first.fill(
                                     secondary_value
                                 )
+                        before = await page.inner_text("body")
                         if recipe.submit_selector:
                             await page.locator(recipe.submit_selector).first.click()
                         else:
                             await field.press("Enter")
-                    await self._settle(page)
+                        await self._await_answer(page, before, in_flight)
+                    else:
+                        await self._settle(page)
                     if recipe.result_selector:
                         text = await page.locator(recipe.result_selector).first.inner_text()
                     else:
                         text = await page.inner_text("body")
-                    screenshot: bytes | None = None
-                    with contextlib.suppress(Exception):
-                        screenshot = await page.screenshot(type="jpeg", quality=60)
                     return RunRead(
-                        final_url=page.url, text=text, screenshot_bytes=screenshot
+                        final_url=page.url, text=text, screenshot_bytes=await self._picture(page)
                     )
                 finally:
                     await browser.close()

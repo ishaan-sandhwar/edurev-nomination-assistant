@@ -522,7 +522,7 @@ export function StudentPortal({
     const reading = evidence.find((item) => item.document_id === documentId);
     if (!reading) return;
     if (held) {
-      const read = await extractDocument(held.file, undefined, url);
+      const read = await extractDocument(held.file, undefined, url, true);
       holdEvidence({ ...read, attached_for: reading.attached_for }, held.file);
       setError(null);
       return;

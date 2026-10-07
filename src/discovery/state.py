@@ -19,9 +19,13 @@ class DiscoveryState(TypedDict, total=False):
     certificate_id: str
     candidate_name: str
     qr_url: str | None
+    # A verification address printed on the certificate as text ("Verify at
+    # https://www.pickl.ai/verify-certificate"), when there is no QR code.
+    printed_url: str | None
 
-    # Where the portal came from: "qr" when the document printed it, "search" when
-    # the agent found it. Decides whether the real identifier may be sent at all.
+    # Where the portal came from: "qr" or "printed" when the document itself named
+    # it, "search" when the agent found it. Decides whether the real identifier may
+    # be sent at all.
     source: str
     portal_url: str | None
     search_results: list[dict[str, Any]]
@@ -29,6 +33,9 @@ class DiscoveryState(TypedDict, total=False):
     dom_snapshot: str | None
     dom_sha256: str
     injection_suspected: bool
+    # The control the page needed pressing before its identifier box appeared - a
+    # "Verify with Certificate Number" tab beside "Verify with Email".
+    reveal_selector: str
 
     synthesized_recipe: dict[str, Any] | None
     synthesizer: str

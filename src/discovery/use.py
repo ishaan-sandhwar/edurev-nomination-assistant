@@ -12,19 +12,32 @@ registered form issuers, and behind the same ``VERIFICATION_BROWSER_CHECK`` swit
 upload whose issuer nothing covers starts a discovery run in the background, at
 most once a week per issuer. The student waits for none of it; the result lands
 in the Internal Team's queue.
+
+**The certificate's own address comes first** (the author's ask, 7 October 2026:
+understand the certificate, find how it verifies, open the site, find where the
+number goes, and type it in - or say that the site needs a login). A QR code, or an
+address printed as text - "Verify at https://www.pickl.ai/verify-certificate" -
+is where the agent starts, and a method it found there is used for that very
+certificate: the picture of the issuer's answer joins it, and pressing Verify waits
+for a run rather than leaving it to the background. A site behind a login is said
+to be one, so the Standing Committee knows the system could not check it itself.
 """
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
 import os
+import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from typing import Any
+from urllib.parse import urlsplit
 
 from src.discovery import store
 from src.discovery.page import PlaywrightPortalBrowser, PortalBrowser
-from src.discovery.safety import on_domain
+from src.discovery.safety import host_of, on_domain, registrable_domain
 from src.extraction.schema import DocumentType, Extraction
 from src.verification.capture import APPROVED_PORTAL, CANDIDATE_PORTAL
 from src.verification.router import _page_names_the_holder as names_the_holder
@@ -32,6 +45,7 @@ from src.verification.schema import (
     CheckOutcome,
     DocumentVerification,
     IssuerLink,
+    PageCapture,
     VerificationTier,
 )
 
@@ -41,6 +55,20 @@ BROWSER_CHECK_ENV = "VERIFICATION_BROWSER_CHECK"
 DISCOVERY_ENV = "VERIFICATION_DISCOVERY"
 RETRY_AFTER = timedelta(days=7)
 SWITCHED_ON = frozenset({"1", "true", "yes", "on"})
+# How long Verify waits for a run on a site nothing knows yet: reading the page, a
+# control identifier and the real one, each in a fresh browser.
+VERIFY_WAIT_SECONDS = 150
+
+# An address printed on a certificate, and the words that make it a verification
+# address rather than the issuer's home page or a course link.
+PRINTED_ADDRESS = re.compile(r"https://[^\s<>\"'()\[\]]+", re.IGNORECASE)
+VERIFY_WORDS = re.compile(r"verif|validat|authentic|credential|certificate", re.IGNORECASE)
+WORDS_BEFORE = 40
+
+LOGIN_WALL = (
+    "{issuer}'s verification page asks for a login, so this system could not check the "
+    "certificate by itself. The Standing Committee checks it on the issuer's site."
+)
 
 
 def _switched_on(variable: str, default: bool = False) -> bool:
@@ -63,12 +91,45 @@ def _takes_secondary_value(browser: PortalBrowser) -> bool:
         return False
 
 
+def document_portal(text: str, qr_urls: tuple[str, ...] = ()) -> tuple[str, str]:
+    """Where the certificate itself says it is verified: (address, "qr" | "printed").
+
+    ("", "") when it names nowhere. A QR code's address first; else an https
+    address printed on the page whose path, or the few words before it, speak of
+    verifying - "Verify at https://www.pickl.ai/verify-certificate".
+    """
+    for url in qr_urls:
+        if url.lower().startswith("https://"):
+            return url, "qr"
+    for found in PRINTED_ADDRESS.finditer(text or ""):
+        url = found.group().rstrip(".,;:")
+        parts = urlsplit(url)
+        before = (text or "")[max(0, found.start() - WORDS_BEFORE) : found.start()]
+        if VERIFY_WORDS.search(f"{parts.path}?{parts.query}") or VERIFY_WORDS.search(before):
+            return url, "printed"
+    return "", ""
+
+
+def issuer_for(extraction: Extraction, portal: str = "") -> str:
+    """The issuer as the certificate names it, else the site its own address is on."""
+    named = (extraction.value("organization") or "").strip()
+    if named:
+        return named
+    return registrable_domain(host_of(portal)) if portal else ""
+
+
 async def check_with_approved_recipe(
     verification: DocumentVerification,
     extraction: Extraction,
     browser: PortalBrowser | None = None,
+    portal: str = "",
 ) -> DocumentVerification:
-    """Drive an approved discovered recipe for an issuer the registry does not cover."""
+    """Drive a discovered recipe for an issuer the registry does not cover.
+
+    One the Internal Team approved for the issuer the certificate names; else, for
+    the site the certificate's own address is on (``portal``), the method a run
+    found there (``store.usable_for_portal``).
+    """
     if not _switched_on(BROWSER_CHECK_ENV):
         return verification
     if verification.tier.is_source_backed or verification.outcome is CheckOutcome.NO_RECORD:
@@ -79,10 +140,16 @@ async def check_with_approved_recipe(
         return verification
 
     stored = store.approved_for(extraction.value("organization") or "")
+    if stored is None and portal:
+        stored = store.usable_for_portal(registrable_domain(host_of(portal)))
     recipe = stored.parsed_recipe if stored else None
     certificate_id = extraction.value("verification_id") or ""
     holder = extraction.value("holder_name") or ""
-    if stored is None or recipe is None or not certificate_id:
+    if stored is None or recipe is None:
+        return verification
+    if recipe.is_login_gated:
+        return _behind_a_login(verification, stored.issuer_name, stored.portal_url)
+    if not certificate_id:
         return verification
 
     link = IssuerLink(
@@ -91,9 +158,16 @@ async def check_with_approved_recipe(
         is_search_form=recipe.kind.value == "form",
         identifier=certificate_id,
     )
+    is_approved = stored.status is store.RecipeStatus.APPROVED
     approved = (
         f"{stored.issuer_name}'s portal was found by this system's issuer search and "
         f"approved by the Internal Team on {(stored.reviewed_at or '')[:10]}. The link opens it."
+        if is_approved
+        else (
+            f"{stored.issuer_name}'s verification page is the one this certificate names. "
+            "This system found how to check it there; the Internal Team has not approved "
+            "that method yet. The link opens the page."
+        )
     )
     base = replace(
         verification,
@@ -103,18 +177,6 @@ async def check_with_approved_recipe(
         tier=VerificationTier.ISSUER_CHECKABLE,
         tier_detail=approved,
     )
-
-    if recipe.is_login_gated:
-        # Nothing to drive: the portal wants an account this system does not hold,
-        # so no lookup was made and there is no result page to picture.
-        return replace(
-            base,
-            outcome=CheckOutcome.NOT_ATTEMPTED,
-            outcome_detail=(
-                f"{stored.issuer_name}'s verification portal asks for a login, so no "
-                "lookup was made. Open the link and check it directly."
-            ),
-        )
 
     sec_val = extraction.value(recipe.secondary_field) if recipe.secondary_field else ""
     active_browser = browser or PlaywrightPortalBrowser()
@@ -143,18 +205,11 @@ async def check_with_approved_recipe(
             marked=False,
             media_type="image/jpeg",
             page_text=" ".join(run.text.split())[:1000],
-            address_source=APPROVED_PORTAL,
+            address_source=APPROVED_PORTAL if is_approved else CANDIDATE_PORTAL,
         )
 
     if getattr(run, "is_login_gated", False):
-        return replace(
-            base,
-            outcome=CheckOutcome.NOT_ATTEMPTED,
-            outcome_detail=(
-                f"{stored.issuer_name}'s verification portal asked for a login, so no "
-                "lookup was made. Open the link and check it directly."
-            ),
-        )
+        return _behind_a_login(verification, stored.issuer_name, stored.portal_url)
 
     if run.error or not on_domain(run.final_url, stored.portal_domain):
         # No picture: a page the run failed on, or one off the portal's domain, is
@@ -188,7 +243,66 @@ async def check_with_approved_recipe(
     )
 
 
-def should_discover(verification: DocumentVerification, extraction: Extraction) -> bool:
+def _behind_a_login(
+    verification: DocumentVerification, issuer_name: str, portal_url: str
+) -> DocumentVerification:
+    """The certificate as checked as far as a login wall: said so, for the Committee."""
+    return replace(
+        verification,
+        issuer_name=verification.issuer_name or issuer_name,
+        link=verification.link
+        or IssuerLink(url=portal_url, issuer_name=issuer_name, is_search_form=True),
+        outcome=CheckOutcome.NOT_ATTEMPTED,
+        outcome_detail=LOGIN_WALL.format(issuer=issuer_name),
+    )
+
+
+def with_discovered_picture(
+    verification: DocumentVerification, extraction: Extraction, picture: PageCapture | None
+) -> DocumentVerification:
+    """A discovery run's picture of the issuer's answer, joined to the certificate it was for.
+
+    Kept by a run whose sandbox passed: its real run showed the holder's name for
+    this certificate's identifier on the site the certificate names, and its control
+    run did not. Never over a check another route made, and never over a denial.
+    """
+    if picture is None or picture.address_source not in (APPROVED_PORTAL, CANDIDATE_PORTAL):
+        return verification
+    if verification.capture is not None or verification.tier.is_source_backed:
+        return verification
+    if verification.outcome is CheckOutcome.NO_RECORD:
+        return verification
+    named = picture.names_holder
+    return replace(
+        verification,
+        issuer_name=verification.issuer_name or picture.issuer_name,
+        identifier=verification.identifier or (extraction.value("verification_id") or ""),
+        link=verification.link
+        or IssuerLink(
+            url=picture.url,
+            issuer_name=picture.issuer_name,
+            is_search_form=True,
+            identifier=extraction.value("verification_id") or "",
+        ),
+        tier=VerificationTier.ISSUER_CONFIRMED if named else VerificationTier.ISSUER_CHECKABLE,
+        tier_detail=(
+            f"{picture.issuer_name}'s verification page is the one this certificate names. "
+            "This system typed the certificate's number into it and kept a picture of the "
+            "answer; the Internal Team has not approved that method yet."
+        ),
+        outcome=CheckOutcome.CONFIRMED if named else CheckOutcome.ANSWERED,
+        outcome_detail=(
+            f"{picture.issuer_name}'s own page returned a result carrying the holder's name."
+            if named
+            else f"{picture.issuer_name}'s page answered; read the picture against the certificate."
+        ),
+        capture=picture,
+    )
+
+
+def should_discover(
+    verification: DocumentVerification, extraction: Extraction, portal: str = ""
+) -> bool:
     """True when this upload's issuer is unknown and has not been researched lately."""
     # Off unless switched on, like every other outbound gate: the agent searches the
     # web and opens portals, and an unset variable must not do that.
@@ -207,11 +321,31 @@ def should_discover(verification: DocumentVerification, extraction: Extraction) 
     }
     if extraction.document_type in non_discovery_types:
         return False
-    issuer = (extraction.value("organization") or "").strip()
+    issuer = issuer_for(extraction, portal)
     if not issuer:
         return False
     since = (datetime.now(UTC) - RETRY_AFTER).isoformat(timespec="seconds")
     return not store.recently_tried(issuer, since)
+
+
+def verify_can_discover(
+    verification: DocumentVerification, extraction: Extraction, portal: str
+) -> bool:
+    """True when Verify should wait for a run: the certificate names a site nothing knows yet.
+
+    Not held to the weekly limit ``should_discover`` keeps for uploads - pressing
+    Verify asks for exactly this - but to the discovery budget, which allows one run
+    at a time, a dozen an hour and three a day for each student.
+    """
+    if not _switched_on(DISCOVERY_ENV) or not portal:
+        return False
+    if verification.tier.is_source_backed or verification.capture is not None:
+        return False
+    if verification.outcome in (CheckOutcome.CONFIRMED, CheckOutcome.NO_RECORD):
+        return False
+    if extraction.document_type is DocumentType.PAYMENT_RECEIPT:
+        return False
+    return store.usable_for_portal(registrable_domain(host_of(portal))) is None
 
 
 async def discover_in_background(
@@ -221,8 +355,31 @@ async def discover_in_background(
     qr_url: str | None,
     student_id: str = "",
     document_id: str = "",
+    printed_url: str | None = None,
 ) -> None:
-    """Run the agent for one upload; never raises into the server.
+    """Run the agent for one upload; never raises into the server."""
+    await discover_for_document(
+        issuer_name,
+        certificate_id,
+        candidate_name,
+        qr_url=qr_url,
+        printed_url=printed_url,
+        student_id=student_id,
+        document_id=document_id,
+    )
+
+
+async def discover_for_document(
+    issuer_name: str,
+    certificate_id: str,
+    candidate_name: str,
+    *,
+    qr_url: str | None = None,
+    printed_url: str | None = None,
+    student_id: str = "",
+    document_id: str = "",
+) -> dict[str, Any] | None:
+    """Run the agent for one certificate and keep the picture it earned; None if not run.
 
     Only within the discovery budget (src/workflow/budget.py): one run at a time,
     a dozen an hour, three a day per student. The issuer name that starts a run is
@@ -241,9 +398,13 @@ async def discover_in_background(
             subject=f"student:{student_id}" if student_id else "",
             detail=f"discovery for an unknown issuer not started: {refused}",
         )
-        return
+        return None
+    final: dict[str, Any] | None = None
     try:
-        final = await discover(issuer_name, certificate_id, candidate_name, qr_url)
+        # Named only when there is one, so a caller standing in for the agent with the
+        # older four-argument shape still fits.
+        printed = {"printed_url": printed_url} if printed_url else {}
+        final = dict(await discover(issuer_name, certificate_id, candidate_name, qr_url, **printed))
         logger.info("Discovery for an unknown issuer ended: %s", final.get("status"))
 
         # Only a run whose sandbox passed leaves a picture for the reviewer: its real
@@ -258,12 +419,7 @@ async def discover_in_background(
             from src.workflow.store import get_store
 
             notes_str = "; ".join(final.get("notes") or [])
-            target_url = (
-                final.get("inspected_url")
-                or (final.get("candidate_urls") or [""])[0]
-                or qr_url
-                or ""
-            )
+            target_url = final.get("portal_url") or qr_url or printed_url or ""
             capture = PageCapture(
                 url=target_url,
                 final_url=target_url,
@@ -285,3 +441,48 @@ async def discover_in_background(
         logger.warning("Discovery run failed: %s", type(error).__name__)
     finally:
         DISCOVERY.release()
+    return final
+
+
+async def verify_by_discovery(
+    verification: DocumentVerification,
+    extraction: Extraction,
+    *,
+    portal: str,
+    source: str,
+    student_id: str,
+) -> DocumentVerification:
+    """What Verify does for a certificate whose site nothing knows yet: run, wait, read.
+
+    The run is the agent's own - page read, form found, a control identifier, then
+    this certificate's - and its answer is joined to this certificate before Verify
+    returns. A run that is refused, takes too long or finds nothing leaves the
+    certificate as it was, with a sentence saying why.
+    """
+    from src.workflow.store import get_store
+
+    try:
+        final = await asyncio.wait_for(
+            discover_for_document(
+                issuer_for(extraction, portal),
+                extraction.value("verification_id") or "",
+                extraction.value("holder_name") or "",
+                qr_url=portal if source == "qr" else None,
+                printed_url=portal if source == "printed" else None,
+                student_id=student_id,
+                document_id=extraction.document_id,
+            ),
+            timeout=VERIFY_WAIT_SECONDS,
+        )
+    except TimeoutError:
+        final = None
+        note = "The issuer's site took too long to answer. Press Verify again in a few minutes."
+    else:
+        note = "" if final is not None else "Another check is running. Press Verify again shortly."
+    if final is not None and final.get("is_login_gated"):
+        return _behind_a_login(verification, issuer_for(extraction, portal), portal)
+    picture = get_store().staged_capture(student_id, extraction.document_id)
+    checked = with_discovered_picture(verification, extraction, picture)
+    if checked is verification and note:
+        return replace(verification, notes=verification.notes + (note,))
+    return checked

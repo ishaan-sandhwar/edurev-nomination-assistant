@@ -1,0 +1,342 @@
+"""Verifying on the site a certificate names: find the box, press the tab, type the number.
+
+The author's ask, 7 October 2026: understand the certificate, find how it verifies,
+open the site, work out where the number goes, type it in and read the answer - or,
+where the site wants a login, say so for the Standing Committee. The case behind it
+is a Pickl.ai datathon certificate: its address is printed as text ("Verify at
+https://www.pickl.ai/verify-certificate"), with no QR code; the page is built in a
+JavaScript framework, with no form and no id or name on its boxes; it opens on
+"Verify with Email" and shows its certificate number box only after "Verify with
+Certificate Number" is pressed; and it answers on the same page after "Verifying...".
+
+Nothing here opens a browser or a socket: the portal is held in memory, as in
+``tests/test_discovery.py``. The live run against Pickl.ai is recorded in the
+build notes, not repeated in the suite.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+
+import pytest
+
+from src.discovery import store, use
+from src.discovery.graph import build_graph, initial_state, route_entry
+from src.discovery.page import PageRead, RunRead
+from src.discovery.recipe import DiscoveredRecipe
+from src.discovery.synthesize import RuleSynthesizer, has_identifier_field, rule_recipe
+from src.discovery.use import (
+    check_with_approved_recipe,
+    document_portal,
+    issuer_for,
+    verify_by_discovery,
+    with_discovered_picture,
+)
+from src.extraction.pipeline import read_generic
+from src.extraction.schema import ExtractedField, Extraction, ExtractionRoute
+from src.verification.capture import APPROVED_PORTAL, CANDIDATE_PORTAL
+from src.verification.schema import (
+    FORBIDDEN_VERDICT_WORDS,
+    CheckOutcome,
+    DocumentVerification,
+    PageCapture,
+    VerificationTier,
+)
+from src.workflow.store import get_store
+
+PORTAL = "https://www.verify-example.org/verify-certificate"
+HOLDER = "Asha Verma"
+REAL_ID = "LPUAIQD24092026015"
+TAB = 'button:text-is("Verify with Certificate Number")'
+
+# The page as it opens: the email way in, the tab to the number box, no form.
+OPENING_HTML = """<html><body><main>
+<h1>Verify Certificate</h1>
+<div><button type="submit" class="tab">Verify with Email</button>
+<button type="submit" class="tab">Verify with Certificate Number</button></div>
+<input type="email" placeholder="Enter your registered email">
+<button type="submit" class="go">Verify Certificate</button>
+</main></body></html>"""
+
+# The same page once the tab is pressed.
+NUMBER_HTML = OPENING_HTML.replace(
+    '<input type="email" placeholder="Enter your registered email">',
+    '<input type="text" placeholder="Enter certificate verification number">',
+)
+
+
+class TabbedPortal:
+    """A portal held in memory that needs its tab pressed, as the real browser reports it."""
+
+    def __init__(self, records: dict[str, str] | None = None, login: bool = False) -> None:
+        self.records = {REAL_ID: HOLDER} if records is None else records
+        self.login = login
+        self.runs: list[tuple[str, str]] = []
+
+    async def read(self, url: str) -> PageRead:
+        if self.login:
+            return PageRead(
+                final_url=url,
+                html='<form><input name="user"><input type="password" name="pw"></form>',
+                is_login_gated=True,
+            )
+        return PageRead(final_url=url, html=NUMBER_HTML, revealed_by=TAB)
+
+    async def run(
+        self,
+        recipe: DiscoveredRecipe,
+        certificate_id: str,
+        candidate_name: str,
+        secondary_value: str = "",
+    ) -> RunRead:
+        self.runs.append((recipe.reveal_selector, certificate_id))
+        holder = self.records.get(certificate_id)
+        text = (
+            f"Candidate Name {holder} Course Name AgentIQ DATATHON Certificate ID {certificate_id}"
+            if holder
+            else "Your certificate could not be found with the provided details."
+        )
+        return RunRead(final_url=recipe.portal_url, text=text, screenshot_bytes=b"jpeg")
+
+
+def site(name: str) -> str:
+    """A verification page on a site of its own: the store is shared by the whole session."""
+    return f"https://www.{name}.org/verify-certificate"
+
+
+def public(host: str) -> list[str]:
+    """DNS that puts every name on a public address."""
+    return ["93.184.216.34"]
+
+
+def run_agent(portal: TabbedPortal, *, printed: str | None = PORTAL, issuer: str = "x") -> dict:
+    """One run of the agent from an address printed on the certificate."""
+    graph = build_graph(search=None, browser=portal, synthesizer=RuleSynthesizer(), resolver=public)
+    state = initial_state(issuer, REAL_ID, HOLDER, None, printed)
+    return asyncio.run(graph.ainvoke(state))
+
+
+def certificate(organization: str = "") -> tuple[DocumentVerification, Extraction]:
+    """A certificate whose issuer the registry does not know, as Stage A read it."""
+    extraction = Extraction(
+        document_id="7a1b",
+        route=ExtractionRoute.TEXT_LAYER,
+        fields=(
+            ExtractedField(name="organization", value=organization or None, confidence=0.9),
+            ExtractedField(name="verification_id", value=REAL_ID, confidence=0.9),
+            ExtractedField(name="holder_name", value=HOLDER, confidence=0.9),
+        ),
+    )
+    return DocumentVerification(
+        document_id="7a1b", tier=VerificationTier.CROSS_DOCUMENT
+    ), extraction
+
+
+class TestTheCertificatesOwnAddress:
+    def test_an_address_printed_to_verify_at_is_found(self) -> None:
+        text = f"Certificate Number - {REAL_ID}\nVerify at {PORTAL} Naveen Jain"
+        assert document_portal(text) == (PORTAL, "printed")
+
+    def test_a_qr_address_comes_first(self) -> None:
+        assert document_portal(f"Verify at {PORTAL}", ("https://qr.example.org/r/1",)) == (
+            "https://qr.example.org/r/1",
+            "qr",
+        )
+
+    def test_an_address_that_is_not_for_verifying_is_left_alone(self) -> None:
+        assert document_portal("Learn more at https://www.example.org/courses/python") == ("", "")
+        assert document_portal("Visit http://verify.example.org/check") == ("", "")
+
+    def test_the_site_names_the_issuer_when_the_page_does_not(self) -> None:
+        _, extraction = certificate()
+        assert issuer_for(extraction, PORTAL) == "verify-example.org"
+        _, named = certificate("TransOrg Analytics")
+        assert issuer_for(named, PORTAL) == "TransOrg Analytics"
+
+    def test_a_number_after_a_dash_is_read(self) -> None:
+        found = read_generic(f"Certificate Number - {REAL_ID}\n24th Sep, 2026")
+        assert found["verification_id"][0] == REAL_ID
+
+
+class TestTheTabbedPage:
+    def test_the_opening_page_shows_no_number_box(self) -> None:
+        assert not has_identifier_field(OPENING_HTML)
+        assert has_identifier_field(NUMBER_HTML)
+
+    def test_the_box_the_tab_and_the_button_are_read(self) -> None:
+        recipe = rule_recipe(NUMBER_HTML, PORTAL, TAB)
+        assert recipe is not None
+        assert recipe.input_selector == 'input[placeholder="Enter certificate verification number"]'
+        assert recipe.reveal_selector == TAB
+        # The first button after the box, not the "Verify with Email" tab before it.
+        assert recipe.submit_selector == 'button:text-is("Verify Certificate")'
+
+    def test_a_placeholder_carrying_markup_is_never_quoted(self) -> None:
+        planted = NUMBER_HTML.replace(
+            "Enter certificate verification number", "certificate number&quot;] , script[x=&quot;"
+        )
+        assert rule_recipe(planted, PORTAL) is None
+
+
+class TestTheAgentFromAPrintedAddress:
+    def test_the_printed_address_is_read_without_a_search(self) -> None:
+        assert route_entry(initial_state("x", printed_url=PORTAL)) == "inspect_dom"
+        final = run_agent(TabbedPortal())
+        assert final["source"] == "printed"
+        assert final["reveal_selector"] == TAB
+
+    def test_the_real_number_goes_to_the_site_the_certificate_names(self) -> None:
+        """Its domain carries no issuer name; the certificate pointing there is enough."""
+        portal = TabbedPortal()
+        final = run_agent(portal, issuer="TransOrg Analytics")
+        assert final["sandbox_success"] is True
+        assert [number for _, number in portal.runs][-1] == REAL_ID
+        assert all(reveal == TAB for reveal, _ in portal.runs)
+
+    def test_a_site_behind_a_login_is_said_to_be_one(self) -> None:
+        final = run_agent(TabbedPortal(login=True))
+        assert final["is_login_gated"] is True
+
+
+class TestUsedForTheCertificate:
+    def test_a_passed_run_checks_the_next_certificate_from_that_site(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("VERIFICATION_BROWSER_CHECK", "1")
+        run_agent(TabbedPortal(), printed=site("passed-run"))
+        verification, extraction = certificate()
+        out = asyncio.run(
+            check_with_approved_recipe(
+                verification, extraction, TabbedPortal(), portal=site("passed-run")
+            )
+        )
+        assert out.outcome is CheckOutcome.CONFIRMED
+        assert out.capture is not None and out.capture.address_source == CANDIDATE_PORTAL
+        assert "has not approved" in out.tier_detail
+        spoken = " ".join(out.lines()).lower()
+        assert not any(word in spoken for word in FORBIDDEN_VERDICT_WORDS)
+
+    def test_without_the_certificate_s_address_a_candidate_confirms_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("VERIFICATION_BROWSER_CHECK", "1")
+        run_agent(TabbedPortal(), printed=site("no-address"))
+        verification, extraction = certificate()
+        out = asyncio.run(check_with_approved_recipe(verification, extraction, TabbedPortal()))
+        assert out == verification
+
+    def test_a_login_wall_is_told_to_the_committee(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("VERIFICATION_BROWSER_CHECK", "1")
+        run_agent(TabbedPortal(login=True), printed=site("walled"))
+        verification, extraction = certificate()
+        out = asyncio.run(
+            check_with_approved_recipe(
+                verification, extraction, TabbedPortal(), portal=site("walled")
+            )
+        )
+        assert out.outcome is CheckOutcome.NOT_ATTEMPTED
+        assert "asks for a login" in out.outcome_detail
+        assert "Standing Committee" in out.outcome_detail
+
+    def test_a_search_found_candidate_is_never_used_on_its_own(self) -> None:
+        run_agent(TabbedPortal(), printed=site("searched"))
+        with store._connection() as connection:
+            connection.execute(
+                "UPDATE discovered_recipes SET source = 'search' WHERE portal_domain = ?",
+                ("searched.org",),
+            )
+        assert store.usable_for_portal("searched.org") is None
+
+
+def picture(source: str = CANDIDATE_PORTAL, names: bool = True) -> PageCapture:
+    """A picture of the issuer's answer, as a discovery run keeps one."""
+    return PageCapture(
+        url=PORTAL,
+        final_url=PORTAL,
+        issuer_name="verify-example.org",
+        captured_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        image=b"jpeg",
+        name_sought=True,
+        names_holder=names,
+        marked=False,
+        media_type="image/jpeg",
+        page_text="",
+        address_source=source,
+    )
+
+
+class TestThePictureJoinsTheCertificate:
+    def test_a_run_s_picture_confirms_the_certificate_it_was_for(self) -> None:
+        verification, extraction = certificate()
+        out = with_discovered_picture(verification, extraction, picture())
+        assert out.outcome is CheckOutcome.CONFIRMED
+        assert out.capture is not None and out.link is not None
+        assert out.identifier == REAL_ID
+
+    def test_a_picture_without_the_name_only_answers(self) -> None:
+        verification, extraction = certificate()
+        out = with_discovered_picture(verification, extraction, picture(names=False))
+        assert out.outcome is CheckOutcome.ANSWERED
+
+    def test_a_picture_from_another_route_is_left_to_it(self) -> None:
+        verification, extraction = certificate()
+        assert with_discovered_picture(verification, extraction, picture("qr_code")) == verification
+
+    def test_a_denial_stands(self) -> None:
+        verification, extraction = certificate()
+        denied = DocumentVerification(
+            document_id="7a1b", tier=VerificationTier.CROSS_DOCUMENT, outcome=CheckOutcome.NO_RECORD
+        )
+        assert with_discovered_picture(denied, extraction, picture()) == denied
+
+
+class TestVerifyWaits:
+    def test_verify_returns_with_the_answer(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        async def run_now(*args, **kwargs):
+            get_store().stage_capture(kwargs["student_id"], kwargs["document_id"], picture())
+            return {"status": "candidate", "sandbox_success": True}
+
+        monkeypatch.setattr(use, "discover_for_document", run_now)
+        verification, extraction = certificate()
+        out = asyncio.run(
+            verify_by_discovery(
+                verification, extraction, portal=PORTAL, source="printed", student_id="anon-waits"
+            )
+        )
+        assert out.outcome is CheckOutcome.CONFIRMED
+
+    def test_verify_says_when_the_site_wants_a_login(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        async def walled(*args, **kwargs):
+            return {"status": "needs_person", "is_login_gated": True}
+
+        monkeypatch.setattr(use, "discover_for_document", walled)
+        verification, extraction = certificate()
+        out = asyncio.run(
+            verify_by_discovery(
+                verification, extraction, portal=PORTAL, source="printed", student_id="anon-walled"
+            )
+        )
+        assert out.outcome is CheckOutcome.NOT_ATTEMPTED
+
+    def test_verify_says_why_when_no_run_could_start(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        async def refused(*args, **kwargs):
+            return None
+
+        monkeypatch.setattr(use, "discover_for_document", refused)
+        verification, extraction = certificate()
+        out = asyncio.run(
+            verify_by_discovery(
+                verification, extraction, portal=PORTAL, source="printed", student_id="anon-refused"
+            )
+        )
+        assert out.outcome is verification.outcome
+        assert any("Press Verify again" in note for note in out.notes)
+
+    def test_an_approved_method_wins_over_a_candidate(self) -> None:
+        run_agent(TabbedPortal(), printed=site("approved-first"))
+        final = run_agent(TabbedPortal(), printed=site("approved-first"))
+        store.review(final["recipe_id"], approve=True, reviewer="team-01", reason="theirs")
+        chosen = store.usable_for_portal("approved-first.org")
+        assert chosen is not None and chosen.status is store.RecipeStatus.APPROVED
+        assert APPROVED_PORTAL != CANDIDATE_PORTAL

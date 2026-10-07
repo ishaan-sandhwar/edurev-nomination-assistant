@@ -52,6 +52,10 @@ class DiscoveredRecipe(BaseModel):
     dropdown_value: str = Field(default="", max_length=100)
     # Flagged when the portal requires account login or authentication.
     is_login_gated: bool = False
+    # Pressed before the identifier box can be used: a "Verify with Certificate
+    # Number" tab on a page that opens on "Verify with Email". Empty when the box
+    # is there from the start.
+    reveal_selector: str = Field(default="", max_length=MAX_SELECTOR_CHARS)
     # Empty means pressing Enter in the identifier field.
     submit_selector: str = Field(default="", max_length=MAX_SELECTOR_CHARS)
     # Empty means reading the whole page.
@@ -74,6 +78,7 @@ class DiscoveredRecipe(BaseModel):
             self.name_selector,
             self.secondary_selector,
             self.dropdown_selector,
+            self.reveal_selector,
             self.submit_selector,
             self.result_selector,
         ):

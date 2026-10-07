@@ -94,7 +94,12 @@ from src.committee.review import IDENTITY_POINTS, issuer_points, name_point
 from src.discovery.use import (
     check_with_approved_recipe,
     discover_in_background,
+    document_portal,
+    issuer_for,
     should_discover,
+    verify_by_discovery,
+    verify_can_discover,
+    with_discovered_picture,
 )
 from src.eligibility.constants import CATEGORY_LABELS
 from src.eligibility.gate import CANNOT_SUBMIT, check_stored
@@ -762,6 +767,7 @@ async def extract_document(
     file: Annotated[UploadFile, File()],
     background: BackgroundTasks,
     link: Annotated[str, Form(max_length=MAX_GIVEN_LINK_CHARS)] = "",
+    verify: Annotated[bool, Form()] = False,
 ) -> dict[str, Any]:
     """Read one uploaded file through the Stage A cascade.
 
@@ -777,13 +783,22 @@ async def extract_document(
     carries none - sent again with the same file once the card has asked for it. It
     is opened only on the issuer's own domains, and only when shaped like one
     certificate's page there (src/verification/verify.py).
+
+    ``verify`` is the Verify button: a certificate naming a verification site nothing
+    knows yet is checked there before the answer comes back, rather than in the
+    background (src/discovery/use.py).
     """
     data = await file.read()
-    return await _read_upload(session, data, file.filename or "", link, background)
+    return await _read_upload(session, data, file.filename or "", link, background, verify)
 
 
 async def _read_upload(
-    session: Session, data: bytes, filename: str, link: str, background: BackgroundTasks
+    session: Session,
+    data: bytes,
+    filename: str,
+    link: str,
+    background: BackgroundTasks,
+    verify: bool = False,
 ) -> dict[str, Any]:
     """One file read through Stage A and every verification route, sealed for this student.
 
@@ -792,7 +807,7 @@ async def _read_upload(
     """
     given = (link.strip(),) if link.strip() else ()
 
-    def read_the_page() -> tuple[Extraction, str, Any, DocumentVerification]:
+    def read_the_page() -> tuple[Extraction, str, Any, DocumentVerification, tuple[str, str]]:
         """Everything about the file that needs no browser: parse, read, decode, ask."""
         extraction = extract(data, filename=filename, cache=_cache)
         text = _printed_text(data)
@@ -810,9 +825,11 @@ async def _read_upload(
         checked = check_issuer(
             verify_extraction(extraction, addresses, qr_urls=found.urls, given_urls=given)
         )
-        return extraction, text, found, checked
+        # Where the certificate itself says it is verified - its QR code, or an
+        # address printed as text - for a site the registry does not know.
+        return extraction, text, found, checked, document_portal(addresses, found.urls)
 
-    extraction, text, found, checked = await _heavy(read_the_page)
+    extraction, text, found, checked, (portal, portal_source) = await _heavy(read_the_page)
     codes, payloads = found.urls, found.payloads
     # Five stages, each doing what the one before it cannot. `verify_extraction`
     # decides offline what is checkable and builds the address - or takes the one in
@@ -863,7 +880,19 @@ async def _read_upload(
     # discovery agent found and the Internal Team approved. And where it has none,
     # the agent can go and look - after this response, so the student waits for none
     # of it, and at most once a week per issuer. Both are off unless switched on.
-    provenance = await check_with_approved_recipe(provenance, extraction)
+    provenance = await check_with_approved_recipe(provenance, extraction, portal=portal)
+    # A run started at upload has since kept its picture of the issuer's answer.
+    provenance = with_discovered_picture(provenance, extraction, earlier)
+    ran_now = False
+    if verify and verify_can_discover(provenance, extraction, portal):
+        provenance = await verify_by_discovery(
+            provenance,
+            extraction,
+            portal=portal,
+            source=portal_source,
+            student_id=session.subject_id,
+        )
+        ran_now = True
     if provenance.capture is not None and provenance.capture is not earlier:
         store.stage_capture(session.subject_id, extraction.document_id, provenance.capture)
     # A barcode no issuer lets anyone look up - GATE's Code 39 of the enrollment ID -
@@ -871,15 +900,16 @@ async def _read_upload(
     # what the page prints, and a difference is left for a person
     # (src/verification/barcodes.py). Never a verdict, never a tier.
     provenance = compare_barcodes(provenance, extraction, found.barcodes, text)
-    if should_discover(provenance, extraction):
+    if not ran_now and should_discover(provenance, extraction, portal):
         background.add_task(
             discover_in_background,
-            extraction.value("organization") or "",
+            issuer_for(extraction, portal),
             extraction.value("verification_id") or "",
             extraction.value("holder_name") or "",
             codes[0] if codes else None,
             session.subject_id,
             extraction.document_id,
+            portal if portal_source == "printed" else None,
         )
     signature_checked = signed is not None and signed.outcome is SignatureOutcome.CHECKS
     held = _HeldReading(
@@ -2708,7 +2738,9 @@ async def check_held_page(
     if held is None:
         raise HTTPException(status_code=404, detail="That page is no longer held.")
 
-    reading = await _read_upload(session, held.body, held.label, given.link, background)
+    reading = await _read_upload(
+        session, held.body, held.label, given.link, background, verify=True
+    )
     if reading.get("document_id") != document_id:  # pragma: no cover - same bytes, same id
         raise HTTPException(status_code=409, detail="That page could not be read again.")
     store.adopt_capture(nomination_id, session.subject_id, document_id)

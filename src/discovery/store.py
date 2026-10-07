@@ -289,6 +289,56 @@ def approved_for(issuer_name: str) -> StoredRecipe | None:
     return _row(row) if row else None
 
 
+def usable_for_portal(portal_domain: str) -> StoredRecipe | None:
+    """The method to use on a portal a certificate itself names, or None.
+
+    Approved first. Failing that, a candidate whose sandbox passed - its control run
+    showed no name for a made-up identifier and its real run showed the holder's -
+    because the certificate pointing at the portal is the issuer's own claim that
+    it verifies there, the same trust a QR code gets. Failing that, a run that found
+    a login wall, so a document can say why nothing could be checked. Never a
+    rejected method, and never one found only by search.
+    """
+    domain = (portal_domain or "").strip().lower()
+    if not domain:
+        return None
+    rows = (
+        _connection()
+        .execute(
+            """
+            SELECT * FROM discovered_recipes
+            WHERE portal_domain = ? AND status IN (?, ?, ?)
+            ORDER BY created_at DESC
+            """,
+            (
+                domain,
+                RecipeStatus.APPROVED.value,
+                RecipeStatus.CANDIDATE.value,
+                RecipeStatus.NEEDS_PERSON.value,
+            ),
+        )
+        .fetchall()
+    )
+    stored = [_row(row) for row in rows]
+    approved = [item for item in stored if item.status is RecipeStatus.APPROVED]
+    passed = [
+        item
+        for item in stored
+        if item.status is RecipeStatus.CANDIDATE
+        and item.sandbox_success
+        and item.source in ("qr", "printed")
+    ]
+    walled = [
+        item
+        for item in stored
+        if item.parsed_recipe is not None and item.parsed_recipe.is_login_gated
+    ]
+    for group in (approved, passed, walled):
+        if group:
+            return group[0]
+    return None
+
+
 def recently_tried(issuer_name: str, since_iso: str) -> bool:
     """True when this issuer already has a run on record since a moment."""
     row = (

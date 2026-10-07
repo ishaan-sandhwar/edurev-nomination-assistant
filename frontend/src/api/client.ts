@@ -721,10 +721,15 @@ export async function extractDocument(
      it only on the issuer's own domains, and only when it is shaped like one
      certificate's page there. */
   link?: string,
+  /* The Verify button: a certificate naming a verification site the portal has not
+     used before is checked there before the answer comes back, which can take a
+     minute (src/discovery/use.py). */
+  verify = false,
 ): Promise<ExtractionResult> {
   const form = new FormData();
   form.append("file", file);
   if (link) form.append("link", link);
+  if (verify) form.append("verify", "true");
 
   let response: Response;
   try {

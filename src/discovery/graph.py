@@ -2,7 +2,7 @@
 
 ::
 
-    START ──route_entry──► inspect_dom            (the document printed a QR address)
+    START ──route_entry──► inspect_dom            (the document printed a QR or text address)
       │                     search_for_portal      (no QR address, an issuer name to search)
       │                     human_review           (neither)
     search_for_portal ─► inspect_dom | human_review
@@ -13,10 +13,12 @@
     persist_recipe ────► END   saved as a *candidate* for the Internal Team
     human_review ──────► END   saved as *needs a person* when there is anything to keep
 
-**A QR address skips the search.** An address the document itself printed is the
-issuer's own claim about where it verifies; searching the web for a portal when
-one is in hand only adds a less trustworthy source. Search runs only when there
-is no QR address and there is an issuer name to search for.
+**An address on the document skips the search.** An address the document itself
+printed - in its QR code, or as text ("Verify at https://www.pickl.ai/verify-
+certificate") - is the issuer's own claim about where it verifies; searching the
+web for a portal when one is in hand only adds a less trustworthy source. Search
+runs only when the document names no address and there is an issuer name to search
+for.
 
 Every dependency - search, browser, synthesizer, DNS - is passed in, so the graph
 runs in tests with no network and no browser, and the same graph runs in the server.
@@ -52,10 +54,17 @@ logger = logging.getLogger(__name__)
 
 # ------------------------------------------------------------------- routing
 
+# Where a portal address came from, as the notes say it.
+SOURCE_WORDS = {
+    "qr": "from the QR code",
+    "printed": "from the address printed on the certificate",
+    "search": "from search",
+}
+
 
 def route_entry(state: DiscoveryState) -> str:
-    """QR address → inspect it directly; else an issuer name → search; else a person."""
-    if (state.get("qr_url") or "").strip():
+    """An address on the document → inspect it; else an issuer name → search; else a person."""
+    if (state.get("qr_url") or "").strip() or (state.get("printed_url") or "").strip():
         return "inspect_dom"
     if (state.get("issuer_name") or "").strip():
         return "search_for_portal"
@@ -130,9 +139,10 @@ def build_graph(
 
     async def inspect_dom(state: DiscoveryState) -> dict[str, Any]:
         """Screen the address, load the page, and keep its form structure."""
-        from_qr = not state.get("portal_url")
-        url = (state.get("portal_url") or state.get("qr_url") or "").strip()
-        source = "qr" if from_qr else (state.get("source") or "search")
+        searched = (state.get("portal_url") or "").strip()
+        qr = (state.get("qr_url") or "").strip()
+        url = searched or qr or (state.get("printed_url") or "").strip()
+        source = (state.get("source") or "search") if searched else ("qr" if qr else "printed")
         domain = registrable_domain(host_of(url))
 
         problem = await asyncio.to_thread(address_problem, url, resolver)
@@ -166,10 +176,9 @@ def build_graph(
             }
 
         injection = bool(detect_instruction_patterns(visible_text(page.html), where="portal page"))
-        notes = [
-            f"Read the portal page on {domain} "
-            f"({'from the QR code' if from_qr else 'from search'})."
-        ]
+        notes = [f"Read the portal page on {domain} ({SOURCE_WORDS.get(source, source)})."]
+        if page.revealed_by:
+            notes.append("Its certificate number box appeared after pressing a tab on the page.")
         if page.is_login_gated:
             notes.append("The portal appears to require an account login to view certificates.")
         if injection:
@@ -185,6 +194,7 @@ def build_graph(
             "injection_suspected": injection,
             "portal_screenshot": page.screenshot_bytes,
             "is_login_gated": page.is_login_gated,
+            "reveal_selector": page.revealed_by,
             "notes": notes,
         }
 
@@ -194,6 +204,7 @@ def build_graph(
             issuer_name=state.get("issuer_name") or "",
             portal_url=state.get("portal_url") or "",
             dom=state.get("dom_snapshot") or "",
+            reveal_selector=state.get("reveal_selector") or "",
         )
         if result.recipe is None:
             return {
@@ -294,7 +305,11 @@ def build_graph(
 
 
 def initial_state(
-    issuer_name: str, certificate_id: str = "", candidate_name: str = "", qr_url: str | None = None
+    issuer_name: str,
+    certificate_id: str = "",
+    candidate_name: str = "",
+    qr_url: str | None = None,
+    printed_url: str | None = None,
 ) -> DiscoveryState:
     """The state a run starts from."""
     return {
@@ -302,6 +317,7 @@ def initial_state(
         "certificate_id": certificate_id.strip(),
         "candidate_name": candidate_name.strip(),
         "qr_url": (qr_url or "").strip() or None,
+        "printed_url": (printed_url or "").strip() or None,
         "portal_url": None,
         "dom_snapshot": None,
         "synthesized_recipe": None,
@@ -320,6 +336,7 @@ async def discover(
     candidate_name: str = "",
     qr_url: str | None = None,
     *,
+    printed_url: str | None = None,
     graph: Any | None = None,
 ) -> DiscoveryState:
     """Run the agent once with the free web search, the real browser and the rules."""
@@ -329,5 +346,5 @@ async def discover(
         synthesizer=RuleSynthesizer(),
     )
     return await compiled.ainvoke(
-        initial_state(issuer_name, certificate_id, candidate_name, qr_url)
+        initial_state(issuer_name, certificate_id, candidate_name, qr_url, printed_url)
     )

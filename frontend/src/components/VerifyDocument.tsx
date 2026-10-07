@@ -158,7 +158,8 @@ export function VerifyDocument({
             <p className="verify__done-title">⏳ Checking with the issuer…</p>
             <p>
               Reading the QR code, looking the ID up and opening the issuer&rsquo;s page.
-              This can take a few seconds.
+              On a site the portal has not used before it first finds where the number
+              goes and types it in, which can take a minute.
             </p>
           </div>
         ) : !waiting ? (
