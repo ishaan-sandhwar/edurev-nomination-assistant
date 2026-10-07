@@ -566,6 +566,7 @@ export function updateNomination(
   body: {
     category: string;
     title: string;
+    description: string;
     payload: unknown;
     identity: Partial<Identity>;
     student_note: string;
@@ -636,6 +637,9 @@ export function draftClaim(
 export function createNomination(body: {
   category: string;
   title: string;
+  /* The claim's description. Its own field, like the note: the server writes it
+     into the saved payload, which is sealed and is not the student's to write. */
+  description: string;
   payload: unknown;
   identity: Partial<Identity>;
   student_note: string;

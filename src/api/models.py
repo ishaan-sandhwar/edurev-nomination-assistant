@@ -26,6 +26,10 @@ from src.workflow.grant import CA_COUNT, MAX_COURSE_CHARS
 from src.workflow.identity import StudentIdentity
 from src.workflow.models import Action, Role
 
+# The claim's description, as the student types it or keeps the drafted one. The
+# same cap where it is evaluated (/api/prepare) and where it is saved with a draft.
+MAX_CLAIM_DESCRIPTION_CHARS = 5000
+
 
 class ProfileIn(BaseModel):
     """The student's academic standing.
@@ -60,7 +64,7 @@ class AchievementIn(BaseModel):
 
     category: Category
     title: str = Field(default="", max_length=300)
-    description: str = Field(default="", max_length=5000)
+    description: str = Field(default="", max_length=MAX_CLAIM_DESCRIPTION_CHARS)
     student_note: str = Field(default="", max_length=MAX_NOTE_CHARS)
 
     revenue_amount_inr: float | None = Field(default=None, ge=0)
@@ -296,6 +300,12 @@ class NominationRequest(BaseModel):
 
     category: Category
     title: str = Field(default="", max_length=300)
+    # The claim's description, beside the title rather than inside ``payload``. The
+    # payload is the prepared result and is sealed; this is the student's own text,
+    # so the save route writes it into the payload itself (portal._description_into).
+    # Before it travelled, nothing kept it: a reopened draft drafted it again from
+    # the pages - or left it empty - and no reviewer ever read it.
+    description: str = Field(default="", max_length=MAX_CLAIM_DESCRIPTION_CHARS)
     payload: dict = Field(default_factory=dict)
     identity: IdentityIn = Field(default_factory=lambda: IdentityIn())
 

@@ -49,9 +49,11 @@ READING = "extract"
 
 # Keys of the saved payload that are not part of the prepared result: the pages'
 # readings (each sealed on its own), the seal itself, the note, which the save
-# route rewrites from its own three checked fields (portal._note_into), and the
-# reasons a page was not checked, rewritten the same way (portal._reasons_into).
-PREPARED_UNSEALED = frozenset({"evidence", SEAL_KEY, "note", "not_checked"})
+# route rewrites from its own three checked fields (portal._note_into), the
+# reasons a page was not checked, rewritten the same way (portal._reasons_into),
+# and the claim's description, written from the save's own field
+# (portal._description_into).
+PREPARED_UNSEALED = frozenset({"evidence", SEAL_KEY, "note", "not_checked", "description"})
 # Keys of a page's reading the browser sets or refreshes after the upload.
 READING_UNSEALED = frozenset(
     {SEAL_KEY, "attached_for", "student_label", "research", "suggested_categories"}

@@ -1396,6 +1396,25 @@ def _reasons_into(
     return written
 
 
+# Where a saved draft keeps the claim's description. The reviewer's page reads it
+# from here, and a reopened draft puts it back into the form.
+DESCRIPTION_KEY = "description"
+
+
+def _description_into(payload: dict[str, Any], description: str) -> dict[str, Any]:
+    """The payload with the claim's description, as the student left it, written in.
+
+    Written from the request's own field, never taken from inside ``payload``, the
+    same as the note and the reasons: a value arriving in the payload is dropped.
+    Nothing is written when the student left the box empty.
+    """
+    written = {key: value for key, value in payload.items() if key != DESCRIPTION_KEY}
+    text = description.strip()
+    if text:
+        written[DESCRIPTION_KEY] = text
+    return written
+
+
 # The checklist row a page was attached against, as the browser labels it: a
 # checklist code such as ACHIEVEMENT_CERTIFICATE.
 ATTACHED_FOR_SHAPE = re.compile(r"[A-Z0-9_]{1,64}")
@@ -1509,7 +1528,10 @@ def create_nomination(
     """Save a prepared draft. A draft is not a submission (design rules §2, rule 3)."""
     original, english = _confirmed_note(request)
     _checked_payload(session, request, http)
-    payload = _reasons_into(_note_into(request, original, english), request.not_checked)
+    payload = _description_into(
+        _reasons_into(_note_into(request, original, english), request.not_checked),
+        request.description,
+    )
 
     try:
         record = get_store().create(
@@ -2133,7 +2155,10 @@ def update_nomination(
     held = {item.document_id for item in store.list_evidence(nomination_id)}
     request, trusted = _with_held_readings(request, record, held)
     _checked_payload(session, request, http, trusted=trusted)
-    payload = _reasons_into(_note_into(request, original, english), request.not_checked)
+    payload = _description_into(
+        _reasons_into(_note_into(request, original, english), request.not_checked),
+        request.description,
+    )
 
     try:
         updated = store.update_draft(

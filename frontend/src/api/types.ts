@@ -242,6 +242,10 @@ export interface PrepareResponse {
   /* Why a document the issuer's site could check was not checked, in the student's
      words, by document id. Written by the server from the save's own field. */
   not_checked?: Record<string, NotCheckedEntry>;
+  /* The claim's description as the student saved it. Written by the server from
+     the save's own field; absent when the box was left empty, and on a draft saved
+     before 8 October 2026. */
+  description?: string;
   verification_points?: CheckPoint[];
   disclaimer: string;
 }

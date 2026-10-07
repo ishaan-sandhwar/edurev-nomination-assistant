@@ -98,6 +98,11 @@ const OTHER_COURSE = "__other__";
 
 const DEBOUNCE_MS = 220;
 
+/* The server's cap on a claim's description (MAX_CLAIM_DESCRIPTION_CHARS in
+   src/api/models.py). Held at the box, so a long one stops at the limit rather
+   than failing the save. */
+const MAX_DESCRIPTION_CHARS = 5000;
+
 /* The form opens on the Student Start Hub with no category pre-selected.
    Pre-selecting NPTEL confused students who were claiming other categories
    (like GATE attendance benefits, research papers, patents, or hackathons).
@@ -898,6 +903,7 @@ export function StudentPortal({
       const body = {
         category: achievement.category,
         title: achievement.title || "Untitled nomination",
+        description: achievement.description ?? "",
         /* `evidence` rides along in the payload so the reviewer sees the values
            that were read and the issuer link for each document, beside the page
            itself. Without it they get pages with no reading and no link. */
@@ -1001,13 +1007,17 @@ export function StudentPortal({
 
   /* A draft back in the student's hands - reopened after the Committee returned
      it, or saved and not yet submitted - opened in the Prepare form. What the
-     draft stored comes back: its category, title, note and the readings of the
-     pages it holds. What it did not store (the description, a claim detail) is
-     drafted again from the pages, exactly as on a first upload. */
+     draft stored comes back: its category, title, description, note and the
+     readings of the pages it holds. What it did not store (a claim detail, or the
+     description of a draft saved before 8 October 2026) is drafted again from the
+     pages, exactly as on a first upload. A saved description is the student's and
+     is never drafted over: it used to be, and where the pages named nothing the
+     box came back empty. */
   function editDraft(detail: NominationDetail): void {
     const payload = (detail.payload ?? {}) as Partial<PrepareResponse>;
     const held = payload.evidence ?? [];
     const note = payload.note;
+    const description = payload.description ?? "";
     const first = held.find((item) => item.research?.pick);
     setEvidence(held);
     setFiles([]);
@@ -1017,10 +1027,11 @@ export function StudentPortal({
       ...startingClaim(first?.research, first?.suggested_categories),
       category: detail.category,
       title: detail.title,
+      description,
       student_note: note?.original ?? note?.text ?? "",
     });
     setTitleEdited(true);
-    setDescriptionEdited(false);
+    setDescriptionEdited(description.trim() !== "");
     setNoteEnglish(note?.text ?? "");
     setNoteClaims(note?.claims ?? []);
     setNoteConfirmed(Boolean(note?.text));
@@ -1220,6 +1231,7 @@ export function StudentPortal({
               <textarea
                 className="field__input field__input--area"
                 rows={4}
+                maxLength={MAX_DESCRIPTION_CHARS}
                 value={achievement.description ?? ""}
                 onChange={(event) => {
                   setDescriptionEdited(event.target.value.trim() !== "");
