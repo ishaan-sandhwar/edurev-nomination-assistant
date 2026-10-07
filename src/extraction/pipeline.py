@@ -235,6 +235,16 @@ def collapse_whitespace(text: str) -> str:
     return _LINE_BREAKS.sub("\n", _HORIZONTAL_SPACE.sub(" ", text))
 
 
+# "In recognition of successfully participating in Algo Arena 2.0, a 2-day coding
+# competition": a competition's certificate names its event after the taking part,
+# not after "course". The title read this way says it was taking part -
+# "Participation in Algo Arena 2.0" - so neither the student, the reviewer nor the
+# research engine reads it as a course completed or a place won.
+TAKING_PART_ROLE = (
+    r"\bparticipat(?:ing|ed|ion)\s+in[\s:]{1,4}(?:the\s+)?(" + _TITLE_CHAR + r"{3,80})"
+)
+TAKING_PART_PREFIX = "Participation in "
+
 GENERIC_PATTERNS: dict[str, tuple[str, ...] | str] = {
     # Read so there is something to cross-match; never so anything is concluded
     # from it. The award phrases are the ones that appear across issuers rather
@@ -288,8 +298,12 @@ GENERIC_PATTERNS: dict[str, tuple[str, ...] | str] = {
     ),
     "verification_id": (
         # Certificate ID or verification code: the credential's own identifier, so it
-        # wins over any other number the page prints.
-        r"(?:certificate (?:no|number|id)|verification (?:code|id))[:\s]{1,4}([A-Za-z0-9\-]{6,})",
+        # wins over any other number the page prints. "Certificate Number - LPUAIQD..."
+        # puts a dash where most put a colon (7 October 2026).
+        (
+            r"(?:certificate (?:no|number|id)|verification (?:code|id))[:\s\-–—]{1,4}"
+            r"([A-Za-z0-9][A-Za-z0-9\-]{5,})"
+        ),
         # Form layout: Enrollment ID on one line, followed by (Enrollment ID / Roll No) on next line
         r"([A-Za-z0-9\-]{5,25})\s*\n?\s*\((?:enrollment\s+id|roll\s+(?:no|number)|registration\s+(?:no|number)|application\s+(?:no|number))\)",
         # Labelled enrollment / roll / application number. A bare "Registration No:"
@@ -328,6 +342,8 @@ GENERIC_PATTERNS: dict[str, tuple[str, ...] | str] = {
             r"(?:\s+(?:name|title))?[:\s]{1,4}(" + _TITLE_CHAR + r"{4,80})"
         ),
         r"\b(?:examination|subject|paper)[:\s]{1,4}(" + _TITLE_CHAR + r"{3,60})",
+        # Last, so a page naming a course or a position keeps that.
+        TAKING_PART_ROLE,
     ),
     # The `[A-Z]` here was doing nothing: these patterns are searched with
     # re.IGNORECASE, which made it match any letter, and a certificate carrying
@@ -405,6 +421,45 @@ def is_payment_receipt(text: str) -> bool:
     if not any(marker in lowered for marker in RECEIPT_MARKERS):
         return False
     return classify(text) is DocumentType.UNRECOGNISED
+
+
+# What a certificate calls itself when it is not a course's: "Certificate of
+# Participation" from a coding competition, "of Merit", "of Excellence". Kept out of
+# TYPE_MARKERS for the reason the receipt markers are - that table is the measured
+# baseline - and consulted only once it and the trained model have both typed the
+# page as nothing (`is_titled_certificate`). Until 7 October 2026 such a page came
+# back unrecognised, and its checklist row said a person would read it.
+CERTIFICATE_TITLE_WORDS: tuple[str, ...] = (
+    "participation",
+    "merit",
+    "excellence",
+    "appreciation",
+    "recognition",
+    "achievement",
+    "accomplishment",
+    "completion",
+    "distinction",
+    "honour",
+    "honor",
+)
+
+
+def is_titled_certificate(text: str) -> bool:
+    """Whether a page titles itself "Certificate of" an award: participation, merit...
+
+    Compared with every space and mark taken out, because OCR runs a title's spaced
+    capitals together - "CERTIFICATE / -OFPARTICIPATION" on a coding competition's
+    certificate - and a title whose words touch is still its title. Only the whole
+    phrase counts: a page that says "certificate" somewhere is not called one.
+    """
+    squashed = re.sub(r"[^a-z]", "", text.lower())
+    return any(f"certificateof{word}" in squashed for word in CERTIFICATE_TITLE_WORDS)
+
+
+def is_participation_certificate(text: str) -> bool:
+    """Whether a page titles itself a certificate of participation, however OCR spaced it."""
+    squashed = re.sub(r"[^a-z]", "", text.lower())
+    return "certificateofparticipation" in squashed or "participationcertificate" in squashed
 
 
 def _first_position(text: str, markers: tuple[str, ...]) -> int:
@@ -530,6 +585,31 @@ def read_pdf_text(data: bytes) -> tuple[str, int]:
     return "\n".join(pages).strip(), total
 
 
+# The program a PDF names as its maker, as a reviewer is shown it: printable
+# characters only and short, because the field is whatever the file's author wrote.
+_MAKER_CHARACTERS = re.compile(r"[^A-Za-z0-9 .,()+&/\-]")
+MAX_MAKER_CHARS = 60
+
+
+def pdf_made_with(data: bytes) -> str:
+    """The program a PDF names as its maker ("Adobe Illustrator 30.8 (Windows)"), or ""."""
+    try:
+        import pdfplumber
+
+        with pdfplumber.open(io.BytesIO(data)) as document:
+            info = document.metadata or {}
+    except Exception:  # noqa: BLE001 - a maker that cannot be read is simply not named
+        return ""
+    for key in ("Creator", "Producer"):
+        raw = info.get(key)
+        if isinstance(raw, bytes):
+            raw = raw.decode("latin-1", errors="replace")
+        named = " ".join(_MAKER_CHARACTERS.sub(" ", str(raw or "")).split())[:MAX_MAKER_CHARS]
+        if named:
+            return named
+    return ""
+
+
 def classify(text: str) -> DocumentType:
     """Identify what a document is from its wording.
 
@@ -581,6 +661,8 @@ def classify_page(text: str):
     document_type = classify(text)
     if is_payment_receipt(text):
         document_type = DocumentType.PAYMENT_RECEIPT
+    elif document_type is DocumentType.UNRECOGNISED and is_titled_certificate(text):
+        document_type = DocumentType.MOOC_CERTIFICATE
     route = ROUTE_ABSTAINED if document_type is DocumentType.UNRECOGNISED else ROUTE_KEYWORD
     return TypeDecision(document_type, route, 1.0 if route == ROUTE_KEYWORD else 0.0)
 
@@ -656,6 +738,8 @@ def read_generic(text: str, decision=None) -> dict[str, tuple[str, float, str]]:
             if value:
                 if name == "role":
                     value = clean_role(value)
+                    if pattern == TAKING_PART_ROLE and value:
+                        value = TAKING_PART_PREFIX + value
                 elif name in ("start_date", "end_date"):
                     value = tidy_date(value)
                 else:
@@ -855,15 +939,24 @@ def extract(
         extraction = quarantine(extraction, reason="the document addresses its reader")
     # The same holds for a picture whose own label says an AI tool drew it: the
     # name, the issuer and the date on it were drawn too, so each is shown for
-    # checking against the issuer rather than used as read.
-    if marks:
+    # checking against the issuer rather than used as read. Not so for a PDF whose
+    # label belongs to a picture inside it and whose values came from its own text
+    # layer: those words are the PDF's text, not something the picture shows.
+    from_text_layer = extraction.route in (ExtractionRoute.TEXT_LAYER, ExtractionRoute.REGISTRY)
+    picture_in_pdf = verdict.is_pdf and bool(marks) and all(mark.is_picture for mark in marks)
+    if marks and not (picture_in_pdf and from_text_layer):
         extraction = quarantine(extraction, reason=AI_MADE_REASON)
 
     values = {item.name: item.value for item in extraction.fields}
     flags.extend(check_sanity_bounds(values, where=label))
     flags.extend(
         ai_mark_flags(
-            marks, printed=values.get("end_date") or values.get("start_date"), where=label
+            marks,
+            printed=values.get("end_date") or values.get("start_date"),
+            where=label,
+            inside_pdf=verdict.is_pdf,
+            pdf_made_with=pdf_made_with(data) if picture_in_pdf else "",
+            text_layer=from_text_layer,
         )
     )
 

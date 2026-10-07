@@ -65,6 +65,24 @@ def _get_engine():
     return _engine
 
 
+def upright(image):
+    """The picture the way a person sees it, turned by its EXIF orientation.
+
+    A phone stores a portrait photo's pixels on their side and writes into the file
+    which way to turn them. Read as stored, a certificate photographed upright
+    reaches OCR sideways: on 7 October 2026 a coding competition's certificate read
+    that way gave 108 characters instead of 262 and was typed as an NGO certificate.
+    A tag that cannot be applied leaves the picture as it is rather than losing it.
+    """
+    from PIL import ImageOps
+
+    try:
+        return ImageOps.exif_transpose(image)
+    except Exception as error:  # noqa: BLE001 - a broken tag is no reason to lose the page
+        logger.info("Could not apply the photo's orientation: %s", error)
+        return image
+
+
 def read_image(data: bytes) -> tuple[str, float]:
     """OCR one image. Returns the text and the mean confidence over its lines."""
     if not available():
@@ -75,7 +93,7 @@ def read_image(data: bytes) -> tuple[str, float]:
 
     try:
         with Image.open(io.BytesIO(data)) as image:
-            frame = numpy.array(image.convert("RGB"))
+            frame = numpy.array(upright(image).convert("RGB"))
     except Exception as error:
         logger.warning("Could not open the image for OCR: %s", error)
         return "", 0.0
@@ -176,7 +194,7 @@ def read_enlarged(data: bytes, kind: str) -> tuple[str, float] | None:
                 document.close()
         else:
             with Image.open(io.BytesIO(data)) as image:
-                page_image = image.convert("RGB")
+                page_image = upright(image).convert("RGB")
     except Exception as error:  # a file the first pass could read should not fail here
         logger.warning("Could not prepare the page for an enlarged OCR pass: %s", error)
         return None

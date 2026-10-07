@@ -40,6 +40,7 @@ from typing import Final
 
 from src.eligibility.constants import MIN_CGPA
 from src.eligibility.matrices import GradeUpCategory, grade_up_benefit
+from src.extraction.pipeline import TAKING_PART_PREFIX, is_participation_certificate
 from src.extraction.schema import (
     DOCUMENT_TYPE_LABELS,
     DocumentType,
@@ -871,6 +872,53 @@ def _receipt_finding(
     )
 
 
+def _takes_part(extraction: Extraction, page: str) -> bool:
+    """Whether a certificate is for taking part in an event, by its title or its own words."""
+    role = extraction.value("role") or ""
+    return role.startswith(TAKING_PART_PREFIX) or is_participation_certificate(page)
+
+
+# What a certificate of participation would need to count, in the Manual's terms.
+PARTICIPATION_RAISE = (
+    "Grade Upgradation counts a 1st, 2nd or 3rd position in a competition or hackathon; "
+    "a certificate of that position, if there is one, is what it reads."
+)
+
+
+def _participation_finding(extraction: Extraction, base: SuggestionSet) -> Finding:
+    """A certificate for taking part in an event: read, and no category opened for it.
+
+    The credential routes assume a course - Recognition of Prior Learning, NPTEL, a
+    certification's grade-up - and opened the form on Recognition of Prior Learning
+    for a coding competition's certificate of participation (7 October 2026). The
+    page cannot say which benefit taking part earns, if any: the Manual grants no
+    grade-up for taking part alone (docs/criteria.md §8), and the author's reading is
+    that the 10% Attendance Benefit is for nationally or globally known events, not
+    every contest. So nothing is picked and the student chooses; the reviewer decides.
+    """
+    role = extraction.value("role") or ""
+    facts = [Fact("What it is", "Certificate of participation", FactSource.DOCUMENT)]
+    if role:
+        facts.append(Fact("For", role, FactSource.DOCUMENT))
+    event = role.removeprefix(TAKING_PART_PREFIX)
+    return Finding(
+        document_id=extraction.document_id,
+        headline=(
+            f"Certificate of participation - {event}" if event else "Certificate of participation"
+        ),
+        kind=DocumentType.MOOC_CERTIFICATE.value,
+        kind_label="Certificate of participation",
+        facts=tuple(facts),
+        # Nothing to rank: the wording ranking would offer the course categories
+        # every certificate resembles.
+        ranking=SuggestionSet(document_id=extraction.document_id, method=base.method),
+        pick=None,
+        raises=(PARTICIPATION_RAISE,),
+        status=ResearchStatus.COMPLETE,
+        note=NOTE,
+    )
+
+
 def _raises(
     pick: Pick | None, kind: CredentialKind, profile: CredentialProfile | None, cgpa: float | None
 ) -> list[str]:
@@ -943,6 +991,13 @@ def research(
 
     if document_type is DocumentType.PAYMENT_RECEIPT:
         return _receipt_finding(extraction, text, base, catalogue)
+    if (
+        document_type is DocumentType.MOOC_CERTIFICATE
+        and _takes_part(extraction, page)
+        and catalogue.match(page) is None
+        and mooc_list.match(page) is None
+    ):
+        return _participation_finding(extraction, base)
 
     is_certificate = document_type is DocumentType.MOOC_CERTIFICATE or (
         document_type is DocumentType.UNRECOGNISED and catalogue.match(page) is not None

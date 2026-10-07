@@ -37,7 +37,7 @@ from dataclasses import dataclass
 
 from config import DocTypeConfig
 from src.extraction.pipeline import classify as classify_by_keyword
-from src.extraction.pipeline import exam_form_type, is_payment_receipt
+from src.extraction.pipeline import exam_form_type, is_payment_receipt, is_titled_certificate
 from src.extraction.schema import DocumentType
 
 logger = logging.getLogger(__name__)
@@ -217,6 +217,10 @@ def classify_document(text: str) -> TypeDecision:
         return TypeDecision(by_keyword, ROUTE_KEYWORD, 1.0)
     if is_payment_receipt(text):
         return TypeDecision(DocumentType.PAYMENT_RECEIPT, ROUTE_KEYWORD, 1.0)
+    if is_titled_certificate(text):
+        # "Certificate of Participation" and its kind, which neither the table nor
+        # the checkpoint was built on: a competition's certificate is a certificate.
+        return TypeDecision(DocumentType.MOOC_CERTIFICATE, ROUTE_KEYWORD, 1.0)
 
     return TypeDecision(DocumentType.UNRECOGNISED, ROUTE_ABSTAINED, 0.0)
 

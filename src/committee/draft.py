@@ -31,6 +31,7 @@ from src.committee import local_polish
 from src.committee.polish import ungrounded
 from src.eligibility.constants import CATEGORY_LABELS
 from src.extraction.exams import EXAM_DOCUMENT_TYPES
+from src.extraction.pipeline import TAKING_PART_PREFIX
 from src.schemas import Category
 
 logger = logging.getLogger(__name__)
@@ -248,7 +249,13 @@ def template(category: Category, readings: list[Reading]) -> ClaimDraft:
         issuer = _field(reading, "issuing_authority") or _field(reading, "organization")
         if not subject and not issuer:
             continue
-        kind = DOCUMENT_LABELS.get(reading.document_type, "document")
+        # A certificate of taking part is not a course's: its title already says what
+        # it was ("Participation in Algo Arena 2.0").
+        kind = (
+            "certificate"
+            if subject.startswith(TAKING_PART_PREFIX)
+            else DOCUMENT_LABELS.get(reading.document_type, "document")
+        )
         title = subject or f"{CATEGORY_LABELS.get(category, category.value)} - {issuer}"
         sentence = kind[0].upper() + kind[1:]
         if subject:

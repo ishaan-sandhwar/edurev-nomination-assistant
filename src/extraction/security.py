@@ -30,6 +30,7 @@ says so. It says: a human should look at this page.
 from __future__ import annotations
 
 import re
+import zlib
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -133,6 +134,10 @@ def validate_upload(data: bytes, declared_name: str = "") -> UploadVerdict:
 # What a file carries
 # --------------------------------------------------------------------------
 
+# How an embedded file is described; a Content Credentials record is not counted
+# as one (``_carries_another_file``).
+SECOND_FILE = "a second file carried inside this one"
+
 # Structures a PDF uses to make something happen, rather than to show something.
 #
 # A certificate is a picture of a page. It has no reason to run a script, open a
@@ -150,7 +155,7 @@ PDF_ACTIVE_CONTENT: tuple[tuple[bytes, str], ...] = (
     (rb"/OpenAction(?![A-Za-z0-9#])", "an action that runs when the file is opened"),
     (rb"/AA(?![A-Za-z0-9#])", "an action that runs on its own"),
     (rb"/Launch(?![A-Za-z0-9#])", "a request to start another program"),
-    (rb"/EmbeddedFile(?![A-Za-z0-9#])", "a second file carried inside this one"),
+    (rb"/EmbeddedFile(?![A-Za-z0-9#])", SECOND_FILE),
     (rb"/RichMedia(?![A-Za-z0-9#])", "embedded media"),
     (rb"/GoToR(?![A-Za-z0-9#])", "a jump into another document"),
     (rb"/SubmitForm(?![A-Za-z0-9#])", "a request to send data somewhere"),
@@ -173,6 +178,49 @@ PDF_NAME_ESCAPE = re.compile(rb"#([0-9A-Fa-f]{2})")
 
 # Where a PDF keeps its bytes rather than its structure.
 PDF_STREAM_SPAN = re.compile(rb"stream\r?\n.*?endstream", re.DOTALL)
+
+
+# Content Credentials travel inside a PDF as an embedded file of their own type
+# (the C2PA PDF embedding): the record of how the file was made, which
+# src/extraction/ai_marks.py reads and reports. Counted here as well, one record
+# raised two warnings (7 October 2026). A file is let through only when it is
+# declared a manifest store AND its bytes open with a JUMBF box, so the label
+# cannot be put on some other file to hide it.
+C2PA_STORE_TYPE = re.compile(rb"/Subtype\s*/application/x-c2pa-manifest-store")
+EMBEDDED_FILE_TYPE = re.compile(rb"/EmbeddedFile(?![A-Za-z0-9#])")
+PDF_OBJECT = re.compile(rb"\d+\s+\d+\s+obj\b(.*?)\bendobj\b", re.DOTALL)
+STREAM_START = re.compile(rb"stream\r?\n")
+JUMBF_BOX = b"jumb"
+
+
+def _opens_with_a_jumbf_box(dictionary: bytes, after: bytes) -> bool:
+    """Whether a stream's bytes, decompressed if they are Flate, start with a JUMBF superbox."""
+    head = after[:65536]
+    if b"/FlateDecode" in dictionary:
+        try:
+            head = zlib.decompressobj().decompress(head, 64)
+        except zlib.error:
+            return False
+    return head[4:8] == JUMBF_BOX
+
+
+def _carries_another_file(data: bytes) -> bool:
+    """Whether the PDF embeds any file other than a Content Credentials record."""
+    for found in PDF_OBJECT.finditer(data):
+        body = found.group(1)
+        opening = STREAM_START.search(body)
+        dictionary = body[: opening.start()] if opening else body
+        names = PDF_NAME_ESCAPE.sub(lambda escape: bytes([int(escape.group(1), 16)]), dictionary)
+        if not EMBEDDED_FILE_TYPE.search(names):
+            continue
+        if (
+            opening is not None
+            and C2PA_STORE_TYPE.search(names)
+            and _opens_with_a_jumbf_box(names, body[opening.end() :])
+        ):
+            continue
+        return True
+    return False
 
 
 def _dictionaries_only(data: bytes) -> bytes:
@@ -209,6 +257,8 @@ def scan_active_content(data: bytes, kind: str, where: str = "") -> list[Flag]:
         for pattern, description in PDF_ACTIVE_CONTENT
         if re.search(pattern, structure)
     ]
+    if SECOND_FILE in found and not _carries_another_file(data):
+        found = [description for description in found if description != SECOND_FILE]
     if not found:
         return []
 

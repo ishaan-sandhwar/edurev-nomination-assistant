@@ -67,7 +67,12 @@ DEFAULT_CACHE_DIR = Path(os.environ.get("EXTRACTION_CACHE_DIR", ".cache/extracti
 # 14 - the label an AI image tool writes into a file is reported and holds every
 #      value for checking; a blank picture is said to be blank rather than sent to
 #      a person to read; "<Issuer> awards <Name> ... for <Title>" is read.
-READING_REVISION = 14
+# 15 - a page titled "Certificate of Participation" (of Merit, of Excellence...) is
+#      a certificate even where OCR ran the words together, and the event it was
+#      for is its title; a phone photo is turned upright by its EXIF orientation
+#      before OCR reads it.
+# 16 - that title says it was taking part: "Participation in Algo Arena 2.0".
+READING_REVISION = 16
 SCHEMA_DIGEST = hashlib.sha256(
     ("\x1f".join(SCHEMA_FIELDS) + f"\x1e{READING_REVISION}").encode("utf-8")
 ).hexdigest()[:8]

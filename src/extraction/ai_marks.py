@@ -84,6 +84,10 @@ _GENERATOR_INFO = b"\x74claim_generator_info"  # C2PA 2.x: a map with "name"
 _SOFTWARE_AGENT = b"\x6dsoftwareAgent"  # an action's tool, a string or a map
 _NAME = b"\x64name"
 _WHEN = b"\x64when"
+# The title of the thing the record was made for - "image.png" when ChatGPT made a
+# picture. A PDF that carries such a record was built around that picture.
+_TITLE = b"\x68dc:title"
+PICTURE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".avif", ".tif", ".tiff")
 # A CBOR tag 0 (date-time string) before the value of "when".
 _DATE_TAG = 0xC0
 
@@ -147,6 +151,13 @@ class AiMark:
     how: str
     made_at: datetime | None
     record: str  # "Content Credentials", "IPTC label" or "generation settings"
+    # What the record names as the thing it was made for ("image.png"), or "".
+    asset: str = ""
+
+    @property
+    def is_picture(self) -> bool:
+        """Whether the record says it was made for a picture rather than the whole file."""
+        return self.asset.lower().endswith(PICTURE_SUFFIXES)
 
     @property
     def tool(self) -> str:
@@ -252,8 +263,15 @@ def read_ai_marks(data: bytes) -> list[AiMark]:
         # a generator. Cameras and photo editors write Content Credentials too.
         if how or known:
             maker = (known or makers or ["an unnamed tool"])[0]
+            titles = _name_after(data, _TITLE)
             marks.append(
-                AiMark(made_by=maker, how=how, made_at=made_at, record="Content Credentials")
+                AiMark(
+                    made_by=maker,
+                    how=how,
+                    made_at=made_at,
+                    record="Content Credentials",
+                    asset=titles[0] if titles else "",
+                )
             )
     elif how:
         # The IPTC term on its own, in XMP: Google writes it on every Gemini image.
@@ -317,7 +335,13 @@ def _on(moment: datetime) -> str:
 
 
 def ai_mark_flags(
-    marks: list[AiMark], *, printed: str | None = None, where: str = ""
+    marks: list[AiMark],
+    *,
+    printed: str | None = None,
+    where: str = "",
+    inside_pdf: bool = False,
+    pdf_made_with: str = "",
+    text_layer: bool = False,
 ) -> list[Flag]:
     """One flag for the labels a file carries, worded for the student and the reviewer.
 
@@ -326,12 +350,24 @@ def ai_mark_flags(
     what settles it. The date the certificate prints is set beside the date the
     file was made when they are far apart - a comparison of two dates, not a
     conclusion.
+
+    A PDF carrying a record made for a picture was built around that picture -
+    on 7 October 2026 a datathon certificate made in Adobe Illustrator on a
+    background ChatGPT drew. "The file says it was made by an AI image tool" was
+    more than the file said, so such a PDF is described as what it is: a picture
+    inside it carries the label, the PDF names the program that made it, and its
+    words are the PDF's own text where they were read from its text layer.
     """
     if not marks:
         return []
     mark = marks[0]
     how = mark.how or "made or changed with an AI image tool"
-    parts = [f"The file says it was {how}."]
+    picture_in_pdf = inside_pdf and mark.is_picture
+    made = "the picture" if picture_in_pdf else "the file"
+    if picture_in_pdf:
+        parts = [f"A picture inside this PDF carries a label saying it was {how}."]
+    else:
+        parts = [f"The file says it was {how}."]
     if mark.made_by != "an AI image tool":
         named = f"It carries a label naming {mark.tool} as its maker"
         if mark.made_at is not None:
@@ -347,13 +383,25 @@ def ai_mark_flags(
         and (mark.made_at - issued).days > _DATE_GAP_DAYS
     ):
         parts.append(
-            f"The certificate prints {_on(issued)}, but the file was made on {_on(mark.made_at)}."
+            f"The certificate prints {_on(issued)}, but {made} was made on {_on(mark.made_at)}."
         )
-    parts.append(
-        "A real certificate run through an AI tool to sharpen or enlarge it carries "
-        "the same label, so check before relying on it: ask for the file the issuer "
-        "sent, or look the certificate up on the issuer's website."
-    )
+    if picture_in_pdf:
+        if pdf_made_with:
+            parts.append(f"The PDF names {pdf_made_with} as the program that made it.")
+        if text_layer:
+            parts.append(
+                "The words on the certificate are the PDF's own text, not part of that picture."
+            )
+        parts.append(
+            "Certificates are often designed on a background an AI tool drew, so the label "
+            "alone settles nothing: look the certificate up on the issuer's website."
+        )
+    else:
+        parts.append(
+            "A real certificate run through an AI tool to sharpen or enlarge it carries "
+            "the same label, so check before relying on it: ask for the file the issuer "
+            "sent, or look the certificate up on the issuer's website."
+        )
 
     return [
         Flag(
