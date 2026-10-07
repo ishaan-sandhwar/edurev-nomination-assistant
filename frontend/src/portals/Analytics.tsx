@@ -32,12 +32,15 @@ import type {
 import {
   Bars,
   ColumnChart,
+  Donut,
   Figure,
   Funnel,
   LineChart,
+  ScatterPlot,
   ShareBar,
   StackedBars,
   StatTile,
+  WordCloud,
 } from "../components/Charts";
 import { OUTCOME_SEGMENTS, SIGN, days, percent, type Segment } from "../components/chartKit";
 import { Overlay } from "../components/Overlay";
@@ -459,19 +462,6 @@ function Overview({
         <StatTile label="Days to a decision" value={top.median_days_to_decision ?? "—"} note="median" />
       </div>
 
-      <ShareBar
-        hero
-        label="submitted nominations, by where they stand"
-        segments={OUTCOME_SEGMENTS}
-        values={{
-          accepted: top.accepted,
-          in_review: top.in_review,
-          on_hold: top.on_hold,
-          returned: top.returned,
-          rejected: top.rejected,
-        }}
-        onPick={(key) => outcome(key)()}
-      />
 
       {needs > 0 && (
         <section className="panel analytics__attention" aria-labelledby="attention-title">
@@ -549,6 +539,39 @@ function Overview({
       )}
 
       <div className="analytics__grid">
+        {/* A whole in five parts, at a glance: a ring rather than another bar
+            (6 October 2026). The key carries every count and share. */}
+        <Figure
+          title="Where every nomination stands"
+          caption="Every submitted nomination in this selection, by where it stands now."
+          hint="Click a part to see only those."
+          table={
+            <SimpleTable
+              head={["Where it stands", "Nominations", "Share"]}
+              rows={OUTCOME_SEGMENTS.map((segment) => {
+                const value = top[segment.key as keyof typeof top] as number;
+                return [segment.label, String(value), percent(top.submitted ? value / top.submitted : null)];
+              })}
+            />
+          }
+        >
+          <Donut
+            label="Submitted nominations, by where they stand"
+            centre="submitted"
+            segments={OUTCOME_SEGMENTS}
+            values={{
+              accepted: top.accepted,
+              in_review: top.in_review,
+              on_hold: top.on_hold,
+              returned: top.returned,
+              rejected: top.rejected,
+            }}
+            onPick={(key) => outcome(key)()}
+          />
+          {top.submitted === 0 && (
+            <p className="readout__empty">Nothing has been submitted in this selection.</p>
+          )}
+        </Figure>
         <Figure
           title="Outcomes by category"
           caption="Every submitted nomination, by where it stands now."
@@ -580,25 +603,26 @@ function Overview({
         >
           <ColumnChart buckets={buckets} segments={DECISION_SEGMENTS} />
         </Figure>
+        {/* Two measures of each category, one dot each (6 October 2026): a rate on
+            two decisions and a rate on fifty no longer look alike. */}
         <Figure
-          title="Acceptance by category"
-          caption="Accepted, out of the nominations decided in each category."
-          hint="Click a category to see only that one."
+          title="Acceptance and how many were decided"
+          caption="Each dot is a category: how many of its nominations were decided (across), and how many of those were accepted (up)."
+          hint="Click a dot to see only that category."
           table={<CategoryTable data={data} />}
         >
-          <Bars
-            tone="good"
-            scale={100}
+          <ScatterPlot
+            xLabel="Decided"
+            yLabel="Accepted"
             onPick={category}
-            rows={data.by_category
-              .filter((row) => row.acceptance_rate !== null)
+            points={data.by_category
+              .filter((row) => row.acceptance_rate !== null && row.accepted + row.rejected > 0)
               .map((row) => ({
                 key: row.category,
                 label: row.label,
-                value: Math.round((row.acceptance_rate ?? 0) * 100),
-                note: `of ${row.accepted + row.rejected} decided`,
+                x: row.accepted + row.rejected,
+                y: row.acceptance_rate ?? 0,
               }))}
-            format={(value) => `${value}%`}
             emptyText="Nothing has been decided in this selection."
           />
         </Figure>
@@ -880,6 +904,24 @@ function Reasons({
         />
       </Figure>
 
+      {/* The words themselves, larger for more often (6 October 2026): what the
+          kinds above are made of, read at a glance. */}
+      <Figure
+        title="Words reviewers used most"
+        caption="Each word is counted once per reason and shown when two or more reasons used it. Students' names are taken out first."
+        table={
+          <SimpleTable
+            head={["Word", "Reasons using it"]}
+            rows={(reasons.words ?? []).map((item) => [item.word, String(item.count)])}
+          />
+        }
+      >
+        <WordCloud
+          words={reasons.words ?? []}
+          emptyText="No word has come up in two reasons yet."
+        />
+      </Figure>
+
       <div className="analytics__grid">
         {reasons.themes.slice(0, 4).map((theme) => (
           <section key={theme.label} className="panel">
@@ -1042,7 +1084,7 @@ function Accepted({ data }: { data: AnalyticsOverview }) {
       {data.courses.length > 0 && (
         <Figure
           title="Courses claims were matched to"
-          caption="The Head of School decides the actual mapping; this is where claims pointed."
+          caption="The Standing Committee decides the course a benefit is granted in; this is where the claims pointed."
           table={
             <SimpleTable
               head={["Course", "Nominations", "Accepted"]}

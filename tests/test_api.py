@@ -266,6 +266,12 @@ class TestHardRules:
         # reviewer can open it in place. It writes to this system's own store and
         # nowhere else, and acceptance purges it (design rules section 5).
         ("post", "/api/nominations/{nomination_id}/evidence"),
+        # The Verify button for a page a draft already holds (6 October 2026). It reads
+        # that held page again through every automatic layer, with a badge link if one
+        # is given, keeps the issuer page it opened with the draft and replaces the
+        # draft's reading - this system's own store only, owner only, draft only. The
+        # issuer's site is read, never written to.
+        ("post", "/api/nominations/{nomination_id}/evidence/{document_id}/check"),
         ("put", "/api/nominations/{nomination_id}"),
         ("post", "/api/nominations/{nomination_id}/actions"),
         # Records that a reviewer looked at one check point. It moves nothing and

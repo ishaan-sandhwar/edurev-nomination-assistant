@@ -33,7 +33,7 @@ from src.analytics.facts import (
     days_between,
     to_ist,
 )
-from src.analytics.reasons import Reason, count_themes, name_patterns, redact
+from src.analytics.reasons import Reason, count_themes, count_words, name_patterns, redact
 from src.analytics.scope import NOT_ALLOCATED, Reach
 from src.routing.assign import capacity as routing_capacity
 from src.workflow.models import Action, Role, Stage
@@ -462,6 +462,8 @@ def reasons(snapshot: Snapshot) -> dict[str, Any]:
         "returned": sum(1 for reason in collected if reason.outcome == "returned"),
         "on_hold": sum(1 for reason in collected if reason.outcome == "on_hold"),
         "themes": [theme.to_json() for theme in count_themes(collected)],
+        # The words of the word cloud: redacted, once per reason, two reasons or more.
+        "words": count_words(collected),
         "by_category": [
             {
                 "label": label,

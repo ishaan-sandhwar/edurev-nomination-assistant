@@ -25,6 +25,7 @@ import {
   actOnNomination,
   attachEvidence,
   cannotApply,
+  checkHeldPage,
   createNomination,
   draftClaim,
   extractDocument,
@@ -33,13 +34,20 @@ import {
   listNominations,
   fetchGradeUpRoutes,
   needsReuseNote,
+  needsVerification,
+  notCheckedList,
   openCategories,
   prepare,
   readNomination,
   researchAgain,
   updateNomination,
 } from "../api/client";
-import type { CannotApply, NeedsDeclaration } from "../api/client";
+import type {
+  CannotApply,
+  NeedsDeclaration,
+  NeedsVerification,
+  NotCheckedIn,
+} from "../api/client";
 import type {
   AchievementIn,
   CategoryOption,
@@ -49,6 +57,7 @@ import type {
   Identity,
   NominationDetail,
   NominationSummary,
+  NotCheckedEntry,
   PrepareResponse,
   ProfileIn,
   ResearchAgain,
@@ -75,6 +84,7 @@ import { DocumentAlerts } from "../components/DocumentAlerts";
 import { CategoryHeader, CategoryPicker } from "../components/CategoryGrid";
 import { GateNotice } from "../components/GateNotice";
 import { Overlay } from "../components/Overlay";
+import { SendCheck } from "../components/SendCheck";
 import { StudentStartHub } from "../components/StudentStartHub";
 import { documentTypeLabel } from "../plain";
 
@@ -237,6 +247,13 @@ export function StudentPortal({
      CGPA below the category's floor, say. The reasons are shown in the panel for
      that nomination rather than as an error with no way on. */
   const [cannotSend, setCannotSend] = useState<({ id: string } & CannotApply) | null>(null);
+  /* Set when a send was stopped because a document the issuer's site could check is
+     neither checked nor explained. The box it opens lets each one be verified or
+     given a reason in place, and sends again. */
+  const [checkAsk, setCheckAsk] = useState<({ id: string } & NeedsVerification) | null>(null);
+  /* Why a document the issuer's site could check was not checked, by document id,
+     as the student gave it on the document's card. Saved with the draft. */
+  const [notChecked, setNotChecked] = useState<Record<string, NotCheckedEntry>>({});
   /* Which categories the student's standing can apply under, by category, asked
      of the server whenever the standing changes. Empty until the first answer:
      nothing is closed on the strength of a guess, and the server checks again
@@ -503,14 +520,32 @@ export function StudentPortal({
   async function giveLink(documentId: string, url: string): Promise<void> {
     const held = files.find((entry) => entry.id === documentId);
     const reading = evidence.find((item) => item.document_id === documentId);
-    if (!held || !reading) return;
-    try {
+    if (!reading) return;
+    if (held) {
       const read = await extractDocument(held.file, undefined, url);
       holdEvidence({ ...read, attached_for: reading.attached_for }, held.file);
       setError(null);
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "That link could not be checked.");
+      return;
     }
+    /* A page a saved draft already holds: the file is on the server, so only the
+       link goes, and the answer replaces the card's reading. */
+    if (!editingId) return;
+    const read = await checkHeldPage(editingId, documentId, url);
+    setEvidence((prior) =>
+      prior.map((item) =>
+        item.document_id === documentId ? { ...read, attached_for: item.attached_for } : item,
+      ),
+    );
+    setError(null);
+  }
+
+  function giveReason(documentId: string, entry: NotCheckedEntry | null): void {
+    setNotChecked((prior) => {
+      const next = { ...prior };
+      if (entry) next[documentId] = entry;
+      else delete next[documentId];
+      return next;
+    });
   }
 
   async function attachToRow(code: string, file: File): Promise<void> {
@@ -811,6 +846,7 @@ export function StudentPortal({
         student_note_english: noteEnglish,
         student_note_claims: noteClaims,
         note_confirmed: noteConfirmed,
+        not_checked: notCheckedList(notChecked),
       };
       const editing = editingId;
       const created = editing
@@ -865,21 +901,30 @@ export function StudentPortal({
     id: string,
     action: "submit" | "reopen",
     reuseNote = "",
+    reasons: NotCheckedIn[] = [],
   ): Promise<void> {
     try {
-      const moved = await actOnNomination(id, action, "", reuseNote);
+      const moved = await actOnNomination(id, action, "", reuseNote, "", "", reasons);
       setNotice(moved.outcome);
       setReuseAsk(null);
       setCannotSend(null);
+      setCheckAsk(null);
       await refreshMine();
       if (open?.id === id) setOpen(await readNomination(id));
     } catch (cause) {
       /* Not a fault to print. The server has stopped the submission to ask for
          something, and the interface's job is to collect it rather than to hand
          the student an error and no way forward. */
+      const checking = needsVerification(cause);
+      if (checking) {
+        setError(null);
+        setCheckAsk({ id, ...checking });
+        return;
+      }
       const asking = needsReuseNote(cause);
       if (asking) {
         setError(null);
+        setCheckAsk(null);
         setReuseAsk({ id, ...asking });
         return;
       }
@@ -918,6 +963,7 @@ export function StudentPortal({
     setNoteEnglish(note?.text ?? "");
     setNoteClaims(note?.claims ?? []);
     setNoteConfirmed(Boolean(note?.text));
+    setNotChecked(payload.not_checked ?? {});
     setResult(null);
     setEditingId(detail.id);
     setEditingHold(detail.stage === "on_hold");
@@ -942,6 +988,7 @@ export function StudentPortal({
       setEditingId(null);
       setEvidence([]);
       setFiles([]);
+      setNotChecked({});
       forgetPairings();
       setAchievement({
         ...INITIAL_ACHIEVEMENT,
@@ -968,6 +1015,7 @@ export function StudentPortal({
     setEditingHold(false);
     setEvidence([]);
     setFiles([]);
+    setNotChecked({});
     forgetPairings();
     setAchievement(INITIAL_ACHIEVEMENT);
     setResult(null);
@@ -1227,10 +1275,13 @@ export function StudentPortal({
                 onCleared={() => {
                   setEvidence([]);
                   setFiles([]);
+                  setNotChecked({});
                   forgetPairings();
                 }}
                 onLink={giveLink}
                 onReceipt={addReceipt}
+                notChecked={notChecked}
+                onReason={giveReason}
               />
             )}
             {/* No suggested courses here. They are ranked for the reviewers, who
@@ -1452,6 +1503,22 @@ export function StudentPortal({
                     ask={reuseAsk}
                     onCancel={() => setReuseAsk(null)}
                     onDeclare={(note) => act(open.id, "submit", note)}
+                  />
+                )}
+
+                {/* The send was stopped for documents the issuer's site could check
+                    and nobody has: each is verified or given a reason here, and the
+                    send goes again from the same box. */}
+                {checkAsk?.id === open.id && (
+                  <SendCheck
+                    ask={checkAsk}
+                    readings={(open.payload as Partial<PrepareResponse> | undefined)?.evidence ?? []}
+                    onVerify={async (documentId, url) => {
+                      await checkHeldPage(open.id, documentId, url);
+                      setOpen(await readNomination(open.id));
+                    }}
+                    onSend={(reasons) => act(open.id, "submit", "", reasons)}
+                    onCancel={() => setCheckAsk(null)}
                   />
                 )}
 

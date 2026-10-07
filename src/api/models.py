@@ -14,12 +14,14 @@ from __future__ import annotations
 
 from datetime import date
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.committee.decision_note import MAX_NOTE
 from src.committee.draft import MAX_READINGS, Reading, SignedFacts
 from src.committee.note import MAX_NOTE_CHARS
 from src.schemas import Achievement, Category, StudentProfile
+from src.verification.not_checked import MAX_DETAIL_CHARS, REASONS
+from src.workflow.grant import CA_COUNT, MAX_COURSE_CHARS
 from src.workflow.identity import StudentIdentity
 from src.workflow.models import Action, Role
 
@@ -223,6 +225,57 @@ class IdentityIn(BaseModel):
         return StudentIdentity(**self.model_dump())
 
 
+class NotCheckedIn(BaseModel):
+    """Why one page the issuer's site could check was not checked, as the student says.
+
+    ``detail`` is required only for "Something else", and that is checked with the
+    payload (src/verification/not_checked.py) so the student is told in words.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    document_id: str = Field(min_length=1, max_length=64, pattern=r"^[0-9a-f]+$")
+    reason: str = Field(max_length=32)
+    detail: str = Field(default="", max_length=MAX_DETAIL_CHARS)
+
+    @field_validator("reason")
+    @classmethod
+    def _a_listed_reason(cls, value: str) -> str:
+        """One of the reasons the portal offers, never a free label."""
+        if value not in REASONS:
+            raise ValueError("not one of the listed reasons")
+        return value
+
+
+class GrantIn(BaseModel):
+    """What the Standing Committee grants when it passes a nomination on.
+
+    Checked for completeness with the move (src/workflow/grant.py), so a member is
+    told in words what is missing.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    exemption: str = Field(max_length=16)
+    course: str = Field(default="", max_length=MAX_COURSE_CHARS)
+    cas: list[int] = Field(default_factory=list, max_length=CA_COUNT)
+
+
+# A badge or share link is a short address. Anything longer is not one.
+MAX_GIVEN_LINK_CHARS = 2_048
+
+
+class HeldLinkIn(BaseModel):
+    """Check a page a draft already holds again, with a badge or share link if given.
+
+    Empty is the common case: every automatic layer is run again on the held page.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    link: str = Field(default="", max_length=MAX_GIVEN_LINK_CHARS)
+
+
 class NominationRequest(BaseModel):
     """A prepared draft on its way into the store.
 
@@ -249,6 +302,9 @@ class NominationRequest(BaseModel):
     # none, and a rewrite that was discarded has none either.
     student_note_claims: list[str] = Field(default_factory=list, max_length=12)
     note_confirmed: bool = False
+    # Why a page the issuer's site could check was not checked. Its own field, like
+    # the note, so the server writes it into the payload after checking it.
+    not_checked: list[NotCheckedIn] = Field(default_factory=list, max_length=40)
 
 
 class NoteRewriteRequest(BaseModel):
@@ -355,3 +411,11 @@ class ActionRequest(BaseModel):
     # the writer learns how this reviewer writes (src/committee/note_style.py).
     # Empty when they wrote the message themselves, and on every student move.
     note_from: str = Field(default="", max_length=MAX_NOTE)
+    # On a student's send: reasons for pages the issuer's site could check and that
+    # were not checked, given in the box that stopped the send. Kept with the draft
+    # before the send is tried again (src/verification/not_checked.py).
+    not_checked: list[NotCheckedIn] = Field(default_factory=list, max_length=40)
+    # On the Committee's pass to the Category Incharge: which course, and how much of
+    # it - the whole course, every CA or some of them (src/workflow/grant.py).
+    # Refused on every other move.
+    grant: GrantIn | None = None

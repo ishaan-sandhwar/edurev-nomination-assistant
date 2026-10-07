@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING
 
 from src.eligibility.constants import CATEGORY_LABELS
 from src.schemas import Category
+from src.workflow import grant as grant_rules
 from src.workflow.models import ROLE_LABELS, STAGE_LABELS, Event, Role, Stage
 
 if TYPE_CHECKING:  # pragma: no cover - import cycle at runtime, fine for typing
@@ -66,6 +67,8 @@ COLUMNS: tuple[str, ...] = (
     "Stated reason",
     "Reached the Incharge on",
     "Acting department",
+    "Course",
+    "Exempted",
 )
 
 
@@ -86,6 +89,10 @@ class DecisionRow:
     reason: str
     reached_incharge_on: str
     department: str
+    # What the Committee granted on passing it on (src/workflow/grant.py): filled
+    # for an accepted nomination only, because a rejected one granted nothing.
+    course: str = ""
+    exempted: str = ""
 
     def as_cells(self) -> tuple[str, ...]:
         """The row in COLUMNS order, so the header and the body cannot drift."""
@@ -103,6 +110,8 @@ class DecisionRow:
             self.reason,
             self.reached_incharge_on,
             self.department,
+            self.course,
+            self.exempted,
         )
 
 
@@ -147,6 +156,7 @@ def decision_rows(store: Store, category: Category) -> list[DecisionRow]:
         settled = _settling_event(history)
         arrived = _arrival_event(history)
         decided_on = _stamp(settled)
+        granted = grant_rules.from_json(record.granted) if record.stage is Stage.ACCEPTED else None
         rows.append(
             (
                 decided_on,
@@ -169,6 +179,8 @@ def decision_rows(store: Store, category: Category) -> list[DecisionRow]:
                     department=DEPARTMENT.get(
                         Category(record.category), NOT_ESTABLISHED
                     ),
+                    course=granted.course if granted else "",
+                    exempted=granted.how_much() if granted else "",
                 ),
             )
         )

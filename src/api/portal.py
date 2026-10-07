@@ -55,13 +55,16 @@ from starlette.concurrency import run_in_threadpool
 from src.api import integrity
 from src.api.hardening import client_address
 from src.api.models import (
+    MAX_GIVEN_LINK_CHARS,
     ActionRequest,
     ActivateRequest,
     CheckRequest,
     ClaimDraftRequest,
+    HeldLinkIn,
     LoginRequest,
     NameRequest,
     NominationRequest,
+    NotCheckedIn,
     NoteRewriteRequest,
     RegisterRequest,
     SessionRequest,
@@ -119,6 +122,7 @@ from src.routing.assign import summary_for as routing_summary
 from src.routing.profiles import is_head_of_department
 from src.schemas import Category
 from src.suggest.route import suggest as suggest_categories
+from src.verification import not_checked
 from src.verification.barcodes import compare_barcodes
 from src.verification.capture import capture_enabled, capture_issuer_page, names_the_student
 from src.verification.live import check as check_issuer
@@ -132,6 +136,7 @@ from src.verification.signed_qr import (
 )
 from src.verification.simplilearn import check_simplilearn
 from src.verification.verify import verify_extraction
+from src.workflow import grant as grant_rules
 from src.workflow import identity, security_log
 from src.workflow.accounts import (
     REGISTRATION_NUMBER_SHAPE,
@@ -684,10 +689,6 @@ def _printed_text(data: bytes) -> str:
     return text
 
 
-# A badge or share link is a short address. Anything longer is not one.
-MAX_GIVEN_LINK_CHARS = 2_048
-
-
 def _accepts_badge_link(
     extraction: Extraction,
     provenance: DocumentVerification,
@@ -778,7 +779,17 @@ async def extract_document(
     certificate's page there (src/verification/verify.py).
     """
     data = await file.read()
-    filename = file.filename or ""
+    return await _read_upload(session, data, file.filename or "", link, background)
+
+
+async def _read_upload(
+    session: Session, data: bytes, filename: str, link: str, background: BackgroundTasks
+) -> dict[str, Any]:
+    """One file read through Stage A and every verification route, sealed for this student.
+
+    Shared by /api/extract and by a link given for a page a draft already holds, so a
+    reading is made the same way whichever door the file came in by.
+    """
     given = (link.strip(),) if link.strip() else ()
 
     def read_the_page() -> tuple[Extraction, str, Any, DocumentVerification]:
@@ -1165,6 +1176,9 @@ def _serialise(record: Nomination, role: Role) -> dict[str, Any]:
         # Which Head of Department has it and why, for a reviewer; where it is, for
         # the student - never who (src/routing/assign.py, summary_for).
         "routing": routing_summary(record, role),
+        # What the Committee granted when it passed this on: the course and how much
+        # of it, in its own words for the Incharge. Null until then.
+        "granted": record.granted or None,
     }
 
 
@@ -1321,6 +1335,29 @@ def _note_into(request: NominationRequest, original: str, english: str) -> dict[
     return payload
 
 
+def _reasons_into(
+    payload: dict[str, Any], given: list[NotCheckedIn], kept: Any = None
+) -> dict[str, Any]:
+    """The payload with the student's reasons for pages the issuer's site did not check.
+
+    Written from the request's own field, never taken from inside ``payload``: the
+    payload passes through the browser and this part is checked here. ``kept`` is the
+    reasons a draft already holds, for a send that adds to them.
+    """
+    try:
+        reasons = not_checked.reasons_for(
+            payload,
+            [(item.document_id, item.reason, item.detail) for item in given],
+            kept=kept,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    written = {key: value for key, value in payload.items() if key != not_checked.PAYLOAD_KEY}
+    if reasons:
+        written[not_checked.PAYLOAD_KEY] = reasons
+    return written
+
+
 # The checklist row a page was attached against, as the browser labels it: a
 # checklist code such as ACHIEVEMENT_CERTIFICATE.
 ATTACHED_FOR_SHAPE = re.compile(r"[A-Z0-9_]{1,64}")
@@ -1419,7 +1456,7 @@ def create_nomination(
     """Save a prepared draft. A draft is not a submission (design rules §2, rule 3)."""
     original, english = _confirmed_note(request)
     _checked_payload(session, request, http)
-    payload = _note_into(request, original, english)
+    payload = _reasons_into(_note_into(request, original, english), request.not_checked)
 
     try:
         record = get_store().create(
@@ -1752,15 +1789,22 @@ def _record_match(record) -> dict[str, Any]:
     """
     payload = record.payload if isinstance(record.payload, dict) else {}
     standing = payload.get("standing")
-    return matches_to_json(
+    on_record = identity.example_for(record.student_id)
+    match = matches_to_json(
         match_against_record(
             record.identity,
             standing if isinstance(standing, dict) else {},
-            identity.example_for(record.student_id),
+            on_record,
             identity.example_standing_for(record.student_id),
         ),
         identity.record_source(),
     )
+    # The record's own photograph, for a reviewer to set beside the face on the
+    # documents (his ask, 6 October 2026). It comes through the same seam as the
+    # rest of the record, in the same small JPEG data URI a photo upload makes, so
+    # it is empty until that seam reads UMS - no fixture carries a face.
+    match["photo"] = on_record.photo
+    return match
 
 
 def _assembled_evidence(
@@ -2036,7 +2080,7 @@ def update_nomination(
     held = {item.document_id for item in store.list_evidence(nomination_id)}
     request, trusted = _with_held_readings(request, record, held)
     _checked_payload(session, request, http, trusted=trusted)
-    payload = _note_into(request, original, english)
+    payload = _reasons_into(_note_into(request, original, english), request.not_checked)
 
     try:
         updated = store.update_draft(
@@ -2131,6 +2175,16 @@ REUSE_MUST_BE_DECLARED = (
 # the one person who can fill it.
 NOT_READY_TO_SEND = (
     "A reviewer cannot act on this nomination yet. Add what is listed, then send it."
+)
+
+# What a student is told when a document the issuer's own site could check was
+# neither checked nor explained (src/verification/not_checked.py). What to do, and
+# that a reason is always enough: nobody is stopped for an issuer that offers no
+# link (design rules §2, rule 7).
+NOT_CHECKED_YET = (
+    "These documents can be checked on the issuer's own site. Check each one with its "
+    "Verify button, or pick why it cannot be checked - either way the nomination can "
+    "be sent."
 )
 
 
@@ -2232,6 +2286,34 @@ def act_on_nomination(
                         "missing": missing,
                     },
                 )
+            # Asked after completeness, because a page has to be there before it can
+            # be checked. Reasons given in the box that stopped an earlier try are
+            # kept with the draft first, so a second stop never asks again.
+            if request.not_checked:
+                stored = held.payload or {}
+                try:
+                    held = store.update_draft(
+                        nomination_id,
+                        _reasons_into(
+                            stored,
+                            request.not_checked,
+                            kept=stored.get(not_checked.PAYLOAD_KEY),
+                        ),
+                        held.title,
+                    )
+                except TransitionError as error:
+                    raise HTTPException(status_code=409, detail=str(error)) from None
+            waiting = not_checked.missing(held.payload or {})
+            if waiting:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "message": NOT_CHECKED_YET,
+                        "needs": "verification",
+                        "documents": waiting,
+                        **not_checked.reasons_json(),
+                    },
+                )
 
     # Checked on submission only, and only for the student sending it. A reviewer
     # acting on the same nomination is not the person being asked to declare
@@ -2254,6 +2336,23 @@ def act_on_nomination(
     before = store.get(nomination_id)
     from_hold = before is not None and before.stage is Stage.ON_HOLD
 
+    # What the Committee grants travels with its pass to the Category Incharge and
+    # with nothing else: the course and how much of it, said by the person deciding
+    # (src/workflow/grant.py). Checked here so a member is told what is missing.
+    granted = None
+    if request.grant is not None:
+        if not (request.action is Action.APPROVE and session.role is Role.COMMITTEE):
+            raise HTTPException(
+                status_code=422,
+                detail="Only the Committee's pass to the Category Incharge says what is granted.",
+            )
+        try:
+            granted = grant_rules.checked(
+                request.grant.exemption, request.grant.course, request.grant.cas
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+
     reason = request.reason
     if declared and request.action is Action.SUBMIT:
         # Recorded on the transition, so it is in the append-only history the
@@ -2271,6 +2370,7 @@ def act_on_nomination(
             action=request.action,
             reason=reason,
             hold_until=deadline,
+            grant=granted,
         )
     except TransitionError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
@@ -2575,6 +2675,78 @@ async def attach_evidence(
             "decision is recorded (design rules section 5)."
         ),
     }
+
+
+@router.post("/api/nominations/{nomination_id}/evidence/{document_id}/check")
+async def check_held_page(
+    session: StudentSession,
+    nomination_id: str,
+    document_id: str,
+    given: HeldLinkIn,
+    background: BackgroundTasks,
+) -> dict[str, Any]:
+    """Check a page this draft already holds again: every automatic layer, and a link.
+
+    What the Verify button runs. The held bytes are read again exactly as /api/extract
+    reads an upload - the QR code, the ID looked up with the issuer, the issuer's page
+    opened and read, the signed record, the approved recipes - so a site that was down
+    at upload, or a recipe approved since, is tried now. A badge or share link, when
+    the student gives one, is opened with them. The picture of the issuer's page joins
+    the nomination and the draft's reading of the page is replaced by this one - the
+    server's own, so nothing the browser sent is trusted. The owner only, and only
+    while the draft can change, as for attaching a page.
+    """
+    store = get_store()
+    record = store.get(nomination_id)
+    if record is None or record.student_id != session.subject_id:
+        raise HTTPException(status_code=404, detail="No such nomination.")
+    try:
+        check_editable(record)
+    except TransitionError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+    held = store.read_evidence(nomination_id, document_id)
+    if held is None:
+        raise HTTPException(status_code=404, detail="That page is no longer held.")
+
+    reading = await _read_upload(session, held.body, held.label, given.link, background)
+    if reading.get("document_id") != document_id:  # pragma: no cover - same bytes, same id
+        raise HTTPException(status_code=409, detail="That page could not be read again.")
+    store.adopt_capture(nomination_id, session.subject_id, document_id)
+
+    payload = dict(record.payload or {})
+    pages = payload.get("evidence")
+    fresh = dict(reading)
+    replaced: list[Any] = []
+    found = False
+    for page in pages if isinstance(pages, list) else []:
+        if isinstance(page, dict) and page.get("document_id") == document_id:
+            if "attached_for" in page:
+                fresh["attached_for"] = page["attached_for"]
+            replaced.append(fresh)
+            found = True
+        else:
+            replaced.append(page)
+    if not found:
+        replaced.append(fresh)
+    payload["evidence"] = replaced
+    # A reason given for this page stays only while the page still needs a check.
+    payload = _reasons_into(payload, [], kept=payload.get(not_checked.PAYLOAD_KEY))
+    try:
+        store.update_draft(nomination_id, payload, record.title)
+    except TransitionError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+    return fresh
+
+
+@router.get("/api/verification/reasons")
+def not_checked_reasons(session: CurrentSession) -> dict[str, Any]:
+    """The reasons a student may give for a document the issuer's site did not check.
+
+    Any signed-in desk: the student picks from them and a reviewer reads them. The
+    list itself says nothing about anybody.
+    """
+    del session  # being signed in is the whole requirement
+    return not_checked.reasons_json()
 
 
 @router.get("/api/nominations/{nomination_id}/evidence")

@@ -1173,3 +1173,99 @@
 .analytics:not(.analytics--embedded) {
   padding-top: 20px;
 }
+
+/* ------------------------------------------------------------------ donut */
+/* A ring and its key side by side; the key wraps under it on a phone. */
+.viz-donut {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 28px;
+}
+
+.viz-donut__ring {
+  flex: none;
+}
+
+.viz-donut__total {
+  fill: var(--viz-ink);
+  font: 650 1.9rem var(--body);
+}
+
+.viz-donut__centre {
+  fill: var(--viz-muted);
+  font-size: 0.72rem;
+}
+
+.viz-donut__key {
+  flex: 1 1 220px;
+  flex-direction: column;
+  margin: 0;
+}
+
+.viz-donut__part--pick {
+  cursor: pointer;
+}
+
+.viz-donut__part--pick:focus-visible {
+  outline: none;
+  stroke: var(--viz-ink);
+  stroke-width: 2;
+}
+
+/* ---------------------------------------------------------------- scatter */
+.viz-scatter {
+  position: relative;
+}
+
+.viz-scatter__title {
+  fill: var(--viz-ink-2);
+  font-weight: 600;
+}
+
+.viz-scatter__label {
+  fill: var(--viz-ink-2);
+  font-size: 0.72rem;
+}
+
+/* The invisible target round each dot. */
+.viz-hit {
+  fill: transparent;
+  outline: none;
+}
+
+.viz-hit--pick {
+  cursor: pointer;
+}
+
+.viz-hit:focus-visible {
+  stroke: var(--viz-ink);
+  stroke-width: 1.5;
+}
+
+/* ------------------------------------------------------------- word cloud */
+/* Words set in ink, larger for more often, the most used in the middle. */
+.viz-cloud {
+  /* Narrower than a wide card, so the words wrap into a cloud, not two long lines. */
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 8px 4px;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 4px 14px;
+  line-height: 1.25;
+}
+
+.viz-cloud__word {
+  color: var(--viz-ink-2);
+  font-weight: 450;
+  cursor: default;
+}
+
+.viz-cloud__word--lead {
+  color: var(--viz-ink);
+  font-weight: 650;
+}

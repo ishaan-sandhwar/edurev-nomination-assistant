@@ -17,8 +17,16 @@ import { Overlay } from "../components/Overlay";
 import { Provenance } from "../components/Provenance";
 import { DocumentIntelligence } from "../components/DocumentIntelligence";
 import { DocumentAlerts } from "../components/DocumentAlerts";
+import { VerifyDocument } from "../components/VerifyDocument";
+import { waitsForCheck } from "../components/verifyKit";
 import { RAISED } from "../components/alertKit";
-import type { ExtractedField, ExtractionResult, ResearchFinding } from "../api/types";
+import type {
+  DocumentVerification,
+  ExtractedField,
+  ExtractionResult,
+  NotCheckedEntry,
+  ResearchFinding,
+} from "../api/types";
 import { ROUTE_LABELS, documentTypeLabel, fieldLabel, fieldValue } from "../plain";
 
 interface EvidenceProps {
@@ -35,6 +43,9 @@ interface EvidenceProps {
   onCleared: () => void;
   /* Sends a file again with a badge or share link the student gave for it. */
   onLink?: (documentId: string, url: string) => Promise<void>;
+  /* Why a document the issuer's site could check was not checked, by document id. */
+  notChecked?: Record<string, NotCheckedEntry>;
+  onReason?: (documentId: string, entry: NotCheckedEntry | null) => void;
   /* Reads a payment receipt uploaded on a certificate's card and sets that
      certificate's fee from it. */
   onReceipt?: (certificateId: string, file: File) => Promise<void>;
@@ -109,6 +120,55 @@ function labelFor(name: string, all: ExtractedField[]): string {
   return fieldLabel(name);
 }
 
+/* Where the check on the issuer's site stands, on the card itself, with the button
+   to do it. It used to live only inside "All details", which students did not open
+   (6 October 2026). */
+function CheckRow({
+  verification,
+  entry,
+  onVerify,
+}: {
+  verification: DocumentVerification;
+  entry?: NotCheckedEntry;
+  onVerify?: () => void;
+}) {
+  if (verification.accepts_link) {
+    return (
+      <div className="readout__check readout__check--waiting">
+        <span className="readout__check-text">
+          {entry
+            ? "📝 Not checked on the issuer's site - you gave a reason"
+            : "⏳ Not checked on the issuer's site yet"}
+        </span>
+        {onVerify && (
+          <button
+            className={`button ${entry ? "" : "button--primary"}`}
+            type="button"
+            onClick={onVerify}
+          >
+            Verify
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (verification.capture) {
+    return (
+      <div className="readout__check">
+        <span className="readout__check-text">✅ Opened on the issuer&rsquo;s site</span>
+      </div>
+    );
+  }
+  if (verification.outcome === "confirmed") {
+    return (
+      <div className="readout__check">
+        <span className="readout__check-text">✅ {verification.badge}</span>
+      </div>
+    );
+  }
+  return null;
+}
+
 function FieldList({ fields, all = fields }: { fields: ExtractedField[]; all?: ExtractedField[] }) {
   /* When every value needs checking - a page held back as a whole - it is said
      once above the list, not under each row. */
@@ -144,12 +204,34 @@ export function Evidence({
   onCleared,
   onLink,
   onReceipt,
+  notChecked,
+  onReason,
 }: EvidenceProps) {
   const [detailsOf, setDetailsOf] = useState<string | null>(null);
+  const [verifying, setVerifying] = useState<string | null>(null);
+  const [rechecking, setRechecking] = useState<string | null>(null);
+
+  /* Verify runs every automatic check again first - the QR code, the ID with the
+     issuer, the issuer's page - and only what that still cannot check asks the
+     student for a badge link or a reason. */
+  function verify(documentId: string): void {
+    if (!onLink) return;
+    setVerifying(documentId);
+    setRechecking(documentId);
+    onLink(documentId, "")
+      .catch(() => {
+        /* The box says what is still missing; nothing to show here. */
+      })
+      .finally(() => setRechecking((current) => (current === documentId ? null : current)));
+  }
+
   if (results.length === 0) return null;
   const detailed = results.find(
     (result) => (result.document_id || result.source_label) === detailsOf,
   );
+  const checking = verifying
+    ? results.find((result) => result.document_id === verifying)
+    : undefined;
 
   return (
     <section className="panel">
@@ -208,12 +290,35 @@ export function Evidence({
             </p>
           )}
 
+          {result.verification && (
+            <CheckRow
+              verification={result.verification}
+              entry={notChecked?.[result.document_id]}
+              onVerify={
+                onLink && waitsForCheck(result) ? () => verify(result.document_id) : undefined
+              }
+            />
+          )}
+
           {onReceipt && result.research?.needs_fee && (
             <ReceiptUpload onFile={(file) => onReceipt(result.document_id, file)} />
           )}
 
         </article>
       ))}
+
+      {checking && onLink && (
+        <VerifyDocument
+          key={checking.document_id}
+          reading={checking}
+          checking={rechecking === checking.document_id}
+          label={checking.attached_for ? labels[checking.attached_for] : undefined}
+          entry={notChecked?.[checking.document_id]}
+          onLink={(url) => onLink(checking.document_id, url)}
+          onReason={(entry) => onReason?.(checking.document_id, entry)}
+          onClose={() => setVerifying(null)}
+        />
+      )}
 
       <Overlay
         open={Boolean(detailed)}
@@ -243,12 +348,7 @@ export function Evidence({
                   }}
                 />
               )}
-              {detailed.verification && (
-                <Provenance
-                  verification={detailed.verification}
-                  onLink={onLink ? (url) => onLink(detailed.document_id, url) : undefined}
-                />
-              )}
+              {detailed.verification && <Provenance verification={detailed.verification} />}
             </div>
           </div>
         )}

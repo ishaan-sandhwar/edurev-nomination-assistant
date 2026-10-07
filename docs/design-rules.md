@@ -226,6 +226,47 @@ only), Duty Leave did not read the indiscipline bar at all, and the "lowest" rev
 the first printed row (Rs 1,25,001) rather than the smallest (Rs 5,000). The three-year
 programme rule for the Attendance Benefit (final year only) is now read too.
 
+### Checked on the issuer's site, or explained (6 October 2026)
+
+**His direction, 6 October 2026:** documents prove themselves in different ways - some carry a
+badge, some an ID the issuer's site looks up without a login, some a QR code - and the box for
+a badge or share link sat inside "All details and how it was checked", which students did not
+open. So:
+
+- **A Verify button on each document's own card**, wherever the issuer's site could check the
+  document and no page was opened for it. **The system does the checking:** pressing Verify
+  runs every automatic layer again on the server's copy - the QR code read off the document,
+  the ID looked up with the issuer, the issuer's page opened and read, the signed record, the
+  Internal Team's approved recipes - so a site that was down at upload, or a recipe approved
+  since, is tried now. A student is never asked to scan a code or search a site (his
+  correction, the same day). Only what that still cannot check asks for the one thing no system
+  can fetch - a badge or share link the issuer sent to the student alone (Credly, Oracle,
+  Microsoft Learn, Accredible) - opened only on the issuer's own domains
+  (`src/verification/verify.py`).
+- **"Could check" is the server's call**, made when the page was read and sealed with the
+  reading: `accepts_link` - the browser route is on, the document is one a badge or link can be
+  given for (never an admit card, score card, bank statement, ITR, offer letter, NGO letter or
+  other administrative page), and no issuer page was opened for it. **"Checked" means the
+  issuer's page was opened and kept**; the system's name match on that page is what the
+  reviewer reads next. A document is never called a certificate because it was uploaded
+  (his wording rule: "achievements and documents").
+- **The send asks.** A student's `submit` is refused with 409 `needs: "verification"` while such
+  a document is neither checked nor given a reason (`src/verification/not_checked.py`, after
+  completeness and before the reuse declaration). The box it opens lists each document with
+  Verify and a reason picker, and sends again.
+- **A reason is always enough** (rule 7): picked from a short list (the issuer gave no badge
+  or share link, the badge page needs a login, the issuer's site is down, something else -
+  which needs a few words). It is the student's statement, stored with the draft by document
+  id (rule 8), never phrased as a finding (rule 2), and shown to the reviewer in "Not checked
+  on the issuer's site" with the issuer link beside it.
+- **A page a saved draft already holds** is verified the same way: `POST
+  /api/nominations/{id}/evidence/{document_id}/check` reads the held bytes again through every
+  layer, with the badge link when one is given, keeps the issuer page it opened with the
+  nomination and replaces the draft's reading. Owner only, draft or open hold only, the upload
+  rate bucket.
+- **Limit:** the gate exists only where the browser route is on. With it off, nothing can be
+  opened, so nothing is asked.
+
 ### Stage C — course mapping
 
 Bi-encoder retrieval, then cross-encoder reranking. Fine-tuned with a contrastive objective
@@ -235,6 +276,23 @@ incorrect courses, which is the failure mode that matters.
 **Mandatory baselines, all three reported:** random ranking, TF-IDF cosine similarity,
 zero-shot embeddings without fine-tuning. If the fine-tuned pipeline does not beat TF-IDF
 meaningfully, report that as a negative result and recommend the simpler method.
+
+**Who decides, and what the reviewers see (his word, 6 October 2026).** The Standing
+Committee decides which course a benefit lands on and how much of it: the whole course,
+every CA, or only some of the CAs (one or two of three). The ranked "Suggested courses"
+panel was taken off the reviewers' page the same day - the people deciding know the courses,
+and a list of guesses beside their decision was of no use to them (the student's page had
+already dropped it on 26 September). Stage C still runs and is still measured for the report;
+nothing on a reviewer's screen shows its ranking.
+
+What the Committee decides is recorded instead: on "Pass to the Category Incharge" the member
+picks how much (whole course / every CA / some CAs, with which ones / not a course or CA
+benefit) and types the course (`src/workflow/grant.py`, `POST /api/nominations/{id}/actions`
+with `grant`, refused on every other move). It is kept on the nomination, said in the same
+move's history line, shown to the Incharge under the claim, cleared when the student sends the
+nomination again, and carried into the decision sheet's "Course" and "Exempted" columns for an
+accepted nomination. Recording a person's grant is not the system granting anything
+(§2 rule 1).
 
 ### Stage D — approval prediction
 

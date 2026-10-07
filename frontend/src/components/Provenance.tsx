@@ -15,7 +15,6 @@
  * that is a fact about the category, not a mark against the student.
  */
 
-import { useState } from "react";
 import type { DocumentVerification } from "../api/types";
 import { IssuerPage } from "./IssuerPage";
 import { safeHref } from "../api/links";
@@ -33,55 +32,12 @@ const TIER_TONE: Record<DocumentVerification["tier"], string> = {
 
 interface ProvenanceProps {
   verification: DocumentVerification;
-  /* Present on the student's card only. Sends the same file again with a badge or
-     share link, and resolves once the card has been replaced with the answer. */
-  onLink?: (url: string) => Promise<void>;
 }
 
-/* A badge or share link, offered only where the server says one could be used: no
-   issuer page was opened for this file, and the browser route is on. The answer -
-   opened, or why not - comes back as the card's own lines, phrased on the server. */
-function GiveLink({ onLink }: { onLink: (url: string) => Promise<void> }) {
-  const [url, setUrl] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function send(event: React.FormEvent): Promise<void> {
-    event.preventDefault();
-    if (!url.trim()) return;
-    setBusy(true);
-    try {
-      await onLink(url.trim());
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form className="prov__give" onSubmit={send}>
-      <label className="field">
-        <span className="field__label">Badge or verification link, if the issuer gave you one</span>
-        <input
-          className="field__input"
-          type="url"
-          inputMode="url"
-          placeholder="https://www.credly.com/badges/…"
-          value={url}
-          onChange={(event) => setUrl(event.target.value)}
-          disabled={busy}
-        />
-      </label>
-      <span className="prov__instruction">
-        An Oracle badge link, a Credly badge, a Microsoft Learn share link. It is opened only
-        on the issuer&rsquo;s own site.
-      </span>
-      <button className="button" type="submit" disabled={busy || !url.trim()}>
-        {busy ? "Opening…" : "Open it"}
-      </button>
-    </form>
-  );
-}
-
-export function Provenance({ verification, onLink }: ProvenanceProps) {
+/* A badge or share link is given with the Verify button on the document's own card
+   (src/components/VerifyDocument.tsx), not here: the box that used to sit in this
+   panel was one students never opened (6 October 2026). */
+export function Provenance({ verification }: ProvenanceProps) {
   const { badge, link, lines, needs_attention, printed_link, printed_link_origin } = verification;
   const tone = TIER_TONE[verification.tier] ?? "pending";
   const printedIsElsewhere =
@@ -108,8 +64,6 @@ export function Provenance({ verification, onLink }: ProvenanceProps) {
           because a name the issuer's page does not carry is worth learning now
           rather than from a returned nomination (design rules §2, rule 7). */}
       {verification.capture && <IssuerPage capture={verification.capture} />}
-
-      {verification.accepts_link && onLink && <GiveLink onLink={onLink} />}
 
       {printedIsElsewhere && printed_link && (
         <p className="prov__printed">

@@ -239,8 +239,36 @@ export interface PrepareResponse {
      out of each attached document, so a reviewer sees the values and the issuer
      link beside the page itself. */
   evidence?: ExtractionResult[];
+  /* Why a document the issuer's site could check was not checked, in the student's
+     words, by document id. Written by the server from the save's own field. */
+  not_checked?: Record<string, NotCheckedEntry>;
   verification_points?: CheckPoint[];
   disclaimer: string;
+}
+
+/* One reason a student gave for a document the issuer's site did not check. */
+export interface NotCheckedEntry {
+  reason: string;
+  detail: string;
+}
+
+/* The reasons a student may pick from, served by the server so the words a reviewer
+   reads are the ones its tests check (src/verification/not_checked.py). */
+export interface NotCheckedReasons {
+  reasons: { code: string; text: string }[];
+  other: string;
+  min_other_chars: number;
+  max_detail_chars: number;
+}
+
+/* A document a send stopped for: the issuer's site could check it, and it is
+   neither checked nor explained. */
+export interface UncheckedDocument {
+  document_id: string;
+  document_type: string;
+  attached_for?: string | null;
+  issuer: string;
+  identifier: string;
 }
 
 export interface CategoryOption {
@@ -547,6 +575,19 @@ export interface NominationSummary {
   routing?: RoutingSummary | null;
   /* While on hold: what was asked and by when. Null at every other stage. */
   hold?: HoldInfo | null;
+  /* What the Committee granted when it passed this on - the course and how much of
+     it - with the line the Incharge reads. Null until then. */
+  granted?: Grant | null;
+}
+
+/* How much of the course the Committee exempts (src/workflow/grant.py). */
+export type Exemption = "course" | "all_ca" | "some_ca" | "none";
+
+export interface Grant {
+  exemption: Exemption;
+  course: string;
+  cas: number[];
+  text: string;
 }
 
 export interface HistoryEntry {
@@ -678,6 +719,9 @@ export interface RecordMatch {
      Every badge built on this comparison names the record by it. */
   record_source?: RecordSource;
   source_note: string;
+  /* The record's own photograph, a small JPEG data URI. Empty until the seam reads
+     UMS; absent from an older build. */
+  photo?: string;
 }
 
 export type RecordSource = "demo" | "ums";
@@ -1423,6 +1467,9 @@ export interface ReasonsView {
   returned: number;
   on_hold: number;
   themes: Theme[];
+  /* The words of the word cloud: counted once per reason, shown when two or more
+     reasons used them, names taken out first. Absent from an older build. */
+  words?: { word: string; count: number }[];
   by_category: { label: string; count: number; themes: Theme[] }[];
   rejected_at: { desk: string; count: number }[];
   resubmitted_then_accepted: number;

@@ -1,0 +1,164 @@
+/* The Verify box and the Verify row on a document's card.
+ *
+ * The row is the one thing on the card meant to be acted on, so its button is the
+ * primary one; the colours are the shared status tokens, so this file adds no
+ * palette of its own.
+ */
+
+.verify {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2.5);
+}
+
+.verify__lead {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.verify__ask {
+  margin: 0;
+}
+
+.verify__give {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: calc(var(--step) * 1.5);
+}
+
+.verify__give .field {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
+.verify__lines {
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.verify__cannot {
+  border-top: 1px dashed var(--rule-soft);
+  padding-top: calc(var(--step) * 2);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 1.5);
+}
+
+.verify__cannot-title,
+.verify__done-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.verify__reason {
+  display: flex;
+  flex-direction: column;
+  gap: var(--step);
+}
+
+.verify__reason .field {
+  margin: 0;
+}
+
+.verify__done {
+  display: flex;
+  flex-direction: column;
+  gap: var(--step);
+}
+
+.verify__done p {
+  margin: 0;
+}
+
+/* The row on the card: what state the check is in, and the button. */
+.readout__check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--step);
+  margin-top: calc(var(--step) * 1.5);
+  padding: calc(var(--step) * 1.25) calc(var(--step) * 1.5);
+  border: 1px solid var(--rule-soft);
+  border-radius: 8px;
+}
+
+.readout__check--waiting {
+  border-color: var(--unknown);
+}
+
+.readout__check-text {
+  font-size: 0.85rem;
+}
+
+/* The box a send opens: one row per document, each with its own way on. */
+.sendcheck {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2);
+}
+
+.sendcheck__row {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 1.25);
+  padding: calc(var(--step) * 1.5);
+  border: 1px solid var(--rule-soft);
+  border-radius: 8px;
+}
+
+.sendcheck__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--step);
+}
+
+.sendcheck__name {
+  font-weight: 600;
+}
+
+/* The reviewer's panel: one line per document, what the student said under it. */
+.notchecked {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 2);
+}
+
+.notchecked__row {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--step) * 0.5);
+  padding-left: calc(var(--step) * 2);
+  border-left: 3px solid var(--unknown);
+}
+
+.notchecked__name {
+  font-weight: 600;
+}
+
+.notchecked__said {
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.notchecked__row a {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--met);
+}
+
+@media (max-width: 640px) {
+  .verify__give .button,
+  .readout__check .button {
+    width: 100%;
+  }
+}

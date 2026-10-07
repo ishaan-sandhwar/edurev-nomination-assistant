@@ -19,7 +19,7 @@
 
 import { useMemo, useState } from "react";
 import { ApiError, actOnNomination, writeReviewNote } from "../api/client";
-import type { NominationDetail, Role, WorkflowAction } from "../api/types";
+import type { Exemption, NominationDetail, Role, WorkflowAction } from "../api/types";
 import { SIGN } from "../components/chartKit";
 import { NoteStyle } from "./NoteStyle";
 
@@ -67,6 +67,17 @@ const QUICK: Record<string, string[]> = {
   ],
 };
 
+/* What the Committee grants on passing a nomination on (his word, 6 October 2026):
+   the course, and how much of it. The server words the line the Incharge reads
+   (src/workflow/grant.py); these are only the choices. */
+const EXEMPTION_CHOICES: [Exemption, string][] = [
+  ["course", "The whole course"],
+  ["all_ca", "Every CA"],
+  ["some_ca", "Some of the CAs"],
+  ["none", "Not a course or CA benefit"],
+];
+const CA_NUMBERS = [1, 2, 3];
+
 function asDate(moment: Date): string {
   const month = String(moment.getMonth() + 1).padStart(2, "0");
   const day = String(moment.getDate()).padStart(2, "0");
@@ -112,6 +123,9 @@ export function Decision({
   const [until, setUntil] = useState(dateAfter(DEFAULT_HOLD_DAYS));
   const [sending, setSending] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
+  const [exemption, setExemption] = useState<Exemption | "">("");
+  const [course, setCourse] = useState("");
+  const [cas, setCas] = useState<number[]>([]);
 
   /* What the packet itself says is missing, as ready "add this" items. */
   const missing = useMemo(() => {
@@ -131,7 +145,17 @@ export function Decision({
   const extension = extensionDates(open.hold?.until);
   const needsText = move === "hold" || move === "return" || move === "reject";
   const needsDate = move === "hold" || move === "extend";
-  const ready = move !== null && (!needsText || text.trim().length > 0) && (!needsDate || until !== "");
+  /* Only the Committee's pass to the Incharge says what is granted. */
+  const needsGrant = move === "approve" && role === "committee";
+  const grantComplete =
+    exemption !== "" &&
+    (exemption === "none" || course.trim().length > 0) &&
+    (exemption !== "some_ca" || cas.length > 0);
+  const ready =
+    move !== null &&
+    (!needsText || text.trim().length > 0) &&
+    (!needsDate || until !== "") &&
+    (!needsGrant || grantComplete);
 
   function choose(next: WorkflowAction): void {
     setMove(next);
@@ -182,11 +206,18 @@ export function Decision({
         "",
         needsDate ? until : "",
         original ?? "",
+        [],
+        needsGrant && exemption !== ""
+          ? { exemption, course: course.trim(), cas: exemption === "some_ca" ? cas : [] }
+          : null,
       );
       setMove(null);
       setText("");
       setOriginal(null);
       setWriteNote(null);
+      setExemption("");
+      setCourse("");
+      setCas([]);
       onMoved(moved.outcome);
     } catch (cause) {
       onError(cause instanceof ApiError ? cause.message : "That could not be recorded.");
@@ -217,6 +248,62 @@ export function Decision({
 
       {move && (
         <>
+          {needsGrant && (
+            <fieldset className="decision__grant">
+              <legend className="field__label">What is granted</legend>
+              <div className="decision__grant-how" role="radiogroup" aria-label="How much of the course">
+                {EXEMPTION_CHOICES.map(([value, label]) => (
+                  <label key={value} className={`choice ${exemption === value ? "choice--on" : ""}`}>
+                    <input
+                      type="radio"
+                      name="exemption"
+                      value={value}
+                      checked={exemption === value}
+                      onChange={() => {
+                        setExemption(value);
+                        if (value !== "some_ca") setCas([]);
+                      }}
+                    />
+                    <span className="choice__name">{label}</span>
+                  </label>
+                ))}
+              </div>
+              {exemption === "some_ca" && (
+                <div className="decision__grant-cas" aria-label="Which CAs">
+                  {CA_NUMBERS.map((number) => (
+                    <label key={number} className={`choice ${cas.includes(number) ? "choice--on" : ""}`}>
+                      <input
+                        type="checkbox"
+                        checked={cas.includes(number)}
+                        onChange={(event) =>
+                          setCas((prior) =>
+                            event.target.checked
+                              ? [...prior, number].sort((left, right) => left - right)
+                              : prior.filter((item) => item !== number),
+                          )
+                        }
+                      />
+                      <span className="choice__name">CA {number}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              {exemption !== "" && exemption !== "none" && (
+                <label className="field">
+                  <span className="field__label">Course (code or name)</span>
+                  <input
+                    className="field__input"
+                    type="text"
+                    maxLength={120}
+                    value={course}
+                    placeholder="e.g. CSE326 or Internet Programming"
+                    onChange={(event) => setCourse(event.target.value)}
+                  />
+                </label>
+              )}
+            </fieldset>
+          )}
+
           <label className="field">
             <span className="field__label">{FIELD_LABEL[move]}</span>
             <textarea

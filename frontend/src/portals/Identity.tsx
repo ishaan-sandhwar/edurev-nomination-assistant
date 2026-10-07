@@ -147,6 +147,9 @@ export function IdentityPanel({ identity, cgpa, attendance, photo, recordMatch }
   }
 
   const effectivePhoto = identity.photo || photo;
+  /* The record's own photograph, through the same seam as the rest of the record:
+     empty until that seam reads UMS (his ask, 6 October 2026). */
+  const recordPhoto = recordMatch?.photo;
 
   /* Every badge names the record it compared against. Until the Division grants a
      UMS read that is the sample record this prototype holds, and a badge saying
@@ -169,13 +172,28 @@ export function IdentityPanel({ identity, cgpa, attendance, photo, recordMatch }
   return (
     <section className="panel who-card">
       <div className="who-card__top">
-        {effectivePhoto ? (
-          <img className="avatar" src={effectivePhoto} alt="" />
-        ) : (
-          <span className="avatar avatar--empty" aria-hidden="true">
-            {identity.display_name.slice(0, 1).toUpperCase()}
-          </span>
-        )}
+        <div className="who-card__faces">
+          <figure className="who-card__face" title={recordPhoto ? undefined : "Shows once the portal reads UMS"}>
+            {recordPhoto ? (
+              <img className="avatar" src={recordPhoto} alt="" />
+            ) : (
+              <span className="avatar avatar--empty avatar--waiting" aria-hidden="true">
+                UMS
+              </span>
+            )}
+            <figcaption>{onUms || !recordPhoto ? "UMS" : "Record"}</figcaption>
+          </figure>
+          <figure className="who-card__face">
+            {effectivePhoto ? (
+              <img className="avatar" src={effectivePhoto} alt="" />
+            ) : (
+              <span className="avatar avatar--empty" aria-hidden="true">
+                {identity.display_name.slice(0, 1).toUpperCase()}
+              </span>
+            )}
+            <figcaption>{identity.photo ? "Student" : effectivePhoto ? "Document" : "No photo"}</figcaption>
+          </figure>
+        </div>
         <div className="who-card__name">
           <h2>{identity.display_name}</h2>
           <p>
@@ -217,6 +235,9 @@ export function IdentityPanel({ identity, cgpa, attendance, photo, recordMatch }
                 ? `Some differ from ${recordName}, shown below.`
                 : "",
             effectivePhoto && !identity.photo ? "The photo was read from an uploaded document." : "",
+            recordPhoto
+              ? "The first photo is the University's own; compare the faces."
+              : "The University's own photo shows first once the portal reads UMS.",
           ]
             .filter(Boolean)
             .join("\n")}

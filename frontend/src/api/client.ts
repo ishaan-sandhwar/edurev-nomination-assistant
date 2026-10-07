@@ -42,7 +42,11 @@ import type {
   Identity,
   NominationDetail,
   NominationList,
+  Grant,
   NominationSummary,
+  NotCheckedEntry,
+  NotCheckedReasons,
+  UncheckedDocument,
   OpenCategoriesResponse,
   PolishedNote,
   PrepareRequest,
@@ -128,6 +132,66 @@ export function needsReuseNote(error: unknown): NeedsDeclaration | null {
     needs: "reuse_note",
     documents: Array.isArray(detail.documents) ? detail.documents : [],
   };
+}
+
+/* A send stopped because a document the issuer's site could check is neither
+   checked nor explained. Picking a reason is always enough to send. */
+export interface NeedsVerification {
+  message: string;
+  documents: UncheckedDocument[];
+  reasons: NotCheckedReasons;
+}
+
+export function needsVerification(error: unknown): NeedsVerification | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const detail = error.detail as (Partial<NotCheckedReasons> & {
+    message?: string;
+    needs?: string;
+    documents?: unknown;
+  }) | null;
+  if (!detail || detail.needs !== "verification" || !Array.isArray(detail.documents)) return null;
+  return {
+    message: detail.message ?? "",
+    documents: detail.documents as UncheckedDocument[],
+    reasons: {
+      reasons: Array.isArray(detail.reasons) ? detail.reasons : [],
+      other: detail.other ?? "other",
+      min_other_chars: detail.min_other_chars ?? 10,
+      max_detail_chars: detail.max_detail_chars ?? 300,
+    },
+  };
+}
+
+/* One reason as the save and the send carry it. */
+export type NotCheckedIn = NotCheckedEntry & { document_id: string };
+
+export function notCheckedList(given: Record<string, NotCheckedEntry>): NotCheckedIn[] {
+  return Object.entries(given).map(([document_id, entry]) => ({ document_id, ...entry }));
+}
+
+/* The reasons a student may give, asked once per page load. */
+let offered: Promise<NotCheckedReasons> | null = null;
+
+export function notCheckedReasons(): Promise<NotCheckedReasons> {
+  offered ??= request<NotCheckedReasons>("/api/verification/reasons").catch((cause) => {
+    offered = null;
+    throw cause;
+  });
+  return offered;
+}
+
+/* The Verify button for a page a saved draft already holds: every automatic check
+   run again on the server's copy, with a badge or share link when one is given. The
+   file is on the server, so only the link travels; the answer is the new reading. */
+export function checkHeldPage(
+  nominationId: string,
+  documentId: string,
+  link = "",
+): Promise<ExtractionResult> {
+  return request<ExtractionResult>(
+    `/api/nominations/${nominationId}/evidence/${documentId}/check`,
+    { method: "POST", body: JSON.stringify({ link }) },
+  );
 }
 
 export interface CannotApply {
@@ -502,6 +566,7 @@ export function updateNomination(
     student_note_english: string;
     student_note_claims: string[];
     note_confirmed: boolean;
+    not_checked?: NotCheckedIn[];
   },
 ): Promise<NominationSummary> {
   return request<NominationSummary>(`/api/nominations/${id}`, {
@@ -571,6 +636,7 @@ export function createNomination(body: {
   student_note_english: string;
   student_note_claims: string[];
   note_confirmed: boolean;
+  not_checked?: NotCheckedIn[];
 }): Promise<NominationSummary> {
   return request<NominationSummary>("/api/nominations", {
     method: "POST",
@@ -597,6 +663,12 @@ export function actOnNomination(
      confirmed message was written from, kept with it so the writer learns how this
      reviewer writes. Empty when they wrote the message themselves. */
   noteFrom = "",
+  /* On a student's send: reasons for documents the issuer's site could check and
+     that were not checked, given in the box that stopped an earlier try. */
+  notChecked: NotCheckedIn[] = [],
+  /* On the Committee's pass to the Category Incharge only: which course, and how
+     much of it. Refused by the server on every other move. */
+  grant: Omit<Grant, "text"> | null = null,
 ): Promise<NominationSummary & { outcome: string }> {
   return request(`/api/nominations/${id}/actions`, {
     method: "POST",
@@ -607,6 +679,8 @@ export function actOnNomination(
       reuse_note: reuseNote,
       hold_until: holdUntil,
       note_from: noteFrom,
+      not_checked: notChecked,
+      ...(grant ? { grant } : {}),
     }),
   });
 }

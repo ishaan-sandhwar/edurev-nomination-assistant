@@ -37,6 +37,7 @@ from typing import Any
 
 from src.schemas import Category
 from src.verification.schema import PageCapture
+from src.workflow.grant import Grant
 from src.workflow.identity import StudentIdentity, from_json
 from src.workflow.ledger import ClaimHistory, MatchKind, PriorUse, normalise_credential
 from src.workflow.models import (
@@ -166,7 +167,11 @@ CREATE TABLE IF NOT EXISTS nominations (
     routing     TEXT NOT NULL DEFAULT '{}',
     -- While on hold: the moment the student's time to add what was asked ends,
     -- UTC. Empty at every other stage.
-    hold_until  TEXT NOT NULL DEFAULT ''
+    hold_until  TEXT NOT NULL DEFAULT '',
+    -- What the Standing Committee granted when it passed this on: the course and
+    -- how much of it (src/workflow/grant.py). Cleared when the student sends it
+    -- again, because a new round is decided afresh.
+    granted     TEXT NOT NULL DEFAULT '{}'
 );
 
 -- Evidence held only while a nomination is live.
@@ -457,6 +462,9 @@ class Nomination:
     routing: dict[str, Any] = field(default_factory=dict)
     # While on hold, when the student's time ends (UTC, ISO). Empty otherwise.
     hold_until: str = ""
+    # What the Committee granted when it passed this on (src/workflow/grant.py),
+    # as Grant.to_json() keeps it. Empty until then.
+    granted: dict[str, Any] = field(default_factory=dict)
 
     def hold_has_ended(self, now: datetime | None = None) -> bool:
         """Whether this nomination is on hold and its deadline has passed."""
@@ -570,6 +578,7 @@ class Store:
             ("route_state", "'pool'"),
             ("routing", "'{}'"),
             ("hold_until", "''"),
+            ("granted", "'{}'"),
         ):
             if column not in present:
                 logger.info("Adding the %s column to an existing nominations table.", column)
@@ -1063,6 +1072,7 @@ class Store:
         action: Action,
         reason: str = "",
         hold_until: datetime | None = None,
+        grant: Grant | None = None,
     ) -> Nomination:
         """Move a nomination, recording who moved it in the same transaction.
 
@@ -1073,6 +1083,10 @@ class Store:
         extension sets. Nothing else takes one. A held nomination the student sends
         back after its deadline is refused here: the reviewer set the time, and the
         reviewer decides what happens after it (design rules §2, rule 1).
+
+        ``grant`` is what the Committee granted on passing it on, kept on the row and
+        said in the history line of the same move. A send clears it: a new round is
+        decided afresh.
         """
         record = self.get(nomination_id)
         if record is None:
@@ -1181,6 +1195,18 @@ class Store:
                 if from_hold and role is Role.STUDENT and record.hold_until < stamp:
                     raise TransitionError(hold_ended_message(record))
                 raise TransitionError(CHANGED_UNDERNEATH)
+            if grant is not None:
+                self._connection.execute(
+                    "UPDATE nominations SET granted = ? WHERE id = ?",
+                    (json.dumps(grant.to_json()), nomination_id),
+                )
+                event_reason = (f"{event_reason}\n\n" if event_reason else "") + (
+                    f"Granted: {grant.describe()}."
+                )
+            elif action is Action.SUBMIT:
+                self._connection.execute(
+                    "UPDATE nominations SET granted = '{}' WHERE id = ?", (nomination_id,)
+                )
             self._connection.execute(
                 "INSERT INTO events (nomination_id, actor_role, actor_id, action, source,"
                 " destination, reason, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -2029,6 +2055,7 @@ def _to_nomination(row: sqlite3.Row) -> Nomination:
         route_state=row["route_state"],
         routing=json.loads(row["routing"] or "{}"),
         hold_until=row["hold_until"] or "",
+        granted=json.loads(row["granted"] or "{}"),
     )
 
 

@@ -127,6 +127,20 @@ class TestFactSurvival:
         """Two digits or more is a number decisions get made on."""
         assert "2026" in survives("Completed in 2026", "Completed recently")
 
+    def test_a_zero_padded_single_digit_is_not_a_loss(self) -> None:
+        """"06 months" is six months; "6-month" or "six-month" has lost nothing."""
+        assert survives("Maine 06 months ki internship ki", "I did a 6-month internship.") == ()
+        assert survives("Maine 06 months ki internship ki", "I did a six-month internship.") == ()
+
+    def test_a_padded_day_or_month_inside_a_date_stays_guarded(self) -> None:
+        """06/10/2026 written as June 10 has swapped the day and the month."""
+        assert "06" in survives("Certificate 06/10/2026 ko mila", "I got it on June 10, 2026.")
+        assert "06" in survives("Joined on 2026-10-06", "Joined on 6 October 2026.")
+
+    def test_a_longer_number_with_a_zero_in_front_is_compared_exactly(self) -> None:
+        """A certificate number keeps its zeros."""
+        assert survives("Certificate no. 0612", "Certificate number 612") == ("0612",)
+
 
 class TestTheRewrite:
     def test_a_clean_rewrite_is_offered(self, use) -> None:
@@ -176,6 +190,32 @@ class TestTheRewrite:
         assert result.english == "internship ke liye maine 5000 diye the"
         assert result.lost == ("5000",)
         assert result.error is not None
+
+    def test_the_student_is_told_in_a_sentence_what_was_left_out(self, use) -> None:
+        use(FakeModel({
+            "english": "I was paid for the internship.",
+            "source_language": "Hinglish",
+            "uncertain": [],
+        }))
+
+        result = polish_note("internship ke liye maine 5000 diye the")
+
+        assert result.error is not None
+        assert '"5000"' in result.error
+        assert result.error[0].isupper()
+        assert result.error.endswith(".")
+
+    def test_a_padded_digit_written_plainly_keeps_the_rewrite(self, use) -> None:
+        use(FakeModel({
+            "english": "I did a 6-month internship.",
+            "source_language": "Hinglish",
+            "uncertain": [],
+        }))
+
+        result = polish_note("Maine 06 months ki internship ki")
+
+        assert result.rewritten is True
+        assert result.lost == ()
 
     def test_a_rewrite_that_drops_a_link_is_thrown_away(self, use) -> None:
         use(FakeModel({
@@ -307,7 +347,7 @@ class TestTheLocalModel:
         assert result.rewritten is False
         assert result.english == self.NOTE
         assert "5000" in result.lost
-        assert result.error is not None and "dropped" in result.error
+        assert result.error is not None and "left out" in result.error
 
     def test_a_local_model_answering_badly_twice_keeps_the_students_words(self, use) -> None:
         local = use(FakeLocal(self.GOOD, flaky_for=99))

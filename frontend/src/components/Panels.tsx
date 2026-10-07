@@ -13,7 +13,7 @@
  */
 
 import { useState } from "react";
-import type { DocumentRequirement, Mapping, Packet } from "../api/types";
+import type { DocumentRequirement, Packet } from "../api/types";
 import { InfoButton } from "./InfoButton";
 import "./Panels.css";
 
@@ -306,60 +306,6 @@ export function RecordEvidence({
           </ul>
         </>
       )}
-    </section>
-  );
-}
-
-export function CourseMapping({ mapping }: { mapping: Mapping | null }) {
-  if (!mapping) return null;
-
-  return (
-    /* A titled panel like everything around it. It used to be a bare fragment,
-       so its opening sentence sat on the page with no heading over it and read
-       as a caption for whatever happened to be above - which was the document
-       checklist, a panel about something else entirely. */
-    <section className="panel">
-      <header className="panel__head">
-        <h2 className="panel__title">Suggested courses</h2>
-        <InfoButton
-          title="Suggested courses"
-          text="Courses ranked by how much of their syllabus the achievement covers. These are suggestions for the Head of School, who decides the mapping."
-        />
-        {/* The reportability caveat belongs where every other panel puts its
-            status. It is not dropped: presenting scores measured against a
-            catalogue of titles as a result is the misreporting design rules §13
-            exists to prevent. The technical reasons stay in the API (blocking_reasons). */}
-        {!mapping.reportable && (
-          <span
-            className="chip chip--unknown"
-            title="Course matching is still being set up, so these are suggestions only."
-          >
-            suggestions only
-          </span>
-        )}
-      </header>
-
-
-      <div className="card">
-
-        {mapping.matches.length === 0 ? (
-          <p className="empty">
-            Add a title or description to the achievement and suggestions appear here.
-          </p>
-        ) : (
-          mapping.matches.map((match) => (
-            <div className="match" key={`${match.rank}-${match.course_code}`}>
-              <div className="match__line">
-                <span className="match__code">{match.course_code}</span>
-                <span className="match__title">{match.title}</span>
-              </div>
-              <div className="match__bar">
-                <i style={{ width: `${Math.min(match.score * 100, 100)}%` }} />
-              </div>
-            </div>
-          ))
-        )}
-      </div>
     </section>
   );
 }

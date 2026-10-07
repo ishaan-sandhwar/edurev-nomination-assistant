@@ -18,6 +18,7 @@ is not theirs to grant.
 from __future__ import annotations
 
 import warnings
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -933,6 +934,31 @@ class TestAutomaticVerificationAgainstRecord:
         assert nom["record_match"]["record_source"] == "ums"
         by_code = {p["code"]: p for p in nom["verification_points"]}
         assert by_code["identity:full_name"]["settled_by"] == "the UMS record"
+
+    def test_the_record_photo_comes_through_the_seam(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The record's photograph reaches the reviewer by the seam, and only from it.
+
+        Empty for every fixture - no file in the repository carries a face - and
+        whatever the seam returns once it reads UMS (his ask, 6 October 2026).
+        """
+        student = sign_in(client, "student", "anon-0417")
+        committee = sign_in(client, "committee", "sc-auto-4")
+        nom_id = create(
+            client,
+            student,
+            identity={"full_name": "Ishaan Sandhwar", "registration_number": "12416912"},
+        )
+        act(client, student, nom_id, "submit")
+        served = f"/api/nominations/{nom_id}"
+
+        assert client.get(served, headers=committee).json()["record_match"]["photo"] == ""
+
+        on_record = identity.example_for("anon-0417")
+        face = "data:image/jpeg;base64,/9j/4AAQSkZJRg=="
+        monkeypatch.setattr(identity, "example_for", lambda subject: replace(on_record, photo=face))
+        assert client.get(served, headers=committee).json()["record_match"]["photo"] == face
 
     def test_unregistered_student_leaves_manual_checkboxes(
         self, client: TestClient

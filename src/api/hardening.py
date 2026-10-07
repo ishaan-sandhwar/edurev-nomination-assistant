@@ -318,9 +318,11 @@ BUCKETS: tuple[tuple[frozenset[str], re.Pattern[str], Bucket], ...] = (
         re.compile(r"^/api/(login|session|accounts/register|accounts/activate)$"),
         Bucket("sign-in", 10, 60),
     ),
+    # Checking a page already held reads it again and opens the issuer's site in a
+    # browser, so it costs what an upload costs and shares its bucket.
     (
         frozenset({"POST"}),
-        re.compile(r"^/api/(extract|photo|nominations/[^/]+/evidence)$"),
+        re.compile(r"^/api/(extract|photo|nominations/[^/]+/evidence(/[^/]+/check)?)$"),
         Bucket("upload", 30, 60),
     ),
     (

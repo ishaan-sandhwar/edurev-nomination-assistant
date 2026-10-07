@@ -18,7 +18,8 @@ claims.** Three protections enforce that, and none of them trusts the model.
    nomination and rendered under the English version in the reviewer's panel. If
    the two ever disagree, the reviewer can see it.
 3. *The rewrite is checked before it is offered.* Every web address and every
-   multi-digit number in the original must survive into the English. If one does
+   multi-digit number in the original must survive into the English ("06" outside
+   a date counts as the single digit 6, which is not guarded). If one does
    not, the rewrite is discarded and the student's own text stands. A model that
    quietly drops "Rs 5,000" or turns "I paid the fee" into "I was paid" would
    otherwise reverse a claim that a committee then acts on.
@@ -55,6 +56,14 @@ _URL = re.compile(r"\bhttps?://[^\s<>\"']+", re.IGNORECASE)
 # Anything two digits or longer is the kind of number a decision gets made on.
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _GUARDED_DIGITS = 2
+
+# "06 months" is the single digit 6 with a zero in front, and a rewrite that says
+# "6 months" or "six months" has lost nothing either (a student's note on the public
+# link, 6 October 2026). Inside a date the padded part is a day or a month, and a
+# rewrite that drops it may have swapped the two - "06/10/2026" written as "June 10,
+# 2026" - so there it stays guarded, as does any longer number with a zero in front.
+_PADDED_DIGIT = re.compile(r"0+\d")
+_DATE_JOINERS = "/-."
 
 # Below this the note reads faster as the two or three sentences it already is,
 # and a list of points over it is ceremony rather than help. Measured on the
@@ -194,14 +203,28 @@ def _urls(text: str) -> set[str]:
     return {match.group(0).rstrip(".,;:!?)]}'\"") for match in _URL.finditer(text)}
 
 
+def _part_of_date(text: str, start: int, end: int) -> bool:
+    """Whether the number at ``text[start:end]`` is joined to another, as in 06/10/2026."""
+    after = text[end:end + 2]
+    before = text[max(start - 2, 0):start]
+    joined_after = len(after) == 2 and after[0] in _DATE_JOINERS and after[1].isdigit()
+    joined_before = len(before) == 2 and before[1] in _DATE_JOINERS and before[0].isdigit()
+    return joined_after or joined_before
+
+
 def _numbers(text: str) -> set[str]:
     """Every guarded number, with thousands separators removed for comparison."""
     without_links = _URL.sub(" ", text)
     found = set()
     for match in _NUMBER.finditer(without_links):
         plain = match.group(0).replace(",", "")
-        if len(plain.replace(".", "")) >= _GUARDED_DIGITS:
-            found.add(plain)
+        if len(plain.replace(".", "")) < _GUARDED_DIGITS:
+            continue
+        if _PADDED_DIGIT.fullmatch(plain) and not _part_of_date(
+            without_links, match.start(), match.end()
+        ):
+            continue
+        found.add(plain)
     return found
 
 
@@ -315,7 +338,13 @@ def _judge(original: str, payload: dict, provider: str) -> Polished:
     english = str(payload.get("english") or "").strip()
     if not english:
         return Polished(
-            original=original, english=original, provider=provider, error="the rewrite was empty"
+            original=original,
+            english=original,
+            provider=provider,
+            error=(
+                "The rewriting service returned nothing, so your own words were kept. "
+                "You can write the English version yourself below, or try again."
+            ),
         )
 
     lost = survives(original, english)
@@ -324,12 +353,16 @@ def _judge(original: str, payload: dict, provider: str) -> Polished:
         logger.warning(
             "Rewrite discarded: %d fact(s) did not survive the translation", len(lost)
         )
+        listed = ", ".join(f'"{fact}"' for fact in lost)
         return Polished(
             original=original,
             english=original,
             provider=provider,
             lost=lost,
-            error="the rewrite dropped something the note said, so your own words were kept",
+            error=(
+                f"The English version left out {listed}, so your own words were kept. "
+                "You can write the English version yourself below."
+            ),
         )
 
     uncertain = tuple(str(item) for item in (payload.get("uncertain") or []) if str(item).strip())

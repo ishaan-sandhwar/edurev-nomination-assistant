@@ -263,6 +263,49 @@ def count_themes(reasons: Sequence[Reason]) -> list[Theme]:
     ]
 
 
+# The words of the word cloud (6 October 2026). Counted on reasons already redacted
+# (``redact``), so a student's name is not among them; a word is counted once per
+# reason and shown only when this many reasons used it, which keeps out anything
+# particular to one student - a course code, an unusual surname a pattern missed.
+MIN_REASONS_PER_WORD = 2
+WORDS_SHOWN = 40
+_WORD = re.compile(r"[a-z][a-z'-]+[a-z]")
+# Words that say nothing about why: grammar, the redaction placeholders, and the
+# few Hindi words reviewers type in Roman script that carry no reason of their own.
+STOPWORDS = frozenset(
+    [
+        "the", "and", "for", "with", "not", "was", "were", "has", "have", "had", "are",
+        "this", "that", "these", "those", "from", "but", "you", "your", "his", "her",
+        "their", "they", "them", "its", "been", "being", "into", "onto", "also", "any",
+        "all", "can", "could", "should", "would", "will", "may", "might", "must",
+        "please", "kindly", "sir", "maam", "mam", "etc", "which", "what", "when",
+        "where", "who", "whom", "how", "why", "than", "then", "there", "here", "about",
+        "after", "before", "more", "most", "less", "only", "very", "just", "such",
+        "other", "some", "each", "both", "few", "many", "much", "own", "same", "too",
+        "our", "out", "over", "under", "again", "further", "once", "did", "does",
+        "doing", "done", "get", "got", "given", "give", "make", "made", "need", "needs",
+        "needed", "use", "used", "one", "two", "three", "per", "via", "upon",
+        "student", "students", "registration", "number", "email", "phone",
+        "nomination", "nominations", "claim", "claims", "document", "documents",
+        "hai", "hain", "nahi", "nhi", "kar", "karo", "kiya", "diya", "aap", "apna",
+        "aur", "bhi", "toh", "tha", "thi", "yeh", "woh",
+    ]
+)
+
+
+def count_words(reasons: Sequence[Reason]) -> list[dict[str, object]]:
+    """The words reviewers used most, each counted once per reason, most used first."""
+    counts: Counter[str] = Counter()
+    for reason in reasons:
+        words = {word.strip("'-") for word in _WORD.findall(reason.text.lower())}
+        counts.update(word for word in words if len(word) >= 3 and word not in STOPWORDS)
+    common = [
+        (word, count) for word, count in counts.items() if count >= MIN_REASONS_PER_WORD
+    ]
+    common.sort(key=lambda pair: (-pair[1], pair[0]))
+    return [{"word": word, "count": count} for word, count in common[:WORDS_SHOWN]]
+
+
 # ---------------------------------------------------------------------------
 # The written summary
 # ---------------------------------------------------------------------------

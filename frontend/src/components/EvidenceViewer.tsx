@@ -185,9 +185,17 @@ interface EvidenceViewerProps {
   nominationId: string;
   readings?: ExtractionResult[];
   studentIdentity?: Identity | null;
+  /* Opens everything read off the pages, on the reviewer's desk: the button sits
+     with the documents it is about (his ask, 6 October 2026). */
+  onWhatWasRead?: () => void;
 }
 
-export function EvidenceViewer({ nominationId, readings, studentIdentity }: EvidenceViewerProps) {
+export function EvidenceViewer({
+  nominationId,
+  readings,
+  studentIdentity,
+  onWhatWasRead,
+}: EvidenceViewerProps) {
   const [documents, setDocuments] = useState<EvidenceDocument[]>([]);
   const [note, setNote] = useState("");
   const [selected, setSelected] = useState<EvidenceDocument | null>(null);
@@ -381,6 +389,16 @@ export function EvidenceViewer({ nominationId, readings, studentIdentity }: Evid
               {detailCount > 0 && (
                 <button className="button button--quiet" type="button" onClick={() => setShowDetails(true)}>
                   All details ({detailCount})
+                </button>
+              )}
+              {onWhatWasRead && (
+                <button
+                  className="button button--quiet"
+                  type="button"
+                  onClick={onWhatWasRead}
+                  aria-haspopup="dialog"
+                >
+                  What was read
                 </button>
               )}
             </div>

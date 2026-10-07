@@ -46,12 +46,33 @@ const MAX_NOTE_CHARS = 2000;
    at the sentence they changed. */
 const URL_PATTERN = /\bhttps?:\/\/[^\s<>"']+/gi;
 const NUMBER_PATTERN = /\d[\d,]*(?:\.\d+)?/g;
+/* "06" is the single digit 6 with a zero in front, no more guarded than "6" is -
+   except inside a date like 06/10/2026, where it is a day or a month. */
+const PADDED_DIGIT = /^0+\d$/;
+const DATE_JOINERS = "/-.";
+
+function partOfDate(text: string, start: number, end: number): boolean {
+  const after = text.slice(end, end + 2);
+  const before = text.slice(Math.max(start - 2, 0), start);
+  const joinedAfter = after.length === 2 && DATE_JOINERS.includes(after[0]) && /\d/.test(after[1]);
+  const joinedBefore =
+    before.length === 2 && DATE_JOINERS.includes(before[1]) && /\d/.test(before[0]);
+  return joinedAfter || joinedBefore;
+}
 
 function facts(text: string): string[] {
   const urls = (text.match(URL_PATTERN) ?? []).map((url) => url.replace(/[.,;:!?)\]}'"]+$/, ""));
-  const numbers = (text.replace(URL_PATTERN, " ").match(NUMBER_PATTERN) ?? [])
-    .map((value) => value.replace(/,/g, ""))
-    .filter((value) => value.replace(".", "").length >= 2);
+  const withoutLinks = text.replace(URL_PATTERN, " ");
+  const numbers: string[] = [];
+  for (const match of withoutLinks.matchAll(NUMBER_PATTERN)) {
+    const value = match[0].replace(/,/g, "");
+    if (value.replace(".", "").length < 2) continue;
+    const start = match.index ?? 0;
+    if (PADDED_DIGIT.test(value) && !partOfDate(withoutLinks, start, start + match[0].length)) {
+      continue;
+    }
+    numbers.push(value);
+  }
   return [...urls, ...numbers];
 }
 
@@ -269,10 +290,7 @@ export function NoteField({
           )}
 
           {result && !result.rewritten && result.error && (
-            <p className="notice notice--unknown">
-              {result.error}
-              {result.lost.length > 0 && ` Missing: ${result.lost.join(", ")}.`}
-            </p>
+            <p className="notice notice--unknown">{result.error}</p>
           )}
 
           <NoteClaims claims={claims} />

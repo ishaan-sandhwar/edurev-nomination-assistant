@@ -93,19 +93,3 @@
 .prov__lines li::marker {
   color: var(--ink-faint);
 }
-
-/* The badge-link box: offered only where no issuer page was opened for the file. */
-.prov__give {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--step) * 2);
-  margin: 0;
-  padding: calc(var(--step) * 3);
-  background: var(--surface-2);
-  border-radius: calc(var(--step) * 0.75);
-}
-
-.prov__give .button {
-  align-self: flex-start;
-  min-height: 44px;
-}

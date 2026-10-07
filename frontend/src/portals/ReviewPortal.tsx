@@ -34,6 +34,7 @@ import { InfoButton } from "../components/InfoButton";
 import { EvidenceViewer } from "../components/EvidenceViewer";
 import { IssuerPages } from "../components/IssuerPages";
 import { NameCheck } from "../components/NameCheck";
+import { NotCheckedPanel } from "../components/NotCheckedPanel";
 import { PriorClaims } from "../components/PriorClaims";
 import {
   ApiError,
@@ -43,7 +44,7 @@ import {
   readNomination,
 } from "../api/client";
 import type { NominationDetail, NominationSummary, PrepareResponse, Role } from "../api/types";
-import { CourseMapping, DocumentPacket, RecordEvidence } from "../components/Panels";
+import { DocumentPacket, RecordEvidence } from "../components/Panels";
 import { StudentNote } from "../components/StudentNote";
 import { ChecksButton } from "./Checks";
 import { Readings } from "./Readings";
@@ -105,14 +106,6 @@ function statedFigure(
   return undefined;
 }
 
-type ReviewView = "check" | "read" | "note" | "history";
-const REVIEW_VIEWS: [ReviewView, string][] = [
-  ["check", "Check it"],
-  ["read", "What was read"],
-  ["note", "Note and documents"],
-  ["history", "History"],
-];
-
 export function ReviewPortal({
   role,
   isHod = false,
@@ -133,11 +126,12 @@ export function ReviewPortal({
   const [sheetNote, setSheetNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<string | null>(null);
-  /* Which part of an open nomination is on screen, and whether the decision box
-     is open. A nomination opens on "Check it": what to verify beside the pages
-     to verify it against. */
-  const [view, setView] = useState<ReviewView>("check");
+  /* An open nomination is one page: what to verify, the note and the documents,
+     beside the pages to verify them against (6 October 2026, for both desks). What
+     was read, the history and the decision each open in a box from the header. */
   const [deciding, setDeciding] = useState(false);
+  const [showingHistory, setShowingHistory] = useState(false);
+  const [showingReadings, setShowingReadings] = useState(false);
 
   /* Read inside the poll without making the poll depend on it - see the same
      note in StudentPortal. */
@@ -175,8 +169,9 @@ export function ReviewPortal({
 
   async function openOne(id: string): Promise<void> {
     setOutcome(null);
-    setView("check");
     setDeciding(false);
+    setShowingHistory(false);
+    setShowingReadings(false);
     try {
       setOpen(await readNomination(id));
     } catch (cause) {
@@ -411,9 +406,24 @@ export function ReviewPortal({
                     <span>{open.identity?.registration_number || "Student"}</span>
                     <span>{spokenCategory(open.category)}</span>
                   </p>
+                  {/* What the Committee granted on passing it on: the Incharge acts on
+                      this line, and the decision sheet carries it. */}
+                  {open.granted && (
+                    <p className="review__granted">
+                      🎓 Granted by the Committee: <b>{open.granted.text}</b>
+                    </p>
+                  )}
                 </div>
                 <div className="review__actions">
                   <StageBadge stage={open.stage} label={open.stage_label} />
+                  <button
+                    className="button"
+                    type="button"
+                    onClick={() => setShowingHistory(true)}
+                    aria-haspopup="dialog"
+                  >
+                    History
+                  </button>
                   {open.available_actions.length > 0 && (
                     <button
                       className="button button--primary"
@@ -481,7 +491,7 @@ export function ReviewPortal({
                 )}
 
                 {/* What must not wait to be found - a file whose own label says an
-                    AI tool made it, a blank picture - at the top, before any tab. */}
+                    AI tool made it, a blank picture - at the top of the page. */}
                 <DocumentAlerts readings={payload?.evidence ?? []} />
 
                 {/* The Head of Department holding it keeps it or sends it on to one who
@@ -493,134 +503,134 @@ export function ReviewPortal({
                   )}
               </section>
 
-              <nav className="subtabs" aria-label="This nomination">
-                {REVIEW_VIEWS.map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className={`subtab ${view === value ? "subtab--on" : ""}`}
-                    aria-current={view === value ? "page" : undefined}
-                    onClick={() => setView(value)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </nav>
-
-              {view === "check" && (
-                /* What to verify on the left, the pages to verify it against on the
-                   right: scrolling between a figure and its source is the friction
-                   this screen exists to remove. */
-                <div className="grid">
-                  <div className="stack">
-                    <ChecksButton
-                      nominationId={open.id}
-                      points={open.verification_points ?? []}
-                      checks={open.checks ?? {}}
-                      editable={open.available_actions.length > 0}
-                      role={role}
-                      onChanged={(checks) => setOpen({ ...open, checks })}
-                    />
-                    <IdentityPanel
-                      identity={open.identity}
-                      cgpa={statedFigure(payload, "CGPA")}
-                      attendance={statedFigure(payload, "Attendance")}
-                      photo={payload?.evidence?.find((e) => e.visual_assets?.candidate_photo)?.visual_assets?.candidate_photo}
-                      recordMatch={open.record_match}
-                    />
-                    {/* Directly under the stated figures, because it is the answer
-                        to the question that panel raises: the student stated these,
-                        and this is how they compare to the record. */}
-                    {/* Nothing to compare when the student gave no name or number:
-                        the panel above already says what to do. */}
-                    {open.identity?.is_supplied && <RecordMatchPanel match={open.record_match} />}
-                  </div>
-                  <div className="stack">
-                    {/* Keyed on the nomination so switching records remounts the
-                        viewer rather than leaving the previous certificate on
-                        screen while the next one loads. */}
-                    <EvidenceViewer
-                      key={open.id}
-                      nominationId={open.id}
-                      readings={payload?.evidence ?? []}
-                      studentIdentity={open.identity}
-                    />
-                  </div>
+              {/* One page (6 October 2026): what to verify and the student's note on
+                  the left; who they are, the pages to verify it against and the
+                  packet on the right. Scrolling between a figure and its source is
+                  the friction this screen exists to remove, so they sit side by side. */}
+              <div className="grid">
+                <div className="stack">
+                  <ChecksButton
+                    nominationId={open.id}
+                    points={open.verification_points ?? []}
+                    checks={open.checks ?? {}}
+                    editable={open.available_actions.length > 0}
+                    role={role}
+                    onChanged={(checks) => setOpen({ ...open, checks })}
+                  />
+                  {/* Documents the issuer's site could check and nobody did, with
+                      what the student said about each - right under the worklist,
+                      because the issuer link beside each is the next click. */}
+                  <NotCheckedPanel
+                    readings={payload?.evidence ?? []}
+                    given={payload?.not_checked}
+                  />
+                  <StudentNote note={payload?.note} />
                 </div>
-              )}
-
-              {view === "read" && (
-                <div className="grid">
-                  <div className="stack">
-                    {/* The full extracted readings and issuer verification links. */}
-                    <Readings readings={payload?.evidence ?? []} />
-                  </div>
-                  <div className="stack">
-                    {/* What each issuer's own page showed when this system opened
-                        it, from the server's copies, beside what was read. */}
-                    <IssuerPages
-                      key={`captures-${open.id}`}
-                      captures={open.issuer_captures ?? []}
-                      readings={payload?.evidence ?? []}
+                <div className="stack">
+                  {/* Who the student is, right above their documents (his ask,
+                      6 October 2026): the face, name and number to hold the pages
+                      against. */}
+                  <IdentityPanel
+                    identity={open.identity}
+                    cgpa={statedFigure(payload, "CGPA")}
+                    attendance={statedFigure(payload, "Attendance")}
+                    photo={payload?.evidence?.find((e) => e.visual_assets?.candidate_photo)?.visual_assets?.candidate_photo}
+                    recordMatch={open.record_match}
+                  />
+                  {/* Directly under the stated figures, because it is the answer
+                      to the question that panel raises: the student stated these,
+                      and this is how they compare to the record. */}
+                  {/* Nothing to compare when the student gave no name or number:
+                      the panel above already says what to do. */}
+                  {open.identity?.is_supplied && <RecordMatchPanel match={open.record_match} />}
+                  {/* Keyed on the nomination so switching records remounts the
+                      viewer rather than leaving the previous certificate on
+                      screen while the next one loads. */}
+                  <EvidenceViewer
+                    key={open.id}
+                    nominationId={open.id}
+                    readings={payload?.evidence ?? []}
+                    studentIdentity={open.identity}
+                    onWhatWasRead={() => setShowingReadings(true)}
+                  />
+                  {/* No tick handler: the packet is read-only here. What the
+                      student attached is theirs, and a reviewer's to confirm. */}
+                  {hasPacket && <DocumentPacket packet={payload!.packet!} />}
+                  {/* What is not a file, and so is not in the meter above. */}
+                  {hasPacket && (
+                    <RecordEvidence
+                      stated={payload!.packet!.stated_on_record}
+                      pending={payload!.packet!.pending}
                     />
-                    {/* A fact about the pages, not about this student: whether any
-                        of them already carries a nomination. A record, never a
-                        rule - the criteria do not say whether one achievement may
-                        back two benefits (docs/data_gaps.md §7). */}
-                    <PriorClaims claims={open.prior_claims} readings={payload?.evidence ?? []} />
-                    {/* Whose name each page carries. The Committee makes this
-                        comparison by hand today; this is the same comparison, and
-                        it settles nothing on its own. */}
-                    <NameCheck check={open.name_check} />
-                  </div>
+                  )}
+                  {!hasPacket && (
+                    <section className="panel">
+                      <p className="readout__empty">
+                        This nomination was saved without a prepared evaluation. The
+                        decision is still yours to make; there is simply nothing for
+                        the system to show you about it.
+                      </p>
+                    </section>
+                  )}
                 </div>
-              )}
-
-              {view === "note" && (
-                <div className="grid">
-                  <div className="stack">
-                    <StudentNote note={payload?.note} />
-                    {/* The mapping is the Head of School's judgement (design rules
-                        §2); the Incharge sees it too, because the course a benefit
-                        lands on is what the Examination department is handed. */}
-                    {payload?.mapping !== undefined && <CourseMapping mapping={payload.mapping} />}
-                  </div>
-                  <div className="stack">
-                    {/* No tick handler: the packet is read-only here. What the
-                        student attached is theirs, and a reviewer's to confirm. */}
-                    {hasPacket && <DocumentPacket packet={payload!.packet!} />}
-                    {/* What is not a file, and so is not in the meter above. */}
-                    {hasPacket && (
-                      <RecordEvidence
-                        stated={payload!.packet!.stated_on_record}
-                        pending={payload!.packet!.pending}
-                      />
-                    )}
-                    {!hasPacket && (
-                      <section className="panel">
-                        <p className="readout__empty">
-                          This nomination was saved without a prepared evaluation. The
-                          decision is still yours to make; there is simply nothing for
-                          the system to show you about it.
-                        </p>
-                      </section>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {view === "history" && (
-                <div className="grid">
-                  <JourneyStepper stage={open.stage} stageLabel={open.stage_label} history={open.history} />
-                  <section className="panel">
-                    <History entries={open.history} />
-                  </section>
-                </div>
-              )}
+              </div>
             </>
           )}
         </div>
       </div>
+
+      {/* Everything read off the pages, what each issuer's own page showed, whether
+          a page already backs another nomination, and whose name each carries - in
+          a box from the header, because it is looked into, not worked through. */}
+      {open && (
+        <Overlay
+          open={showingReadings}
+          onClose={() => setShowingReadings(false)}
+          size="xl"
+          title="What was read"
+          subtitle={open.title}
+        >
+          <div className="grid">
+            <div className="stack">
+              {/* The full extracted readings and issuer verification links. */}
+              <Readings readings={payload?.evidence ?? []} />
+            </div>
+            <div className="stack">
+              {/* What each issuer's own page showed when this system opened it,
+                  from the server's copies, beside what was read. */}
+              <IssuerPages
+                key={`captures-${open.id}`}
+                captures={open.issuer_captures ?? []}
+                readings={payload?.evidence ?? []}
+              />
+              {/* A fact about the pages, not about this student: whether any of
+                  them already carries a nomination. A record, never a rule - the
+                  criteria do not say whether one achievement may back two benefits
+                  (docs/data_gaps.md §7). */}
+              <PriorClaims claims={open.prior_claims} readings={payload?.evidence ?? []} />
+              {/* Whose name each page carries. The Committee makes this comparison
+                  by hand today; this is the same comparison, and it settles
+                  nothing on its own. */}
+              <NameCheck check={open.name_check} />
+            </div>
+          </div>
+        </Overlay>
+      )}
+
+      {/* Where it has been and who moved it, in a box from the button beside
+          Decide - looked up now and then, so it no longer takes a tab. */}
+      {open && (
+        <Overlay
+          open={showingHistory}
+          onClose={() => setShowingHistory(false)}
+          size="lg"
+          title="History"
+          subtitle={open.title}
+        >
+          <JourneyStepper stage={open.stage} stageLabel={open.stage_label} history={open.history} />
+          <History entries={open.history} />
+        </Overlay>
+      )}
 
       {/* The decision, in a box of its own: choose the move, say why, confirm.
           Opened from the nomination's header, so the pages stay one click away

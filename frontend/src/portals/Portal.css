@@ -1022,6 +1022,36 @@
   max-width: 260px;
 }
 
+/* What the Committee grants: how much of the course, which CAs, which course. */
+.decision__grant {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.decision__grant-how,
+.decision__grant-cas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.decision__grant-cas {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.decision__grant .choice {
+  padding: 8px 10px;
+  align-items: center;
+}
+
+.decision__grant .choice input {
+  grid-row: auto;
+}
+
 .decision__date .field__input {
   font-size: 16px;
 }
@@ -1125,6 +1155,35 @@
 .who-card__top .avatar {
   width: 48px;
   height: 48px;
+}
+
+/* The record's photograph beside the one the student or a document gave, for the
+   reviewer to compare faces at a glance. */
+.who-card__faces {
+  display: flex;
+  gap: 8px;
+}
+
+.who-card__face {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.who-card__face figcaption {
+  font-size: 0.66rem;
+  color: var(--ink-soft);
+}
+
+/* Waiting for UMS: the slot is there so nobody wonders where the photo went. */
+.who-card__top .avatar--waiting {
+  border-style: dashed;
+  box-shadow: none;
+  font-size: 0.6rem;
+  letter-spacing: 0.04em;
+  color: var(--ink-faint);
 }
 
 .who-card__name h2 {
@@ -1675,6 +1734,16 @@
   color: var(--ink-faint);
 }
 
+.review__granted {
+  margin: 6px 0 0;
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+}
+
+.review__granted b {
+  color: var(--met);
+}
+
 .review__actions {
   display: flex;
   flex-wrap: wrap;
@@ -1695,43 +1764,6 @@
   .review__actions .button {
     flex: 1 1 auto;
   }
-}
-
-/* Parts of one open record: a quieter strip than the portal's own tabs. */
-.subtabs {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  background: var(--surface-3);
-  border-radius: var(--radius);
-  overflow-x: auto;
-  scrollbar-width: none;
-  align-self: flex-start;
-  max-width: 100%;
-}
-
-.subtab {
-  flex: none;
-  padding: 7px 14px;
-  font: inherit;
-  font-size: 0.88rem;
-  font-weight: 500;
-  color: var(--ink-soft);
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.subtab:hover {
-  color: var(--ink);
-}
-
-.subtab--on {
-  color: var(--ink);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
 }
 
 /* Queue rows: the name and claim on their own lines, the chips flowing together. */
@@ -1787,7 +1819,6 @@
   .field__input,
   .queue__row,
   .decision__move,
-  .subtab,
   .review__back {
     min-height: 44px;
   }
