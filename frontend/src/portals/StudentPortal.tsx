@@ -1208,8 +1208,8 @@ export function StudentPortal({
                 )
               )}
               <span className="field__note">
-                Your reviewers use it to find the matching course. The Head of School decides
-                the mapping.
+                Your reviewers use it to find the matching course. The Committee decides the
+                course.
               </span>
             </label>
 

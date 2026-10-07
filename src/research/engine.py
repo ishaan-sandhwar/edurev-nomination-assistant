@@ -1052,7 +1052,7 @@ def _raises(
             )
         if not pick.claimed_course_code:
             lines.append(
-                "Name the course it should count for - the Head of School confirms the mapping."
+                "Name the course it should count for - the Committee decides the course."
             )
     elif pick.category is Category.GRADE_UPGRADATION:
         if kind in (CredentialKind.INDUSTRY_CERTIFICATION, CredentialKind.PLATFORM_COURSE) and (
@@ -1063,7 +1063,7 @@ def _raises(
             )
         if pick.grade_up_route == GradeUpCategory.PROCTORED_CERTIFICATION.value:
             lines.append("This route asks for B+ or above already held in the mapped course.")
-        lines.append("Name the course you want upgraded - the school confirms it.")
+        lines.append("Name the course you want upgraded - the Committee decides the course.")
     elif pick.category is Category.RECOGNITION_OF_PRIOR_LEARNING:
         lines.append(
             "Apply before the term begins or within two weeks of classes starting, and plan "
