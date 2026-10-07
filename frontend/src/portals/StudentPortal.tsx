@@ -434,6 +434,10 @@ export function StudentPortal({
         controller.signal,
       )
         .then((draft) => {
+          /* Said even when nothing was filled in. Two empty boxes and no reason
+             read as the drafter being broken, when the pages named nothing - a
+             picture read as blank, say - and the student has to type both. */
+          setDraftNote(draft.note);
           if (draft.source === "none") return;
           const now = draftInputs.current;
           setAchievement((prior) => ({
@@ -441,7 +445,6 @@ export function StudentPortal({
             title: now.titleEdited ? prior.title : draft.title,
             description: now.descriptionEdited ? prior.description : draft.description,
           }));
-          setDraftNote(draft.note);
         })
         .catch(() => undefined)
         .finally(() => {

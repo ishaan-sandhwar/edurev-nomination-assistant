@@ -113,7 +113,8 @@ Every key must be present."""
 NOTES: dict[str, str] = {
     "local_model": "Written from your documents on this computer. Check it and change anything.",
     "template": "Filled in from your documents. Check it and change anything.",
-    "none": "Nothing in your documents named the achievement, so nothing was filled in.",
+    "none": "Your documents do not say what the achievement is, so type the title and "
+    "description yourself.",
 }
 
 
