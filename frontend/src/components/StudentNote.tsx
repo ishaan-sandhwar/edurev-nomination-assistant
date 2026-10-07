@@ -343,6 +343,23 @@ export function NoteField({
   );
 }
 
+/* The claim's description, on the reviewer's side, shown as the student saved it.
+   They typed it or kept the one drafted from their documents; either way it is
+   theirs and unchecked, so it sits beside the note and is labelled the same way. */
+export function ClaimDescription({ text }: { text: string | undefined }) {
+  if (!text || !text.trim()) return null;
+
+  return (
+    <section className="panel">
+      <header className="panel__head">
+        <h2 className="panel__title">The student&rsquo;s description</h2>
+        <span className="chip chip--unknown">their words, not checked</span>
+      </header>
+      <p className="note__text">{text}</p>
+    </section>
+  );
+}
+
 /* The reviewer's side: the pointers, the English, and the student's own text
    under it. Both are shown because only the student can say the English is
    right, and only the original can show what they actually wrote. */

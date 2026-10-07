@@ -45,7 +45,7 @@ import {
 import type { NominationDetail, NominationSummary, PrepareResponse, Role } from "../api/types";
 import { DocumentPacket, RecordEvidence } from "../components/Panels";
 import { OTHER_DOCUMENT } from "../extraDocument";
-import { StudentNote } from "../components/StudentNote";
+import { ClaimDescription, StudentNote } from "../components/StudentNote";
 import { ChecksButton } from "./Checks";
 import { Readings } from "./Readings";
 import { changed, useLatest, usePoll } from "../usePoll";
@@ -524,6 +524,10 @@ export function ReviewPortal({
                     readings={payload?.evidence ?? []}
                     given={payload?.not_checked}
                   />
+                  {/* The student's own words about the claim, then their note. The
+                      description was never saved before 8 October 2026, so an older
+                      nomination shows the note alone. */}
+                  <ClaimDescription text={payload?.description} />
                   <StudentNote note={payload?.note} />
                 </div>
                 <div className="stack">
