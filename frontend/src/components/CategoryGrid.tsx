@@ -213,11 +213,15 @@ export function CategoryPicker({
   open,
   onClose,
   onSelectCategory,
+  read,
 }: {
   categories: CategoryOption[];
   selectedCategory: string;
   /* The category a student's first document pointed to, marked in the list. */
   suggestedCategory?: string;
+  /* What a document dropped on the start page was read as, when nothing on it said
+     which category it is for: the box opens for that choice and says so. */
+  read?: string;
   /* Which categories the student's standing can apply under, by category. */
   gates?: Record<string, SubmissionGate>;
   open: boolean;
@@ -250,7 +254,11 @@ export function CategoryPicker({
       open={open}
       onClose={onClose}
       title="All categories"
-      subtitle="Choose what you are claiming. You can come back and change it."
+      subtitle={
+        read
+          ? `${read} Choose the category to claim it under.`
+          : "Choose what you are claiming. You can come back and change it."
+      }
       size="xl"
     >
       <label className="cat-search">

@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Overlay } from "./Overlay";
+import { PageFrame } from "./PageView";
 import { ApiError, listEvidence, openEvidence } from "../api/client";
 import type {
   CandidateDossier,
@@ -424,21 +425,12 @@ export function EvidenceViewer({
               subtitle="Shown exactly as it was uploaded"
               size="xl"
             >
-              <figure className={`viewer__frame viewer__frame--full ${busy ? "viewer__frame--busy" : ""}`}>
-                {isPdf ? (
-                  <iframe
-                    title={fileName(selected.label, readings)}
-                    src={`${source}#navpanes=0&view=FitH`}
-                    className="viewer__page"
-                  />
-                ) : (
-                  <img
-                    alt={fileName(selected.label, readings)}
-                    src={source}
-                    className="viewer__page viewer__page--img"
-                  />
-                )}
-              </figure>
+              <PageFrame
+                url={source}
+                isPdf={isPdf}
+                title={fileName(selected.label, readings)}
+                busy={busy}
+              />
             </Overlay>
           )}
         </>

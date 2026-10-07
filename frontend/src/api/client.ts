@@ -827,13 +827,24 @@ export async function openEvidence(
   documentId: string,
   signal?: AbortSignal,
 ): Promise<string> {
+  return URL.createObjectURL(await fetchEvidence(nominationId, documentId, signal));
+}
+
+/* The bytes of one held page, for a caller that decides for itself how to show
+   them - the student's own uploads check the first bytes before anything is
+   rendered (components/PageView.tsx). */
+export async function fetchEvidence(
+  nominationId: string,
+  documentId: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
   const path = `/api/nominations/${nominationId}/evidence/${documentId}`;
   const response = await fetch(`${BASE}${path}`, {
     headers: authHeaders(),
     signal,
   });
   if (!response.ok) throw await toError(response, path);
-  return URL.createObjectURL(await response.blob());
+  return response.blob();
 }
 
 /* A picture of an issuer's page, from the `image_url` the server named for it.

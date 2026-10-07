@@ -7,7 +7,7 @@
  * on a re-render, so scrolling or expanding a card does not re-trigger it.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { EligibilityRow, EligibilityStatus, Requirement } from "../api/types";
 import { Glyph } from "./Glyph";
 import "./Ledger.css";
@@ -128,80 +128,4 @@ function CriterionRow({ requirement, index }: { requirement: Requirement; index:
       <span className="row__gap">{requirement.gap}</span>
     </div>
   );
-}
-
-/* Counts animate up rather than snapping, which reads as the page resolving
-   rather than repainting. Skipped entirely under reduced motion. */
-export function Tally({ rows }: { rows: EligibilityRow[] }) {
-  const counts = {
-    met: rows.filter((row) => row.status === "eligible").length,
-    unknown: rows.filter((row) => row.status === "indeterminate").length,
-    unmet: rows.filter((row) => row.status === "not_yet_eligible").length,
-  } as const;
-
-  return (
-    <div className="tally">
-      <TallyItem status="met" count={counts.met} label="eligible" />
-      <TallyItem status="unknown" count={counts.unknown} label="need more input" />
-      <TallyItem status="unmet" count={counts.unmet} label="not yet eligible" />
-    </div>
-  );
-}
-
-function TallyItem({
-  status,
-  count,
-  label,
-}: {
-  status: "met" | "unknown" | "unmet";
-  count: number;
-  label: string;
-}) {
-  const shown = useCountUp(count);
-  return (
-    <div className="tally__item">
-      <Glyph status={status} />
-      <span className="tally__count">{shown}</span>
-      <span className="tally__label">{label}</span>
-    </div>
-  );
-}
-
-function useCountUp(target: number, durationMs = 340): number {
-  /* Read once, not inside the effect. Someone who has asked for less motion is
-     handed `target` straight back below, so the animation state is never
-     written at all - which is what keeps this effect from setting state on its
-     own first run. */
-  const reduced = usePrefersReducedMotion();
-  const [value, setValue] = useState(target);
-
-  useEffect(() => {
-    if (reduced) return;
-    let frame = 0;
-    const started = performance.now();
-    const step = (now: number) => {
-      const progress = Math.min((now - started) / durationMs, 1);
-      setValue(Math.round(target * (1 - (1 - progress) ** 3)));
-      if (progress < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [target, durationMs, reduced]);
-
-  return reduced ? target : value;
-}
-
-/** Whether this viewer has asked the system for reduced motion. */
-function usePrefersReducedMotion(): boolean {
-  const query = "(prefers-reduced-motion: reduce)";
-  const [reduced, setReduced] = useState(() => window.matchMedia(query).matches);
-
-  useEffect(() => {
-    const media = window.matchMedia(query);
-    const onChange = () => setReduced(media.matches);
-    media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
-  }, []);
-
-  return reduced;
 }

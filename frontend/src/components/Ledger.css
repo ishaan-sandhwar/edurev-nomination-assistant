@@ -222,39 +222,6 @@
   }
 }
 
-/* ---------------------------------------------------------------
-   Tally strip
-   --------------------------------------------------------------- */
-.tally {
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--step) * 2);
-  margin-bottom: calc(var(--step) * 6);
-}
-
-.tally__item {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--step) * 2);
-  padding: calc(var(--step) * 2) calc(var(--step) * 3.5);
-  border: 1px solid var(--rule);
-  border-radius: 2px;
-  background: var(--surface);
-  font-size: 13px;
-}
-
-.tally__count {
-  font-family: var(--body);
-  font-size: 18px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-
-.tally__label {
-  color: var(--ink-soft);
-}
-
 @media (max-width: 960px) {
   .colhead,
   .row {

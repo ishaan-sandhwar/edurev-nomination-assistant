@@ -18,6 +18,7 @@ import { Provenance } from "../components/Provenance";
 import { DocumentIntelligence } from "../components/DocumentIntelligence";
 import { DocumentAlerts } from "../components/DocumentAlerts";
 import { VerifyDocument } from "../components/VerifyDocument";
+import { ViewPage, type PageSource } from "../components/PageView";
 import { waitsForCheck } from "../components/verifyKit";
 import { RAISED } from "../components/alertKit";
 import type {
@@ -49,6 +50,8 @@ interface EvidenceProps {
   /* Reads a payment receipt uploaded on a certificate's card and sets that
      certificate's fee from it. */
   onReceipt?: (certificateId: string, file: File) => Promise<void>;
+  /* Where each file can be shown back from, by document id. */
+  pageOf?: (documentId: string) => PageSource | null;
 }
 
 /* The receipt for one certificate's fee, uploaded on that certificate's card, so
@@ -169,6 +172,20 @@ function CheckRow({
   return null;
 }
 
+/* The file a card was read from, shown back in a box: by its own name while the
+   browser still has it, by what it reads as once only the server does. */
+function ViewFile({
+  source,
+  result,
+}: {
+  source: PageSource | null | undefined;
+  result: ExtractionResult;
+}) {
+  if (!source) return null;
+  const title = "file" in source ? source.file.name : documentTypeLabel(result.document_type);
+  return <ViewPage source={source} title={title} />;
+}
+
 function FieldList({ fields, all = fields }: { fields: ExtractedField[]; all?: ExtractedField[] }) {
   /* When every value needs checking - a page held back as a whole - it is said
      once above the list, not under each row. */
@@ -206,6 +223,7 @@ export function Evidence({
   onReceipt,
   notChecked,
   onReason,
+  pageOf,
 }: EvidenceProps) {
   const [detailsOf, setDetailsOf] = useState<string | null>(null);
   const [verifying, setVerifying] = useState<string | null>(null);
@@ -251,11 +269,19 @@ export function Evidence({
               )}
               {documentTypeLabel(result.document_type)}
             </span>
-            <span
-              className={`chip ${result.usable ? "chip--met" : "chip--unknown"}`}
-              title={result.note}
-            >
-              {ROUTE_LABELS[result.route] ?? result.route}
+            <span className="readout__tools">
+              {/* The file itself, beside what was read from it: the student checks
+                  it is the page they meant (the author's ask, 7 October 2026). */}
+              <ViewFile
+                source={result.document_id ? pageOf?.(result.document_id) : null}
+                result={result}
+              />
+              <span
+                className={`chip ${result.usable ? "chip--met" : "chip--unknown"}`}
+                title={result.note}
+              >
+                {ROUTE_LABELS[result.route] ?? result.route}
+              </span>
             </span>
           </header>
 

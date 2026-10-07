@@ -176,7 +176,9 @@
   color: var(--ink-soft);
 }
 
-.doc__remove {
+/* Remove, and View beside it: the file shown back in a box (PageView.tsx). */
+.doc__remove,
+.doc__view {
   font: inherit;
   font-size: 12px;
   color: var(--ink-faint);

@@ -1,0 +1,25 @@
+/* One page at full size, in a box: the reviewer's Documents panel and the
+   student's own uploads both open pages in it. */
+
+.viewer__frame {
+  margin: 0;
+}
+
+.viewer__page {
+  width: 100%;
+  height: min(75vh, 1100px);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.viewer__page--img {
+  height: auto;
+  max-height: 75vh;
+  object-fit: contain;
+}
+
+.viewer__frame--busy {
+  opacity: 0.55;
+  transition: opacity 120ms ease-out;
+}

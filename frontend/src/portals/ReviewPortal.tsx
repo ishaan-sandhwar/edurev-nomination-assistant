@@ -33,7 +33,6 @@ import { SendOn } from "../components/SendOn";
 import { InfoButton } from "../components/InfoButton";
 import { EvidenceViewer } from "../components/EvidenceViewer";
 import { IssuerPages } from "../components/IssuerPages";
-import { NameCheck } from "../components/NameCheck";
 import { NotCheckedPanel } from "../components/NotCheckedPanel";
 import { PriorClaims } from "../components/PriorClaims";
 import {
@@ -579,9 +578,9 @@ export function ReviewPortal({
         </div>
       </div>
 
-      {/* Everything read off the pages, what each issuer's own page showed, whether
-          a page already backs another nomination, and whose name each carries - in
-          a box from the header, because it is looked into, not worked through. */}
+      {/* Everything read off the pages, what each issuer's own page showed and
+          whether a page already backs another nomination - in a box from the
+          header, because it is looked into, not worked through. */}
       {open && (
         <Overlay
           open={showingReadings}
@@ -608,10 +607,9 @@ export function ReviewPortal({
                   criteria do not say whether one achievement may back two benefits
                   (docs/data_gaps.md §7). */}
               <PriorClaims claims={open.prior_claims} readings={payload?.evidence ?? []} />
-              {/* Whose name each page carries. The Committee makes this comparison
-                  by hand today; this is the same comparison, and it settles
-                  nothing on its own. */}
-              <NameCheck check={open.name_check} />
+              {/* No "Whose documents these are" panel on any desk: the author found
+                  it of no use (7 October 2026). Each page's card under Documents
+                  still says whether its name is the one on the nomination. */}
             </div>
           </div>
         </Overlay>

@@ -665,6 +665,13 @@
   overflow-wrap: anywhere;
 }
 
+/* View and how the file was read, kept together on the right. */
+.readout__tools {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--step) * 2);
+}
+
 .readout__fields {
   margin: 0;
   display: grid;

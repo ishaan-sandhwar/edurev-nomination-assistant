@@ -66,10 +66,9 @@ import type {
   SuggestionSet,
 } from "../api/types";
 import { EMPTY_IDENTITY } from "../api/types";
-import { Tally } from "../components/Ledger";
-import { NameCheck } from "../components/NameCheck";
 import { DocumentPacket, RecordEvidence } from "../components/Panels";
 import type { RowAttachment } from "../components/Panels";
+import type { PageSource } from "../components/PageView";
 import { NoteField } from "../components/StudentNote";
 import { PriorClaims } from "../components/PriorClaims";
 import { ProfileForm } from "../components/ProfileForm";
@@ -265,6 +264,9 @@ export function StudentPortal({
   const [identity, setIdentity] = useState<Identity>(example ?? EMPTY_IDENTITY);
   const [isCatModalOpen, setIsCatModalOpen] = useState(false);
   const [isStartingUpload, setIsStartingUpload] = useState(false);
+  /* What a file dropped on the start page was read as, when it named no category:
+     said in the category box that opens for the student to choose. */
+  const [startRead, setStartRead] = useState("");
   /* The draft the Prepare form is editing, when it was opened from "My
      nominations" rather than started fresh. Saving then replaces that draft
      instead of creating a second one. */
@@ -474,6 +476,18 @@ export function StudentPortal({
     return labels;
   }, [result]);
 
+  /* Where a file on this screen can be shown back from, for its View button: the
+     copy still in this browser, or - for a page the draft being edited already
+     holds - the server's copy of it. */
+  const pageOf = useCallback(
+    (documentId: string): PageSource | null => {
+      const held = files.find((entry) => entry.id === documentId);
+      if (held) return { file: held.file };
+      return editingId ? { nominationId: editingId, documentId } : null;
+    },
+    [files, editingId],
+  );
+
   const attachments = useMemo(() => {
     const byRow: Record<string, RowAttachment> = {};
     for (const item of evidence) {
@@ -482,10 +496,11 @@ export function StudentPortal({
       byRow[item.attached_for] = {
         name: held?.file.name ?? documentTypeLabel(item.document_type),
         readsAs: item.checklist_codes ?? [],
+        page: pageOf(item.document_id) ?? undefined,
       };
     }
     return byRow;
-  }, [evidence, files]);
+  }, [evidence, files, pageOf]);
 
   /* One place a read file is held once it is uploaded on a checklist row. `document_id` is a content hash, so
      re-attaching the same file replaces the held copy instead of listing it
@@ -570,6 +585,16 @@ export function StudentPortal({
       setAchievement((prior) => ({ ...prior, ...start }));
       holdEvidence(read, file);
       setError(null);
+      if (!start.category) {
+        /* Read, but nothing on it says which benefit it is for - a certificate of
+           taking part in a contest, say. The file is kept and the student chooses.
+           Until 7 October 2026 the page did nothing at all here, which read as the
+           file not having been detected. */
+        const said = `Read: ${read.research?.headline || documentTypeLabel(read.document_type)}.`;
+        setStartRead(said);
+        setNotice(`${said} Choose the category to claim it under.`);
+        setIsCatModalOpen(true);
+      }
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "That file could not be read.");
     } finally {
@@ -982,20 +1007,24 @@ export function StudentPortal({
   }
 
   function handleSelectCategory(cat: string) {
-    if (cat !== achievement.category) {
-      /* A draft's category is fixed when it is created, so another category is a
-         new draft, not an edit of this one. */
-      setEditingId(null);
-      setEvidence([]);
-      setFiles([]);
-      setNotChecked({});
-      forgetPairings();
-      setAchievement({
-        ...INITIAL_ACHIEVEMENT,
-        category: cat,
-      });
-      setResult(null);
-    }
+    if (cat === achievement.category) return;
+    setNotice(null);
+    setStartRead("");
+    setAchievement({
+      ...INITIAL_ACHIEVEMENT,
+      category: cat,
+    });
+    setResult(null);
+    /* From the start page, a file just read there comes along: nothing is saved
+       yet, so there is no draft to keep it apart from. Anywhere else a draft's
+       category is fixed when it is created, so another category is a new draft,
+       not an edit of this one. */
+    if (!achievement.category) return;
+    setEditingId(null);
+    setEvidence([]);
+    setFiles([]);
+    setNotChecked({});
+    forgetPairings();
   }
 
   /* The published bars this claim misses, standing and claim together, as the
@@ -1011,6 +1040,7 @@ export function StudentPortal({
     ) ?? null;
 
   function handleResetCategory() {
+    setStartRead("");
     setEditingId(null);
     setEditingHold(false);
     setEvidence([]);
@@ -1093,13 +1123,15 @@ export function StudentPortal({
           />
         ) : (
           <>
+            {/* No tally of eligible / more input / not yet eligible beside it. It
+                counted every category while the student was already inside one,
+                and the author found it of no use (7 October 2026); which
+                categories are open is shown where one is chosen. */}
             <CategoryHeader
               categories={categories}
               selectedCategory={achievement.category}
               onBack={handleResetCategory}
-            >
-              {result && <Tally rows={result.eligibility} />}
-            </CategoryHeader>
+            />
 
             <GateNotice
               gate={gates[achievement.category]}
@@ -1282,6 +1314,7 @@ export function StudentPortal({
                 onReceipt={addReceipt}
                 notChecked={notChecked}
                 onReason={giveReason}
+                pageOf={pageOf}
               />
             )}
             {/* No suggested courses here. They are ranked for the reviewers, who
@@ -1293,8 +1326,8 @@ export function StudentPortal({
                 reading this screen already has them; reproducing the thresholds
                 row by row put the rulebook between them and the three things they
                 came to do - attach evidence, see the suggested courses, submit.
-                The tally above still answers "what can I claim", which is the
-                personalised half and the half no PDF can give them.
+                "What can I claim" is answered where a category is chosen, which
+                marks the categories this student's standing cannot apply under.
 
                 The reviewer portal keeps the ledger. Checking a claim against the
                 published criteria is the Standing Committee's actual job, and
@@ -1563,22 +1596,11 @@ export function StudentPortal({
                 <History entries={open.history} />
               </section>
 
-              {/* Shown to the student too, and shown before they submit rather
-                  than raised at them afterwards. Knowing a certificate is already
-                  carrying a nomination is something to act on; learning it from a
-                  return three weeks later is not (design rules §2, rule 7). */}
-              <PriorClaims
-                claims={open.prior_claims}
-                readings={(open.payload as Partial<PrepareResponse> | undefined)?.evidence ?? []}
-              />
-
-              {/* Shown to the student for the same reason, and it is remediation
-                  rather than an accusation: the usual cause of a name that does
-                  not match is a page from the wrong file, which takes a minute to
-                  fix now and three weeks to fix by return. The wording is the
-                  same wording the reviewer reads, and it settles nothing about
-                  either document. */}
-              <NameCheck check={open.name_check} />
+              {/* No "Whose documents these are" on the student's screen: they know
+                  whose pages they uploaded, and the author found it of no use here
+                  (7 October 2026). Each page's card under Documents still says
+                  whether its name is the one on the nomination, and the reviewers
+                  keep the full comparison in "What was read". */}
               </div>
 
               <div className="stack">
@@ -1589,6 +1611,15 @@ export function StudentPortal({
                 studentIdentity={open.identity}
               />
 
+              {/* Under the documents it is about (the author's ask, 7 October 2026).
+                  Shown to the student too, and shown before they submit rather
+                  than raised at them afterwards. Knowing a certificate is already
+                  carrying a nomination is something to act on; learning it from a
+                  return three weeks later is not (design rules §2, rule 7). */}
+              <PriorClaims
+                claims={open.prior_claims}
+                readings={(open.payload as Partial<PrepareResponse> | undefined)?.evidence ?? []}
+              />
               </div>
               </div>
             ) : (
@@ -1607,6 +1638,7 @@ export function StudentPortal({
         open={isCatModalOpen}
         onClose={() => setIsCatModalOpen(false)}
         onSelectCategory={handleSelectCategory}
+        read={startRead}
       />
 
       {/* The student's own record: who they are, and the standing every rule

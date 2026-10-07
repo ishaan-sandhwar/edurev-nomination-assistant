@@ -15,6 +15,7 @@
 import { useState } from "react";
 import type { DocumentRequirement, Packet } from "../api/types";
 import { InfoButton } from "./InfoButton";
+import { ViewPage, type PageSource } from "./PageView";
 import "./Panels.css";
 
 /* Where a required document comes from, in the student's words. */
@@ -38,6 +39,9 @@ type UploadState = "read" | "stated" | "missing";
 export interface RowAttachment {
   name: string;
   readsAs: string[];
+  /* Where the file can be shown back from, so the student can check it is the
+     page they meant. Absent when there is no copy to show. */
+  page?: PageSource;
 }
 
 /* A packet saved with a nomination is whatever the build of the day wrote, and
@@ -198,6 +202,13 @@ export function DocumentPacket({
                         <span className="doc__file" title={attachment.name}>
                           {attachment.name}
                         </span>
+                        {attachment.page && (
+                          <ViewPage
+                            source={attachment.page}
+                            title={attachment.name}
+                            className="doc__view"
+                          />
+                        )}
                         {onDetach && (
                           <button
                             type="button"
