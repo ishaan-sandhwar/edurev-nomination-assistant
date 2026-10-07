@@ -52,7 +52,12 @@ from src.discovery.search import (
     query_for,
 )
 from src.discovery.state import DiscoveryState
-from src.discovery.synthesize import RecipeSynthesizer, RuleSynthesizer, has_identifier_field
+from src.discovery.synthesize import (
+    RecipeSynthesizer,
+    RuleSynthesizer,
+    has_identifier_field,
+    has_scan_control,
+)
 from src.extraction.security import detect_instruction_patterns
 
 logger = logging.getLogger(__name__)
@@ -259,7 +264,9 @@ def build_graph(
             "portal_screenshot": page.screenshot_bytes,
             "is_login_gated": page.is_login_gated,
             "reveal_selector": page.revealed_by,
-            "has_identifier_box": has_identifier_field(page.html),
+            # A way to put the certificate in: a box for its number, or the page's
+            # own QR scanner.
+            "has_identifier_box": has_identifier_field(page.html) or has_scan_control(page.html),
             "notes": notes,
         }
 
@@ -293,6 +300,7 @@ def build_graph(
             certificate_id=state.get("certificate_id") or "",
             candidate_name=state.get("candidate_name") or "",
             source=state.get("source") or "",
+            qr_payload=state.get("qr_payload") or b"",
         )
         return {
             "control_result": outcome.control,
@@ -375,6 +383,7 @@ def initial_state(
     candidate_name: str = "",
     qr_url: str | None = None,
     printed_url: str | None = None,
+    qr_payload: bytes | None = None,
 ) -> DiscoveryState:
     """The state a run starts from."""
     return {
@@ -383,6 +392,7 @@ def initial_state(
         "candidate_name": candidate_name.strip(),
         "qr_url": (qr_url or "").strip() or None,
         "printed_url": (printed_url or "").strip() or None,
+        "qr_payload": qr_payload or None,
         "portal_url": None,
         "dom_snapshot": None,
         "synthesized_recipe": None,
@@ -402,6 +412,7 @@ async def discover(
     qr_url: str | None = None,
     *,
     printed_url: str | None = None,
+    qr_payload: bytes | None = None,
     graph: Any | None = None,
 ) -> DiscoveryState:
     """Run the agent once with the free web search, the real browser and the rules."""
@@ -411,5 +422,7 @@ async def discover(
         synthesizer=RuleSynthesizer(),
     )
     return await compiled.ainvoke(
-        initial_state(issuer_name, certificate_id, candidate_name, qr_url, printed_url)
+        initial_state(
+            issuer_name, certificate_id, candidate_name, qr_url, printed_url, qr_payload
+        )
     )

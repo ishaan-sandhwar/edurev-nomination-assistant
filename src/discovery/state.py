@@ -22,6 +22,9 @@ class DiscoveryState(TypedDict, total=False):
     # A verification address printed on the certificate as text ("Verify at
     # https://www.pickl.ai/verify-certificate"), when there is no QR code.
     printed_url: str | None
+    # The certificate's QR code as read, for a portal that checks it through its own
+    # scanner. An input to the run only: never stored.
+    qr_payload: bytes | None
 
     # Where the portal came from: "qr" or "printed" when the document itself named
     # it, "search" when the agent found it. Decides whether the real identifier may

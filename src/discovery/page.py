@@ -15,7 +15,9 @@ from __future__ import annotations
 import contextlib
 import logging
 import re
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol
 
 from src.browser_loop import with_a_browser_loop
@@ -126,6 +128,7 @@ class PortalBrowser(Protocol):
         certificate_id: str,
         candidate_name: str,
         secondary_value: str = "",
+        qr_payload: bytes = b"",
     ) -> RunRead: ...
 
 
@@ -164,6 +167,17 @@ def visible_text(html: str) -> str:
     return re.sub(r"\s+", " ", soup.get_text(" ")).strip()
 
 
+def _camera_feed(qr_payload: bytes, folder: Path) -> Path | None:
+    """The certificate's QR code, redrawn from its exact bytes, as a fake camera's video."""
+    from src.verification.scanned_page import redraw, write_feed
+
+    try:
+        return write_feed(redraw(qr_payload), folder)
+    except (ValueError, ImportError) as error:
+        logger.info("No camera picture for the scanner: %s", error)
+        return None
+
+
 def _cropped(shot: bytes) -> bytes:
     """A picture no taller than ``MAX_PICTURE_HEIGHT``, as JPEG."""
     import io
@@ -182,9 +196,17 @@ def _cropped(shot: bytes) -> bytes:
 class PlaywrightPortalBrowser:
     """The real browser. Headless Chromium, one browser per operation."""
 
-    async def _guarded_page(self, browser: Any, domain: str) -> Any:
-        """A page whose every request off ``domain`` is aborted."""
-        context = await browser.new_context(ignore_https_errors=False)
+    async def _guarded_page(self, browser: Any, domain: str, camera: bool = False) -> Any:
+        """A page whose every request and websocket off ``domain`` is refused.
+
+        ``camera`` lets the page use the browser's camera - a fake one, showing only
+        the certificate's QR code (``_run_scan``).
+        """
+        context = await browser.new_context(
+            ignore_https_errors=False,
+            permissions=["camera"] if camera else [],
+            service_workers="block",
+        )
         page = await context.new_page()
         page.set_default_timeout(PAGE_TIMEOUT_MS)
 
@@ -195,7 +217,15 @@ class PlaywrightPortalBrowser:
             else:
                 await route.abort()
 
+        async def socket_gate(socket: Any) -> None:
+            address = socket.url.replace("wss://", "https://", 1).replace("ws://", "https://", 1)
+            if on_domain(address, domain):
+                socket.connect_to_server()
+            else:
+                await socket.close()
+
         await page.route("**/*", gate)
+        await page.route_web_socket(lambda _: True, socket_gate)
         return page
 
     async def _settle(self, page: Any) -> None:
@@ -220,7 +250,7 @@ class PlaywrightPortalBrowser:
             tag = control["tag"]
             if tag not in ("button", "a"):
                 tag = f'[role="{control["role"]}"]'
-            selector = f'{tag}:text-is("{words}")'
+            selector = f'{tag}:has-text("{words}")'
             try:
                 await page.locator(selector).first.click(timeout=PAGE_TIMEOUT_MS)
             except Exception:  # noqa: BLE001 - a control that will not press reveals nothing
@@ -254,6 +284,66 @@ class PlaywrightPortalBrowser:
             busy = bool(in_flight) or bool(BUSY_WORDS.search(now))
             if now != before and not busy and still >= ANSWER_STILL_MS:
                 return
+
+    async def _run_scan(self, recipe: DiscoveredRecipe, qr_payload: bytes) -> RunRead:
+        """Show the portal's own scanner the certificate's QR code, and read its answer.
+
+        Chromium is started with a fake camera whose only picture is the code, redrawn
+        from the exact bytes read off the certificate (the way Infosys Springboard's
+        page is checked, src/verification/scanned_page.py), the page's scan button is
+        pressed, and the page's answer is waited for like a form's.
+        """
+        from playwright.async_api import async_playwright
+
+        if not qr_payload:
+            return RunRead(final_url="", text="", error="the certificate carries no QR code")
+        domain = registrable_domain(host_of(recipe.portal_url))
+        with tempfile.TemporaryDirectory(prefix="edurev-camera-") as folder:
+            feed = _camera_feed(qr_payload, Path(folder))
+            if feed is None:
+                return RunRead(final_url="", text="", error="the QR code could not be redrawn")
+            try:
+                async with async_playwright() as driver:
+                    browser = await driver.chromium.launch(
+                        headless=True,
+                        args=[
+                            "--use-fake-device-for-media-stream",
+                            "--use-fake-ui-for-media-stream",
+                            f"--use-file-for-fake-video-capture={feed.as_posix()}",
+                        ],
+                    )
+                    try:
+                        page = await self._guarded_page(browser, domain, camera=True)
+                        in_flight: set[Any] = set()
+
+                        def opened(request: Any) -> None:
+                            in_flight.add(request)
+
+                        def closed(request: Any) -> None:
+                            in_flight.discard(request)
+
+                        page.on("request", opened)
+                        page.on("requestfinished", closed)
+                        page.on("requestfailed", closed)
+                        await page.goto(
+                            recipe.portal_url,
+                            wait_until="domcontentloaded",
+                            timeout=PAGE_TIMEOUT_MS,
+                        )
+                        await self._settle(page)
+                        before = await page.inner_text("body")
+                        await page.locator(recipe.scan_selector).first.click()
+                        await self._await_answer(page, before, in_flight)
+                        text = await page.inner_text("body")
+                        picture = await self._picture(page)
+                        return RunRead(final_url=page.url, text=text, screenshot_bytes=picture)
+                    finally:
+                        await browser.close()
+            except Exception as error:  # noqa: BLE001 - every browser failure reads alike
+                logger.warning("Scan run failed on %s: %s", domain, type(error).__name__)
+                return RunRead(
+                    final_url="", text="", error="the portal's scanner could not be shown the code"
+                )
 
     async def _picture(self, page: Any) -> bytes | None:
         """The whole page as a JPEG, cut off at ``MAX_PICTURE_HEIGHT``."""
@@ -314,12 +404,15 @@ class PlaywrightPortalBrowser:
         certificate_id: str,
         candidate_name: str,
         secondary_value: str = "",
+        qr_payload: bytes = b"",
     ) -> RunRead:
         """Drive the recipe once and return what the result area says and shows."""
         try:
             from playwright.async_api import async_playwright
         except ImportError:
             return RunRead(final_url="", text="", error="the browser is not installed")
+        if recipe.kind is RecipeKind.SCAN:
+            return await self._run_scan(recipe, qr_payload)
 
         start = recipe.start_url(certificate_id)
         domain = registrable_domain(host_of(recipe.portal_url))

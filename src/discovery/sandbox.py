@@ -15,6 +15,12 @@ sits on a domain carrying the issuer's name, is it run with the real identifier.
 It passes when the name appears for the real identifier, not for the control, and
 the two pages differ.
 
+A portal that reads QR codes through its own scanner is tested the same way, with
+a control *record*: the certificate's own QR code with its numbers and its long
+codes - an identifier, a signature - changed and its words, the holder's name among
+them, left as they are. A scanner that shows that name for that record is showing
+what the code says rather than what the issuer holds, and is not trusted.
+
 Nothing a run reads is kept but what that decision needs: whether the name was
 read, whether the identifier was echoed, the domain the page ended on and a hash
 of its text. No name, no identifier and no page text is stored.
@@ -23,13 +29,14 @@ of its text. No name, no identifier and no page text is stored.
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 import string
 from dataclasses import dataclass
 from typing import Any
 
 from src.discovery.page import PortalBrowser, RunRead
-from src.discovery.recipe import DiscoveredRecipe
+from src.discovery.recipe import DiscoveredRecipe, RecipeKind
 from src.discovery.safety import host_of, on_domain, registrable_domain
 from src.discovery.search import domain_carries_issuer
 from src.verification.router import _page_names_the_holder as names_the_holder
@@ -70,6 +77,40 @@ def control_identifier(certificate_id: str) -> str:
             return shaped
 
 
+# A run of letters and digits this long is a code - an identifier, a signature, a
+# hash - never a word of a name.
+LONG_CODE = re.compile(rb"[A-Za-z0-9+/=_-]{16,}")
+
+
+def control_record(payload: bytes) -> bytes:
+    """A QR record shaped like the certificate's that belongs to nobody.
+
+    Every digit and every long code changes; the words - the holder's name, the
+    record's own keys - stay. Same length, same shape, so a scanner reads it as a
+    record of the same kind and can only answer from what its issuer holds.
+    """
+    changed = bytearray(payload)
+    # A long run with a digit in it is a code; one without is a word, however long
+    # ("credentialSubject").
+    spans = [
+        (match.start(), match.end())
+        for match in LONG_CODE.finditer(payload)
+        if re.search(rb"[0-9]", match.group())
+    ]
+    for position, value in enumerate(payload):
+        inside = any(start <= position < end for start, end in spans)
+        if 0x30 <= value <= 0x39:
+            changed[position] = ord(secrets.choice(string.digits))
+        elif inside and (0x41 <= value <= 0x5A):
+            changed[position] = ord(secrets.choice(string.ascii_uppercase))
+        elif inside and (0x61 <= value <= 0x7A):
+            changed[position] = ord(secrets.choice(string.ascii_lowercase))
+    if bytes(changed) == payload:
+        # Nothing changeable: no digits and no codes. Not a record anyone can test.
+        return b""
+    return bytes(changed)
+
+
 def summarise(run: RunRead, identifier: str, candidate_name: str, domain: str) -> dict[str, Any]:
     """What one run showed, with nothing that identifies the holder."""
     text = run.text or ""
@@ -91,13 +132,23 @@ async def run_sandbox(
     certificate_id: str,
     candidate_name: str,
     source: str,
+    qr_payload: bytes = b"",
 ) -> SandboxOutcome:
     """Control first, then the real identifier where that is allowed."""
     domain = registrable_domain(host_of(recipe.portal_url))
     typed_name = candidate_name if recipe.name_selector else ""
+    scanning = recipe.kind is RecipeKind.SCAN
+    if scanning and not control_record(qr_payload):
+        return SandboxOutcome(
+            False,
+            "The portal checks QR codes through its own scanner, but this certificate has no "
+            "QR record to show it.",
+            {},
+        )
 
     control_id = control_identifier(certificate_id)
-    control_run = await browser.run(recipe, control_id, typed_name)
+    shown = {"qr_payload": control_record(qr_payload)} if scanning else {}
+    control_run = await browser.run(recipe, control_id, typed_name, **shown)
     control = summarise(control_run, control_id, candidate_name, domain)
     if control["error"]:
         return SandboxOutcome(
@@ -121,14 +172,15 @@ async def run_sandbox(
             "sent. A person should confirm the portal is the issuer's first.",
             control,
         )
-    if not certificate_id.strip() or not candidate_name.strip():
+    if not (scanning or certificate_id.strip()) or not candidate_name.strip():
         return SandboxOutcome(
             False,
             "The control run passed, but there was no certificate ID and name to test with.",
             control,
         )
 
-    positive_run = await browser.run(recipe, certificate_id, typed_name)
+    shown = {"qr_payload": qr_payload} if scanning else {}
+    positive_run = await browser.run(recipe, certificate_id, typed_name, **shown)
     positive = summarise(positive_run, certificate_id, candidate_name, domain)
     # The real run's page only. The control run's page is the portal's answer for a
     # made-up identifier, and kept beside this certificate it would read as the

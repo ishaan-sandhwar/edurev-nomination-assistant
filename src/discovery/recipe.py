@@ -1,8 +1,10 @@
 """The recipe the agent writes: how to drive one issuer's verification portal.
 
-Two shapes, as issuers publish them. A **url** recipe builds a per-record address
+Three shapes, as issuers publish them. A **url** recipe builds a per-record address
 from the identifier. A **form** recipe types the identifier into the portal's
-own form. Both say where on the resulting page the answer appears.
+own form. A **scan** recipe shows the certificate's QR code to the portal's own
+scanner through a camera - Infosys Springboard's page has no other way in. All
+say where on the resulting page the answer appears.
 
 The schema is closed and every address in it must sit on the portal's own
 registrable domain (``parse_recipe``). A page can carry text addressed to whatever
@@ -31,6 +33,8 @@ class RecipeKind(str, Enum):
 
     URL = "url"
     FORM = "form"
+    # The portal reads the certificate's QR code through a camera.
+    SCAN = "scan"
 
 
 class DiscoveredRecipe(BaseModel):
@@ -56,6 +60,8 @@ class DiscoveredRecipe(BaseModel):
     # Number" tab on a page that opens on "Verify with Email". Empty when the box
     # is there from the start.
     reveal_selector: str = Field(default="", max_length=MAX_SELECTOR_CHARS)
+    # A scan method's button that opens the portal's own QR scanner ("Scan QR code").
+    scan_selector: str = Field(default="", max_length=MAX_SELECTOR_CHARS)
     # Empty means pressing Enter in the identifier field.
     submit_selector: str = Field(default="", max_length=MAX_SELECTOR_CHARS)
     # Empty means reading the whole page.
@@ -73,12 +79,15 @@ class DiscoveredRecipe(BaseModel):
             and not self.is_login_gated
         ):
             raise ValueError("a form method needs the certificate ID field's selector")
+        if self.kind is RecipeKind.SCAN and not self.scan_selector.strip():
+            raise ValueError("a scan method needs the button that opens the portal's scanner")
         for selector in (
             self.input_selector,
             self.name_selector,
             self.secondary_selector,
             self.dropdown_selector,
             self.reveal_selector,
+            self.scan_selector,
             self.submit_selector,
             self.result_selector,
         ):

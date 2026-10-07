@@ -398,10 +398,32 @@ def _unknown_certificate(organization: str) -> tuple[DocumentVerification, Extra
 
 
 class TestApprovedRecipeAtUpload:
-    def test_an_unapproved_recipe_confirms_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_passed_but_unapproved_recipe_checks_and_says_it_is_unapproved(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Saved for the next certificate of the issuer (the author's ask, 7 October 2026).
+
+        It used to confirm nothing until the Internal Team approved it. A method whose
+        sandbox passed is now used at once, and says the team has not approved it.
+        """
         monkeypatch.setenv("VERIFICATION_BROWSER_CHECK", "1")
         run_graph(None, FakePortal(), qr_url=PORTAL, issuer_name="Pending Skills")
         verification, extraction = _unknown_certificate("Pending Skills")
+        out = asyncio.run(check_with_approved_recipe(verification, extraction, FakePortal()))
+        assert out.outcome is CheckOutcome.CONFIRMED
+        assert "has not approved" in out.tier_detail
+
+    def test_a_recipe_whose_sandbox_failed_confirms_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("VERIFICATION_BROWSER_CHECK", "1")
+        run_graph(
+            None,
+            FakePortal(html=FORM_WITH_NAME_HTML, echo=True),
+            qr_url=PORTAL,
+            issuer_name="Echoing Skills",
+        )
+        verification, extraction = _unknown_certificate("Echoing Skills")
         out = asyncio.run(check_with_approved_recipe(verification, extraction, FakePortal()))
         assert out == verification
 

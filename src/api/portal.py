@@ -880,7 +880,12 @@ async def _read_upload(
     # discovery agent found and the Internal Team approved. And where it has none,
     # the agent can go and look - after this response, so the student waits for none
     # of it, and at most once a week per issuer. Both are off unless switched on.
-    provenance = await check_with_approved_recipe(provenance, extraction, portal=portal)
+    # The certificate's QR code as read, for a portal that checks it through its own
+    # scanner rather than by its number.
+    record = payloads[0] if payloads else b""
+    provenance = await check_with_approved_recipe(
+        provenance, extraction, portal=portal, qr_payload=record
+    )
     # A run started at upload has since kept its picture of the issuer's answer.
     provenance = with_discovered_picture(provenance, extraction, earlier)
     ran_now = False
@@ -891,6 +896,7 @@ async def _read_upload(
             portal=portal,
             source=portal_source,
             student_id=session.subject_id,
+            qr_payload=record,
         )
         ran_now = True
     if provenance.capture is not None and provenance.capture is not earlier:
@@ -910,6 +916,7 @@ async def _read_upload(
             session.subject_id,
             extraction.document_id,
             portal if portal_source == "printed" else None,
+            record or None,
         )
     signature_checked = signed is not None and signed.outcome is SignatureOutcome.CHECKS
     held = _HeldReading(

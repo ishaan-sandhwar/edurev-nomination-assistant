@@ -339,6 +339,55 @@ def usable_for_portal(portal_domain: str) -> StoredRecipe | None:
     return None
 
 
+def usable_for_issuer(issuer_name: str) -> StoredRecipe | None:
+    """The method to use for a certificate naming this issuer, when it names no site.
+
+    So the next certificate from an issuer costs one run, not another search (the
+    author's ask, 7 October 2026: "search krke humhare system mei save bhi ho jaye
+    jisse future mei verification fast hoye"). Approved first. Failing that, a
+    candidate whose sandbox passed - no name for a made-up number, the holder's
+    name for the real one - which the sandbox only lets happen on a site the
+    certificate named or one carrying the issuer's name. Failing that, a login
+    wall. Exact on the issuer's whole name, as ``approved_for`` is.
+    """
+    slug = issuer_slug(issuer_name or "")
+    if not slug:
+        return None
+    rows = (
+        _connection()
+        .execute(
+            """
+            SELECT * FROM discovered_recipes
+            WHERE issuer_slug = ? AND status IN (?, ?, ?)
+            ORDER BY created_at DESC
+            """,
+            (
+                slug,
+                RecipeStatus.APPROVED.value,
+                RecipeStatus.CANDIDATE.value,
+                RecipeStatus.NEEDS_PERSON.value,
+            ),
+        )
+        .fetchall()
+    )
+    stored = [_row(row) for row in rows]
+    approved = [item for item in stored if item.status is RecipeStatus.APPROVED]
+    passed = [
+        item
+        for item in stored
+        if item.status is RecipeStatus.CANDIDATE and item.sandbox_success
+    ]
+    walled = [
+        item
+        for item in stored
+        if item.parsed_recipe is not None and item.parsed_recipe.is_login_gated
+    ]
+    for group in (approved, passed, walled):
+        if group:
+            return group[0]
+    return None
+
+
 def recently_tried(issuer_name: str, since_iso: str) -> bool:
     """True when this issuer already has a run on record since a moment."""
     row = (

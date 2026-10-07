@@ -123,6 +123,7 @@ async def check_with_approved_recipe(
     extraction: Extraction,
     browser: PortalBrowser | None = None,
     portal: str = "",
+    qr_payload: bytes = b"",
 ) -> DocumentVerification:
     """Drive a discovered recipe for an issuer the registry does not cover.
 
@@ -142,6 +143,10 @@ async def check_with_approved_recipe(
     stored = store.approved_for(extraction.value("organization") or "")
     if stored is None and portal:
         stored = store.usable_for_portal(registrable_domain(host_of(portal)))
+    if stored is None:
+        # A method an earlier search saved for this issuer: the next certificate
+        # from it is one run, not another search.
+        stored = store.usable_for_issuer(issuer_for(extraction, portal))
     recipe = stored.parsed_recipe if stored else None
     certificate_id = extraction.value("verification_id") or ""
     holder = extraction.value("holder_name") or ""
@@ -149,7 +154,9 @@ async def check_with_approved_recipe(
         return verification
     if recipe.is_login_gated:
         return _behind_a_login(verification, stored.issuer_name, stored.portal_url)
-    if not certificate_id:
+    # A scan method needs the certificate's QR code; any other, its number.
+    scanning = recipe.kind.value == "scan"
+    if (scanning and not qr_payload) or (not scanning and not certificate_id):
         return verification
 
     link = IssuerLink(
@@ -180,9 +187,11 @@ async def check_with_approved_recipe(
 
     sec_val = extraction.value(recipe.secondary_field) if recipe.secondary_field else ""
     active_browser = browser or PlaywrightPortalBrowser()
-    extra = {}
+    extra: dict[str, Any] = {}
     if sec_val and _takes_secondary_value(active_browser):
         extra["secondary_value"] = sec_val
+    if scanning:
+        extra["qr_payload"] = qr_payload
     run = await active_browser.run(
         recipe,
         certificate_id,
@@ -336,13 +345,15 @@ def should_discover(
 def verify_can_discover(
     verification: DocumentVerification, extraction: Extraction, portal: str
 ) -> bool:
-    """True when Verify should wait for a run: the certificate names a site nothing knows yet.
+    """True when Verify should wait for a run: no saved method covers this certificate yet.
 
-    Not held to the weekly limit ``should_discover`` keeps for uploads - pressing
+    That is, the site the certificate names has none, or - naming no site - its
+    issuer has none, and the agent searches for the issuer's site itself. Not held
+    to the weekly limit ``should_discover`` keeps for uploads - pressing
     Verify asks for exactly this - but to the discovery budget, which allows one run
     at a time, a dozen an hour and three a day for each student.
     """
-    if not _switched_on(DISCOVERY_ENV) or not portal:
+    if not _switched_on(DISCOVERY_ENV):
         return False
     if verification.tier.is_source_backed or verification.capture is not None:
         return False
@@ -350,7 +361,12 @@ def verify_can_discover(
         return False
     if extraction.document_type is DocumentType.PAYMENT_RECEIPT:
         return False
-    return store.usable_for_portal(registrable_domain(host_of(portal))) is None
+    if portal:
+        return store.usable_for_portal(registrable_domain(host_of(portal))) is None
+    # No site on the certificate: the agent searches for the issuer's, as it does
+    # in the background after an upload.
+    issuer = issuer_for(extraction, portal)
+    return bool(issuer) and store.usable_for_issuer(issuer) is None
 
 
 async def discover_in_background(
@@ -361,6 +377,7 @@ async def discover_in_background(
     student_id: str = "",
     document_id: str = "",
     printed_url: str | None = None,
+    qr_payload: bytes | None = None,
 ) -> None:
     """Run the agent for one upload; never raises into the server."""
     await discover_for_document(
@@ -369,6 +386,7 @@ async def discover_in_background(
         candidate_name,
         qr_url=qr_url,
         printed_url=printed_url,
+        qr_payload=qr_payload,
         student_id=student_id,
         document_id=document_id,
     )
@@ -381,6 +399,7 @@ async def discover_for_document(
     *,
     qr_url: str | None = None,
     printed_url: str | None = None,
+    qr_payload: bytes | None = None,
     student_id: str = "",
     document_id: str = "",
 ) -> dict[str, Any] | None:
@@ -409,6 +428,8 @@ async def discover_for_document(
         # Named only when there is one, so a caller standing in for the agent with the
         # older four-argument shape still fits.
         printed = {"printed_url": printed_url} if printed_url else {}
+        if qr_payload:
+            printed["qr_payload"] = qr_payload
         final = dict(await discover(issuer_name, certificate_id, candidate_name, qr_url, **printed))
         logger.info("Discovery for an unknown issuer ended: %s", final.get("status"))
 
@@ -473,6 +494,7 @@ async def verify_by_discovery(
     portal: str,
     source: str,
     student_id: str,
+    qr_payload: bytes = b"",
 ) -> DocumentVerification:
     """What Verify does for a certificate whose site nothing knows yet: run, wait, read.
 
@@ -491,6 +513,7 @@ async def verify_by_discovery(
                 extraction.value("holder_name") or "",
                 qr_url=portal if source == "qr" else None,
                 printed_url=portal if source == "printed" else None,
+                qr_payload=qr_payload or None,
                 student_id=student_id,
                 document_id=extraction.document_id,
             ),

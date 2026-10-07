@@ -53,6 +53,10 @@ REVEAL_WORDS = re.compile(
 )
 # A control that switches to some other way in, never the one that submits.
 OTHER_WAY_IN = re.compile(r"\bwith\s+(?:e-?mail|mobile|phone|name)\b", re.IGNORECASE)
+# A control that opens the page's own QR scanner: "Scan QR code", "Scan certificate".
+SCAN_WORDS = re.compile(
+    r"\bscan\b(?:\W+\w+){0,2}?\W+(?:qr|code|certificate|credential)\b", re.IGNORECASE
+)
 
 
 @dataclass(frozen=True)
@@ -95,7 +99,9 @@ def _selector(element: Any) -> str:
 
     By id or name first. A box with neither is found by its placeholder or its
     label for assistive technology, and a button by its own words, exactly
-    (Playwright's ``:text-is``). Only plain words are ever quoted into one.
+    (Playwright's ``:has-text``, which also finds words a button keeps in a child
+    element - Infosys's "Scan QR code" sits in a <span>). Only plain words are ever
+    quoted into one.
     """
     element_id = element.get("id") or ""
     if CSS_IDENTIFIER.match(element_id):
@@ -112,7 +118,7 @@ def _selector(element: Any) -> str:
         words = " ".join(element.get_text(" ").split())
         if words and QUOTABLE.match(words):
             tag = element.name if element.name in ("button", "a") else f'[role="{role}"]'
-            return f'{tag}:text-is("{words}")'
+            return f'{tag}:has-text("{words}")'
     return ""
 
 
@@ -127,6 +133,26 @@ def _is_submit(candidate: Any, reveal_selector: str) -> bool:
     if REVEAL_WORDS.search(words) or OTHER_WAY_IN.search(words):
         return False
     return kind == "submit" or bool(_hits(_tokens(words, candidate.get("id")), SUBMIT_HINTS))
+
+
+def scan_control(soup: Any) -> str:
+    """The selector of the control that opens a page's own QR scanner, or ""."""
+    for element in soup.find_all(["button", "a", "div", "span"]):
+        if element.name in ("div", "span") and element.get("role") != "button":
+            continue
+        words = " ".join(element.get_text(" ").split())
+        if SCAN_WORDS.search(words):
+            selector = _selector(element)
+            if selector:
+                return selector
+    return ""
+
+
+def has_scan_control(dom: str) -> bool:
+    """Whether the page verifies by reading a QR code through its own scanner."""
+    from bs4 import BeautifulSoup
+
+    return bool(scan_control(BeautifulSoup(dom, "html.parser")))
 
 
 def has_identifier_field(dom: str) -> bool:
@@ -217,7 +243,20 @@ def rule_recipe(dom: str, portal_url: str, reveal_selector: str = "") -> Discove
             best = (score, element)
 
     if best is None:
-        return None
+        # No box for a number: a page that reads the certificate's QR code through
+        # its own scanner is still a way in, for a certificate that carries one.
+        scanner = scan_control(soup)
+        if not scanner:
+            return None
+        return DiscoveredRecipe(
+            kind=RecipeKind.SCAN,
+            portal_url=portal_url,
+            scan_selector=scanner,
+            rationale=(
+                "Read by rule: the page has no box for a certificate number and checks "
+                "the certificate's QR code through its own scanner."
+            ),
+        )
     field = best[1]
     input_selector = _selector(field)
     if not input_selector:

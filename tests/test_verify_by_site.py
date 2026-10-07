@@ -48,7 +48,7 @@ from src.workflow.store import get_store
 PORTAL = "https://www.verify-example.org/verify-certificate"
 HOLDER = "Asha Verma"
 REAL_ID = "LPUAIQD24092026015"
-TAB = 'button:text-is("Verify with Certificate Number")'
+TAB = 'button:has-text("Verify with Certificate Number")'
 
 # The page as it opens: the email way in, the tab to the number box, no form.
 OPENING_HTML = """<html><body><main>
@@ -170,7 +170,7 @@ class TestTheTabbedPage:
         assert recipe.input_selector == 'input[placeholder="Enter certificate verification number"]'
         assert recipe.reveal_selector == TAB
         # The first button after the box, not the "Verify with Email" tab before it.
-        assert recipe.submit_selector == 'button:text-is("Verify Certificate")'
+        assert recipe.submit_selector == 'button:has-text("Verify Certificate")'
 
     def test_a_placeholder_carrying_markup_is_never_quoted(self) -> None:
         planted = NUMBER_HTML.replace(
@@ -457,3 +457,108 @@ class TestAnAnswerUnderAnotherName:
         kept = get_store().staged_capture("anon-other", "7a1b")
         assert kept is not None and kept.image == b"issuer-answer"
         assert kept.names_holder is False
+
+
+# ------------------------------------------------ the issuer's own scanner
+# Infosys Springboard's page has no box: "To verify, scan the QR code at
+# https://verify.onwingspan.com". Proven live on 7 October 2026: the altered
+# record read as nothing, the certificate's own record showed the holder's name.
+
+SCANNER_HTML = """<html><body><h1>Verify certificate</h1>
+<button type="button" class="custom-button"><span>Scan QR code</span><img src="qr.svg"></button>
+</body></html>"""
+RECORD = (
+    b'{"credentialSubject":{"name":"Asha Verma"},'
+    b'"id":"urn:uuid:3f9a1c2e5b","proof":"z5T8kq9LmN2pQ7rS4tU6vWx"}'
+)
+
+
+class Scanner(TabbedPortal):
+    """An issuer's scanner page held in memory: it knows one record, byte for byte."""
+
+    def __init__(self, echo: bool = False) -> None:
+        super().__init__()
+        self.echo = echo
+        self.shown: list[bytes] = []
+
+    async def read(self, url: str) -> PageRead:
+        return PageRead(final_url=url, html=SCANNER_HTML)
+
+    async def run(
+        self,
+        recipe: DiscoveredRecipe,
+        certificate_id: str,
+        candidate_name: str,
+        secondary_value: str = "",
+        qr_payload: bytes = b"",
+    ) -> RunRead:
+        self.shown.append(qr_payload)
+        if qr_payload == RECORD:
+            text = f"Certificate Successfully Verified Issued To {HOLDER}"
+        elif self.echo:
+            text = f"Could not verify the certificate of {HOLDER}"
+        else:
+            text = "This certificate could not be verified."
+        return RunRead(final_url=recipe.portal_url, text=text, screenshot_bytes=b"jpeg")
+
+
+def scan_agent(portal: Scanner, record: bytes = RECORD) -> dict:
+    """One run from the scanner address a certificate printed, with its QR record."""
+    graph = build_graph(search=None, browser=portal, synthesizer=RuleSynthesizer(), resolver=public)
+    state = initial_state("Example Skills", "", HOLDER, None, site("scanner-portal"), record)
+    return asyncio.run(graph.ainvoke(state))
+
+
+class TestTheIssuersScanner:
+    def test_a_page_with_only_a_scan_button_is_a_scan_method(self) -> None:
+        from src.discovery.synthesize import has_scan_control
+
+        recipe = rule_recipe(SCANNER_HTML, site("scanner-portal"))
+        assert recipe is not None and recipe.kind.value == "scan"
+        assert recipe.scan_selector == 'button:has-text("Scan QR code")'
+        assert has_scan_control(SCANNER_HTML) and not has_identifier_field(SCANNER_HTML)
+
+    def test_the_control_record_keeps_the_words_and_changes_the_codes(self) -> None:
+        from src.discovery.sandbox import control_record
+
+        control = control_record(RECORD)
+        assert len(control) == len(RECORD) and control != RECORD
+        assert b"Asha Verma" in control and b"credentialSubject" in control
+        assert control_record(b"no codes here") == b""
+
+    def test_the_scanner_is_shown_the_control_first_then_the_record(self) -> None:
+        portal = Scanner()
+        final = scan_agent(portal)
+        assert final["sandbox_success"] is True
+        assert portal.shown[0] != RECORD and portal.shown[-1] == RECORD
+
+    def test_a_scanner_that_shows_the_name_on_any_record_is_not_trusted(self) -> None:
+        final = scan_agent(Scanner(echo=True))
+        assert final["sandbox_success"] is False
+        assert any("repeats what it is given" in note for note in final["notes"])
+
+    def test_a_certificate_without_a_record_cannot_test_a_scanner(self) -> None:
+        final = scan_agent(Scanner(), record=b"")
+        assert final["sandbox_success"] is False
+
+
+class TestSavedForTheNextCertificate:
+    def test_a_searched_method_checks_the_next_certificate_of_that_issuer(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("VERIFICATION_BROWSER_CHECK", "1")
+        search_agent(SearchedPortal())  # "Example Academy", found by search, sandbox passed
+        verification, extraction = certificate("Example Academy")
+        out = asyncio.run(check_with_approved_recipe(verification, extraction, SearchedPortal()))
+        assert out.outcome is CheckOutcome.CONFIRMED
+        assert out.capture is not None and out.capture.address_source == CANDIDATE_PORTAL
+
+    def test_verify_searches_when_the_certificate_names_no_site(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("VERIFICATION_DISCOVERY", "1")
+        verification, extraction = certificate("Unsearched Issuer")
+        assert use.verify_can_discover(verification, extraction, "")
+        search_agent(SearchedPortal())
+        _, known = certificate("Example Academy")
+        assert not use.verify_can_discover(verification, known, "")
