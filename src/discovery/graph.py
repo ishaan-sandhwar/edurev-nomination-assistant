@@ -44,15 +44,49 @@ from src.discovery.safety import (
     resolve_addresses,
 )
 from src.discovery.sandbox import run_sandbox
-from src.discovery.search import PortalSearch, choose_portal, configured_search, query_for
+from src.discovery.search import (
+    MIN_PORTAL_SCORE,
+    PortalSearch,
+    choose_portal,
+    configured_search,
+    query_for,
+)
 from src.discovery.state import DiscoveryState
-from src.discovery.synthesize import RecipeSynthesizer, RuleSynthesizer
+from src.discovery.synthesize import RecipeSynthesizer, RuleSynthesizer, has_identifier_field
 from src.extraction.security import detect_instruction_patterns
 
 logger = logging.getLogger(__name__)
 
 
 # ------------------------------------------------------------------- routing
+
+# How many of the search's best pages are opened looking for one that takes a
+# certificate number. Saylor Academy's first result is a help article about
+# verifying, with no box on it; its second is the verification form (7 October
+# 2026). One per page: the same page with a tracking parameter is not another.
+MAX_PORTALS_TRIED = 4
+
+
+def portal_candidates(state: DiscoveryState) -> list[str]:
+    """The search's chosen portal and its runners-up, best first, one address per page."""
+    first = (state.get("portal_url") or "").strip()
+    ranked = sorted(
+        (
+            item
+            for item in state.get("search_results") or []
+            if item.get("score", -1) >= MIN_PORTAL_SCORE
+        ),
+        key=lambda item: -item["score"],
+    )
+    seen: set[str] = set()
+    chosen: list[str] = []
+    for url in [first, *(item["url"] for item in ranked)]:
+        page = url.split("#", 1)[0].split("?", 1)[0].rstrip("/").lower()
+        if url and page not in seen:
+            seen.add(page)
+            chosen.append(url)
+    return chosen[:MAX_PORTALS_TRIED]
+
 
 # Where a portal address came from, as the notes say it.
 SOURCE_WORDS = {
@@ -138,11 +172,41 @@ def build_graph(
         }
 
     async def inspect_dom(state: DiscoveryState) -> dict[str, Any]:
-        """Screen the address, load the page, and keep its form structure."""
+        """Open the portal - or, from a search, its runners-up in turn - and keep its form.
+
+        A page the document named is read as it is. From a search, the first page
+        with a box for a certificate number wins (or one behind a login, which is
+        itself the answer); with none, the best page is kept for a person.
+        """
         searched = (state.get("portal_url") or "").strip()
         qr = (state.get("qr_url") or "").strip()
-        url = searched or qr or (state.get("printed_url") or "").strip()
         source = (state.get("source") or "search") if searched else ("qr" if qr else "printed")
+        addresses = (
+            portal_candidates(state) if searched else [qr or (state.get("printed_url") or "")]
+        )
+        first: dict[str, Any] | None = None
+        for tried, url in enumerate(addresses, start=1):
+            result = await read_portal(url.strip(), source)
+            if result.get("dom_snapshot") and (
+                result.get("has_identifier_box") or result.get("is_login_gated")
+            ):
+                if tried > 1:
+                    result["notes"] = [
+                        f"The search's first {tried - 1} page(s) had no box for a certificate "
+                        "number; this one does.",
+                        *result["notes"],
+                    ]
+                result.pop("has_identifier_box", None)
+                return result
+            # Kept for a person: the best page that could be read, else the first failure.
+            if first is None or (result.get("dom_snapshot") and not first.get("dom_snapshot")):
+                first = result
+        assert first is not None
+        first.pop("has_identifier_box", None)
+        return first
+
+    async def read_portal(url: str, source: str) -> dict[str, Any]:
+        """Screen one address, load the page, and keep its form structure."""
         domain = registrable_domain(host_of(url))
 
         problem = await asyncio.to_thread(address_problem, url, resolver)
@@ -195,6 +259,7 @@ def build_graph(
             "portal_screenshot": page.screenshot_bytes,
             "is_login_gated": page.is_login_gated,
             "reveal_selector": page.revealed_by,
+            "has_identifier_box": has_identifier_field(page.html),
             "notes": notes,
         }
 

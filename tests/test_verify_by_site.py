@@ -340,3 +340,120 @@ class TestVerifyWaits:
         chosen = store.usable_for_portal("approved-first.org")
         assert chosen is not None and chosen.status is store.RecipeStatus.APPROVED
         assert APPROVED_PORTAL != CANDIDATE_PORTAL
+
+
+# ------------------------------------------------- the system's own search
+# Saylor Academy, 7 October 2026: the search's first page was a help article about
+# verifying, with no box on it; the form was further down the results. The real
+# number then came back "This certificate is valid" under another person's name.
+
+HELP_ARTICLE = "https://support.example-academy.org/articles/verify-your-certificate"
+FORM_PAGE = "https://learn.example-academy.org/admin/tool/certificate/index.php"
+CODE_FORM_HTML = """<html><body><form action="index.php" method="post">
+<label for="id_code">Code</label><input type="text" name="code" id="id_code">
+<input type="submit" name="verify" id="id_verify" value="Verify"></form></body></html>"""
+
+
+class SearchedPortal(TabbedPortal):
+    """Search results held in memory: an article without a box, then the real form."""
+
+    def __init__(self, records: dict[str, str] | None = None) -> None:
+        super().__init__(records)
+        self.read_urls: list[str] = []
+
+    async def read(self, url: str) -> PageRead:
+        self.read_urls.append(url)
+        if url == HELP_ARTICLE:
+            return PageRead(
+                final_url=url, html="<article><h1>Verify your certificate</h1></article>"
+            )
+        return PageRead(final_url=url, html=CODE_FORM_HTML)
+
+
+class FakeSearch:
+    def search(self, query: str) -> list:
+        from src.discovery.search import SearchHit
+
+        return [
+            SearchHit("Verify your certificate - Example Academy", HELP_ARTICLE),
+            SearchHit("Verify certificates", FORM_PAGE + "?trk=profile"),
+            SearchHit("Verify certificates", FORM_PAGE),
+        ]
+
+
+def search_agent(portal: SearchedPortal) -> dict:
+    """One run that starts from the issuer's name alone, as the system's search does."""
+    graph = build_graph(
+        search=FakeSearch(), browser=portal, synthesizer=RuleSynthesizer(), resolver=public
+    )
+    return asyncio.run(graph.ainvoke(initial_state("Example Academy", REAL_ID, HOLDER)))
+
+
+class TestTheSystemsOwnSearch:
+    def test_a_page_without_a_box_sends_it_to_the_next_result(self) -> None:
+        portal = SearchedPortal()
+        final = search_agent(portal)
+        assert portal.read_urls[0] == HELP_ARTICLE
+        assert final["portal_url"].startswith(FORM_PAGE)
+        assert final["sandbox_success"] is True
+
+    def test_the_same_page_with_a_tracking_parameter_is_read_once(self) -> None:
+        portal = SearchedPortal()
+        search_agent(portal)
+        pages = [url.split("?", 1)[0] for url in portal.read_urls]
+        assert len(pages) == len(set(pages))
+
+    def test_a_box_called_only_code_is_a_box_for_the_number(self) -> None:
+        assert has_identifier_field(CODE_FORM_HTML)
+        assert not has_identifier_field('<input type="text" name="full_name">')
+        assert not has_identifier_field('<input type="email" name="email">')
+
+
+class TestAnAnswerUnderAnotherName:
+    def test_the_issuer_s_answer_is_kept_when_the_name_is_not_on_it(self) -> None:
+        final = {
+            "sandbox_success": False,
+            "control_result": {"error": "", "on_portal_domain": True, "text_sha256": "a"},
+            "positive_result": {"error": "", "on_portal_domain": True, "text_sha256": "b"},
+        }
+        assert use._answered_for_it(final)
+
+    def test_the_control_s_page_or_a_failed_run_is_never_kept(self) -> None:
+        same = {
+            "control_result": {"text_sha256": "a"},
+            "positive_result": {"error": "", "on_portal_domain": True, "text_sha256": "a"},
+        }
+        failed = {"positive_result": {"error": "no answer", "on_portal_domain": False}}
+        assert not use._answered_for_it(same)
+        assert not use._answered_for_it(failed)
+
+    def test_it_is_said_as_an_answer_without_the_name(self) -> None:
+        verification, extraction = certificate()
+        out = with_discovered_picture(verification, extraction, picture(names=False))
+        assert out.outcome is CheckOutcome.ANSWERED
+        assert "name printed on the certificate is not on its answer" in out.outcome_detail
+        assert out.asks_for_a_person is True
+        spoken = " ".join(out.lines()).lower()
+        assert not any(word in spoken for word in FORBIDDEN_VERDICT_WORDS)
+
+    def test_the_picture_is_staged_for_the_committee(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        async def answered(*args, **kwargs):
+            return {
+                "status": "needs_person",
+                "sandbox_success": False,
+                "portal_url": FORM_PAGE,
+                "control_result": {"error": "", "on_portal_domain": True, "text_sha256": "a"},
+                "positive_result": {"error": "", "on_portal_domain": True, "text_sha256": "b"},
+                "result_screenshot": b"issuer-answer",
+                "notes": [],
+            }
+
+        monkeypatch.setattr("src.discovery.graph.discover", answered)
+        asyncio.run(
+            use.discover_for_document(
+                "Example Academy", REAL_ID, HOLDER, student_id="anon-other", document_id="7a1b"
+            )
+        )
+        kept = get_store().staged_capture("anon-other", "7a1b")
+        assert kept is not None and kept.image == b"issuer-answer"
+        assert kept.names_holder is False

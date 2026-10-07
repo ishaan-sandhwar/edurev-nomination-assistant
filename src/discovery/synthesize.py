@@ -149,7 +149,14 @@ def has_identifier_field(dom: str) -> bool:
             element.get("aria-label"),
             labels.get(element.get("id")),
         )
+        # The same reading ``rule_recipe`` makes: a box for a name or a date of birth
+        # is not the identifier's, and a short label - Saylor Academy's box is just
+        # "Code" - counts as one.
         if _hits(tokens, ID_HINTS):
+            return True
+        if _hits(tokens, NAME_HINTS) or _hits(tokens, SECONDARY_HINTS):
+            continue
+        if _hits(tokens, (), SHORT_ID_HINTS):
             return True
     return False
 

@@ -286,17 +286,22 @@ def with_discovered_picture(
         ),
         tier=VerificationTier.ISSUER_CONFIRMED if named else VerificationTier.ISSUER_CHECKABLE,
         tier_detail=(
-            f"{picture.issuer_name}'s verification page is the one this certificate names. "
-            "This system typed the certificate's number into it and kept a picture of the "
-            "answer; the Internal Team has not approved that method yet."
+            f"This system found {picture.issuer_name}'s verification page, typed the "
+            "certificate's number into it and kept a picture of the answer; the Internal "
+            "Team has not approved that method yet."
         ),
         outcome=CheckOutcome.CONFIRMED if named else CheckOutcome.ANSWERED,
         outcome_detail=(
             f"{picture.issuer_name}'s own page returned a result carrying the holder's name."
             if named
-            else f"{picture.issuer_name}'s page answered; read the picture against the certificate."
+            else (
+                f"{picture.issuer_name}'s own page answered for this certificate's ID, but the "
+                "name printed on the certificate is not on its answer. Compare the picture "
+                "with the certificate."
+            )
         ),
         capture=picture,
+        asks_for_a_person=verification.asks_for_a_person or not named,
     )
 
 
@@ -407,13 +412,15 @@ async def discover_for_document(
         final = dict(await discover(issuer_name, certificate_id, candidate_name, qr_url, **printed))
         logger.info("Discovery for an unknown issuer ended: %s", final.get("status"))
 
-        # Only a run whose sandbox passed leaves a picture for the reviewer: its real
-        # run showed the holder's name for this certificate's identifier and its
-        # control run did not. A portal's landing or login page, or the page shown
-        # for the made-up control identifier, says nothing about this certificate -
-        # and captioned as the issuer's page with the name "not found on it", it
-        # read as a finding against it.
-        shot = final.get("result_screenshot") if final.get("sandbox_success") else None
+        # A picture for the reviewer only of the issuer's answer for THIS certificate's
+        # identifier: from a run whose sandbox passed (the name was on it, and not on
+        # the made-up control's page), or from a real run that ended on the portal
+        # and answered differently than for the control - the issuer holds something
+        # under this identifier, and the name on the certificate is not on it. Saylor
+        # Academy's page did exactly that on 7 October 2026: "This certificate is
+        # valid", under another person's name. A landing page, a login page or the
+        # control's page says nothing about this certificate and is never kept.
+        shot = final.get("result_screenshot") if _answered_for_it(final) else None
         if shot and student_id and document_id:
             from src.verification.schema import PageCapture
             from src.workflow.store import get_store
@@ -429,7 +436,7 @@ async def discover_for_document(
                 name_sought=bool(candidate_name),
                 # The sandbox passes only when the real run named the holder. The
                 # graph never ends on a "confirmed" status, which this used to test.
-                names_holder=bool(candidate_name),
+                names_holder=bool(candidate_name) and bool(final.get("sandbox_success")),
                 marked=False,
                 media_type="image/jpeg",
                 page_text=notes_str[:1000],
@@ -442,6 +449,21 @@ async def discover_for_document(
     finally:
         DISCOVERY.release()
     return final
+
+
+def _answered_for_it(final: dict[str, Any]) -> bool:
+    """Whether a run's real lookup got the issuer's answer for this certificate's identifier."""
+    if final.get("sandbox_success"):
+        return True
+    positive = final.get("positive_result") or {}
+    control = final.get("control_result") or {}
+    return bool(
+        positive
+        and not positive.get("error")
+        and positive.get("on_portal_domain")
+        and positive.get("text_sha256")
+        and positive.get("text_sha256") != control.get("text_sha256")
+    )
 
 
 async def verify_by_discovery(
