@@ -98,7 +98,7 @@ def read_image(data: bytes) -> tuple[str, float]:
         logger.warning("Could not open the image for OCR: %s", error)
         return "", 0.0
 
-    return _run(frame)
+    return _read_page(frame)
 
 
 def read_scanned_pdf(data: bytes) -> tuple[str, float, int]:
@@ -131,7 +131,7 @@ def read_scanned_pdf(data: bytes) -> tuple[str, float, int]:
             page = document[index]
             bitmap = page.render(scale=RENDER_SCALE)
             frame = numpy.array(bitmap.to_pil().convert("RGB"))
-            text, confidence = _run(frame)
+            text, confidence = _read_page(frame)
             pages_read += 1
             if text:
                 texts.append(text)
@@ -206,6 +206,62 @@ def read_enlarged(data: bytes, kind: str) -> tuple[str, float] | None:
     if not text:
         return None
     return normalise(text), confidence
+
+
+# A watermark - the issuer's name printed faintly across the whole sheet - is read
+# by OCR as text, and where it runs behind a printed line the engine reads the
+# watermark and loses the line. LPU's Certificate of Merit came back as 111 lines,
+# most of them "LOVELYPROFESSIONALUNIVERSITY" and its fragments, and without the
+# course it was awarded for, its organiser or "skill development course named"
+# (8 October 2026). With every pixel lighter than LIGHT_INK lifted to white first,
+# the same page read as 41 clean lines carrying all three, in 3.5 s rather than
+# 8.7 s; the result was the same at 160, 180 and 200.
+#
+# Only a page that reads like a watermark gets the second pass: one where lines
+# printed WATERMARK_REPEATS times or more make up WATERMARK_SHARE of what was read.
+# Lifting light ink everywhere would also lift light text a page means - yellow on
+# white sits at about 226 - so a page without the signature is read as it was.
+LIGHT_INK = 200
+WATERMARK_REPEATS = 3
+WATERMARK_SHARE = 0.25
+
+
+def looks_watermarked(text: str) -> bool:
+    """True when much of a page's OCR text is the same few lines printed over and over."""
+    lines = [re.sub(r"[^a-z0-9]+", "", line.lower()) for line in text.splitlines()]
+    lines = [line for line in lines if line]
+    if not lines:
+        return False
+    counts: dict[str, int] = {}
+    for line in lines:
+        counts[line] = counts.get(line, 0) + 1
+    repeated = sum(count for count in counts.values() if count >= WATERMARK_REPEATS)
+    return repeated / len(lines) >= WATERMARK_SHARE
+
+
+def _lifted(frame):
+    """The page in grey with every pixel lighter than LIGHT_INK turned white."""
+    import numpy
+
+    grey = numpy.asarray(frame, dtype=numpy.float32) @ numpy.array([0.299, 0.587, 0.114])
+    kept = numpy.where(grey > LIGHT_INK, 255, grey).astype(numpy.uint8)
+    return numpy.stack([kept] * 3, axis=-1)
+
+
+def _read_page(frame) -> tuple[str, float]:
+    """OCR one page, and read it again with the watermark lifted when it carries one.
+
+    The lifted read replaces the first only when it reads at all; a page whose
+    lifted read comes back empty or unsure keeps what the first pass found.
+    """
+    text, confidence = _run(frame)
+    if not text or not looks_watermarked(text):
+        return text, confidence
+    lifted_text, lifted_confidence = _run(_lifted(frame))
+    if len(lifted_text) < MIN_OCR_CHARS or lifted_confidence < MIN_MEAN_CONFIDENCE:
+        return text, confidence
+    logger.info("A watermarked page was read again with its light ink lifted.")
+    return lifted_text, lifted_confidence
 
 
 def _run(frame) -> tuple[str, float]:
