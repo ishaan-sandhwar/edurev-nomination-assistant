@@ -14,9 +14,9 @@ from fastapi.testclient import TestClient
 
 from src.api.hardening import bucket_for
 from src.api.main import app
-from src.committee.decision_note import tidy, write_note
+from src.committee.decision_note import standard_message, tidy, write_note
 from src.extraction.providers import ProviderReply
-from src.workflow.models import Action
+from src.workflow.models import Action, Role
 from src.workflow.store import get_store
 from tests.ready import READY_IDENTITY, ready_to_send
 from tests.sealing import sealed_body
@@ -35,6 +35,82 @@ class _Model:
         if self.message is None:
             return ProviderReply(error="no reply")
         return ProviderReply(payload={"message": self.message})
+
+
+class _Recording(_Model):
+    """The stand-in model, keeping the system prompt it was given as well."""
+
+    def __init__(self, message: object) -> None:
+        super().__init__(message)
+        self.systems: list[str] = []
+
+    def respond(self, system, prompt, schema, model, instruction=None) -> ProviderReply:
+        self.systems.append(system)
+        return super().respond(system, prompt, schema, model, instruction)
+
+
+class TestTheCommitteePassesItOn:
+    """The Standing Committee's approval passes a nomination on; the Incharge decides.
+
+    "accepted ca only", typed by a Head of Department passing a Grade Upgradation
+    claim with an exemption from the CAs only, reached the student as below
+    (8 October 2026): approved, a CA "certificate", and the "only" gone.
+    """
+
+    THE_REPLY = (
+        "Your application for Grade Upgradation has been approved. Your CA certificate has "
+        "been accepted, and you will now be passed on to the next desk for further processing."
+    )
+
+    def test_that_reply_is_not_offered(self) -> None:
+        written = write_note(
+            "accepted ca only", Action.APPROVE, "Grade Upgradation",
+            model=_Model(self.THE_REPLY), desk=Role.COMMITTEE,
+        )
+        assert written.method == "kept"
+        assert "Category Incharge decides" in written.note
+
+    def test_a_dropped_only_sends_the_words_back(self) -> None:
+        written = write_note(
+            "accepted ca only", Action.APPROVE,
+            model=_Model("Accepted for the Continuous Assessments."), desk=Role.COMMITTEE,
+        )
+        assert written.method == "kept" and '"only"' in written.note
+
+    def test_a_document_the_reviewer_never_named_sends_the_words_back(self) -> None:
+        written = write_note(
+            "accepted ca only", Action.APPROVE,
+            model=_Model("Approved: Your CA certificate was accepted only."), desk=Role.INCHARGE,
+        )
+        assert written.method == "kept" and "certificate" in written.note
+
+    def test_a_faithful_message_opens_on_being_passed_on(self) -> None:
+        model = _Recording("Accepted for the Continuous Assessments (CAs) only.")
+        written = write_note(
+            "accepted ca only", Action.APPROVE, "Grade Upgradation",
+            model=model, desk=Role.COMMITTEE,
+        )
+        assert written.method == "assistant"
+        assert written.message == (
+            "Passed to the Category Incharge: Accepted for the Continuous Assessments (CAs) only."
+        )
+        assert "passed by the Standing Committee to the Category Incharge" in model.prompts[0]
+        assert '"message": "Approved:' not in model.systems[0]
+        assert "CA: a Continuous Assessment" in model.systems[0]
+
+    def test_the_incharges_approval_is_still_an_approval(self) -> None:
+        written = write_note(
+            "accepted ca only", Action.APPROVE,
+            model=_Model("Approved: Accepted for the Continuous Assessments (CAs) only."),
+            desk=Role.INCHARGE,
+        )
+        assert written.method == "assistant" and written.message.startswith("Approved:")
+
+    def test_the_standard_phrase_opens_on_being_passed_on(self) -> None:
+        assert standard_message("ok all certs good", Action.APPROVE, Role.COMMITTEE) == (
+            "Passed to the Category Incharge: All your certificates were checked and are in order."
+        )
+        assert standard_message("ok all certs good", Action.APPROVE).startswith("Approved:")
 
 
 class TestWriting:

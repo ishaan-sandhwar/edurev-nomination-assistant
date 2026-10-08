@@ -56,7 +56,7 @@ from src.committee.decision_note import (
     standard_message,
     tidy,
 )
-from src.workflow.models import Action
+from src.workflow.models import Action, Role
 
 TABLE = """
 CREATE TABLE IF NOT EXISTS note_style (
@@ -247,9 +247,13 @@ def remember(
             return False
         kind = item = template = ""
     else:
-        if message == standard_message(typed, action):
-            # The standard sentence, taken as it stood. Nothing of theirs to learn,
-            # and an earlier way of saying the same words is no longer theirs.
+        if message in {
+            standard_message(typed, action),
+            standard_message(typed, action, Role.COMMITTEE),
+        }:
+            # The standard sentence, taken as it stood - the Committee's opens on being
+            # passed on rather than approved. Nothing of theirs to learn, and an earlier
+            # way of saying the same words is no longer theirs.
             with connection:
                 connection.execute(
                     "DELETE FROM note_style WHERE reviewer = ? AND action = ? AND words = ?",

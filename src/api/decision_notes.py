@@ -56,6 +56,7 @@ async def write_out(session: ReviewerSession, body: NoteIn) -> dict[str, Any]:
         category_label(record.category),
         None,
         session.subject_id,
+        session.role,
     )
     return written.to_json()
 
