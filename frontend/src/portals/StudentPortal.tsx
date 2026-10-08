@@ -169,6 +169,15 @@ function startingClaim(
   };
 }
 
+/* The claim a saved draft was prepared from, without the values it left unset.
+   A null kept here would read as "the student cleared it" and stop a value read
+   off the pages from filling the field, which is not what was saved. */
+function savedClaim(claim: Partial<AchievementIn> | undefined): Partial<AchievementIn> {
+  return Object.fromEntries(
+    Object.entries(claim ?? {}).filter(([, value]) => value !== null && value !== undefined),
+  ) as Partial<AchievementIn>;
+}
+
 /* One fact's value off a finding, or "" when the finding does not carry it. */
 function factOf(research: ResearchFinding | null | undefined, label: string): string {
   return research?.facts.find((fact) => fact.label === label)?.value ?? "";
@@ -1010,12 +1019,13 @@ export function StudentPortal({
 
   /* A draft back in the student's hands - reopened after the Committee returned
      it, or saved and not yet submitted - opened in the Prepare form. What the
-     draft stored comes back: its category, title, description, note and the
-     readings of the pages it holds. What it did not store (a claim detail, or the
-     description of a draft saved before 8 October 2026) is drafted again from the
-     pages, exactly as on a first upload. A saved description is the student's and
-     is never drafted over: it used to be, and where the pages named nothing the
-     box came back empty. */
+     draft stored comes back: its category, title, description, note, the claim
+     as the student left it (a level typed in, a course, an amount) and the
+     readings of the pages it holds. A draft saved before 8 October 2026 stored
+     neither the claim nor the description, and those are read again from the
+     pages, exactly as on a first upload. What was saved is the student's and is
+     never drafted or read over: it used to be, and a level typed in came back as
+     whatever the pages suggested. */
   function editDraft(detail: NominationDetail): void {
     const payload = (detail.payload ?? {}) as Partial<PrepareResponse>;
     const held = payload.evidence ?? [];
@@ -1028,6 +1038,17 @@ export function StudentPortal({
     setAchievement({
       ...INITIAL_ACHIEVEMENT,
       ...startingClaim(first?.research, first?.suggested_categories),
+      /* A draft saved before the claim was kept still holds a level typed in,
+         kept for the decision to learn from: that much comes back too. */
+      ...savedClaim(
+        payload.claim ??
+          (payload.typed_grade_up
+            ? {
+                grade_up_route: payload.typed_grade_up.route,
+                grade_up_level: payload.typed_grade_up.level,
+              }
+            : undefined),
+      ),
       category: detail.category,
       title: detail.title,
       description,

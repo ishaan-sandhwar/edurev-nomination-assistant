@@ -139,6 +139,73 @@ class TestEditingAReopenedDraft:
         assert len(get_store().list_evidence(nomination)) == 1
 
 
+TYPED_CLAIM = {
+    "category": "grade_upgradation",
+    "title": "Best Pipeline Position in the AgentIQ DATATHON",
+    "description": DESCRIPTION,
+    "grade_up_route": "hackathon",
+    "grade_up_level": "Best Pipeline Position",
+}
+
+
+def prepared(client: TestClient, student: dict[str, str], achievement: dict) -> dict:
+    """A genuine /api/prepare result, sealed by the server for this student."""
+    response = client.post(
+        "/api/prepare",
+        headers=student,
+        json={"profile": {"cgpa": 8.4, "year_of_study": 3}, "achievement": achievement},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+class TestTheClaimTravelsWithTheDraft:
+    """The claim a draft was prepared from comes back when the draft is opened again.
+
+    A level typed in, a course chosen, an amount: none of it was kept, and a
+    reopened draft went back to whatever the documents suggested (8 October 2026).
+    """
+
+    def test_the_prepared_result_carries_the_claim_it_was_computed_from(self) -> None:
+        client = TestClient(app)
+        student = sign_in(client, "student", "anon-claim-01")
+        claim = prepared(client, student, TYPED_CLAIM)["claim"]
+
+        assert claim["grade_up_level"] == "Best Pipeline Position"
+        assert claim["grade_up_route"] == "hackathon"
+        for kept_elsewhere in ("title", "description", "student_note"):
+            assert kept_elsewhere not in claim
+
+    def test_a_saved_draft_gives_the_claim_back(self) -> None:
+        client = TestClient(app)
+        student = sign_in(client, "student", "anon-claim-02")
+        result = prepared(client, student, TYPED_CLAIM)
+
+        response = client.post(
+            "/api/nominations",
+            headers=student,
+            json={**MOOC, "category": "grade_upgradation", "payload": result},
+        )
+        assert response.status_code == 201, response.text
+        detail = client.get(f"/api/nominations/{response.json()['id']}", headers=student).json()
+
+        assert detail["payload"]["claim"]["grade_up_level"] == "Best Pipeline Position"
+
+    def test_a_claim_changed_in_the_browser_is_refused(self) -> None:
+        """Sealed with the eligibility it produced: a level is not swapped after the check."""
+        client = TestClient(app)
+        student = sign_in(client, "student", "anon-claim-03")
+        result = prepared(client, student, TYPED_CLAIM)
+        result["claim"]["grade_up_level"] = "1st Position"
+
+        response = client.post(
+            "/api/nominations",
+            headers=student,
+            json={**MOOC, "category": "grade_upgradation", "payload": result},
+        )
+        assert response.status_code == 422
+
+
 class TestTheDescriptionTravelsWithTheDraft:
     """The claim's description is the student's own text, kept beside the title.
 

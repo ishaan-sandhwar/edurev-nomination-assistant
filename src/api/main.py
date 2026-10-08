@@ -481,6 +481,14 @@ def prepare(request: PrepareRequest, session: StudentSession) -> dict[str, Any]:
         # student and labelled that way; `record_match` compares it against the
         # record and the reviewer overrides either.
         "standing": request.profile.model_dump(exclude_none=True, exclude={"student_id"}),
+        # The claim it was computed from, for the same reason - and so a draft opened
+        # again comes back as the student left it. Nothing kept it: a level typed in,
+        # a course chosen, an amount or a number of hours went back to whatever the
+        # documents suggested the moment the draft was reopened (8 October 2026). The
+        # title, description and note are kept by the save route itself.
+        "claim": request.achievement.model_dump(
+            mode="json", exclude_none=True, exclude={"title", "description", "student_note"}
+        ),
         "eligibility": [eligibility_to_json(result) for result in results],
         # Whether this nomination may be saved and sent at all: the published bars it
         # misses, in the student's words, and the cautions that stop nothing. The

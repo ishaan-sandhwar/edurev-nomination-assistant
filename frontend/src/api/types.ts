@@ -246,6 +246,13 @@ export interface PrepareResponse {
      the save's own field; absent when the box was left empty, and on a draft saved
      before 8 October 2026. */
   description?: string;
+  /* The claim the eligibility was computed from - level, course, amounts, hours -
+     without its title, description and note, which travel on their own. Absent on
+     a draft saved before 8 October 2026. */
+  claim?: Partial<AchievementIn>;
+  /* A Grade Upgradation level the student typed because the table had none that
+     fits, kept for the decision to learn from. Null when nothing was typed. */
+  typed_grade_up?: { route: string; level: string } | null;
   verification_points?: CheckPoint[];
   disclaimer: string;
 }
