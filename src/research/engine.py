@@ -962,6 +962,27 @@ PARTICIPATION_RAISE = (
 )
 
 
+def _printed_facts(extraction: Extraction, subject: bool = True) -> list[Fact]:
+    """What the page itself says it was for, who issued it and when.
+
+    For a finding with no credential behind it - a competition's certificate, a
+    certificate of taking part - these are the only facts there are, and they were
+    read and then not shown: the datathon certificate's panel said "Certificate from a
+    competition" and nothing else once its event, issuer and date had been read
+    (8 October 2026).
+    """
+    facts: list[Fact] = []
+    role = " ".join((extraction.value("role") or "").split())
+    if subject and role and not reads_as_a_label(role):
+        facts.append(Fact("For", role, FactSource.DOCUMENT))
+    issuer = extraction.value("organization") or extraction.value("issuing_authority")
+    if issuer:
+        facts.append(Fact("Issuer", issuer, FactSource.DOCUMENT))
+    if extraction.value("end_date"):
+        facts.append(Fact("Date", extraction.value("end_date") or "", FactSource.DOCUMENT))
+    return facts
+
+
 def _participation_finding(extraction: Extraction, base: SuggestionSet) -> Finding:
     """A certificate for taking part in an event: read, and no category opened for it.
 
@@ -977,6 +998,7 @@ def _participation_finding(extraction: Extraction, base: SuggestionSet) -> Findi
     facts = [Fact("What it is", "Certificate of participation", FactSource.DOCUMENT)]
     if role:
         facts.append(Fact("For", role, FactSource.DOCUMENT))
+    facts.extend(_printed_facts(extraction, subject=False))
     event = role.removeprefix(TAKING_PART_PREFIX)
     return Finding(
         document_id=extraction.document_id,
@@ -1013,8 +1035,11 @@ def _competition_finding(extraction: Extraction, base: SuggestionSet, page: str)
         benefit=_grade_up_benefit(route, level),
     )
     facts = [Fact("What it is", COMPETITION_LABEL, FactSource.DOCUMENT)]
+    printed = _printed_facts(extraction)
+    facts.extend(fact for fact in printed if fact.label == "For")
     if level:
         facts.append(Fact("Level", level, FactSource.DOCUMENT))
+    facts.extend(fact for fact in printed if fact.label != "For")
     return Finding(
         document_id=extraction.document_id,
         headline=f"{COMPETITION_LABEL} - {level}" if level else COMPETITION_LABEL,

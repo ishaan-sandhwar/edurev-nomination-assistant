@@ -289,6 +289,55 @@ class TestACompetitionResult:
         finding = researched("Certificate of Participation in the AgentIQ DATATHON")
         assert finding.pick is None
 
+    def test_what_the_page_says_is_shown_once_it_is_read(self) -> None:
+        """The panel said "Certificate from a competition" and nothing else (8 October 2026)."""
+        read = Extraction(
+            document_id="0123456789ab",
+            route=ExtractionRoute.TEXT_LAYER,
+            document_type=DocumentType.MOOC_CERTIFICATE,
+            fields=merge_fields(
+                empty_fields(),
+                {
+                    "role": ("Best Pipeline Position in the AgentIQ DATATHON", 0.78, "model"),
+                    "organization": ("Example Analytics", 0.78, "model"),
+                    "end_date": ("24 Sep 2026", 0.78, "model"),
+                },
+            ),
+        )
+        finding = research(
+            read, DATATHON_TEXT, learned=lambda key: None, begin=lambda request: False
+        )
+        shown = {fact.label: fact.value for fact in finding.facts}
+        assert shown["What it is"] == "Certificate from a competition"
+        assert shown["For"] == "Best Pipeline Position in the AgentIQ DATATHON"
+        assert shown["Issuer"] == "Example Analytics"
+        assert shown["Date"] == "24 Sep 2026"
+
+    def test_a_certificate_of_taking_part_shows_its_issuer_and_date_too(self) -> None:
+        read = Extraction(
+            document_id="0123456789ab",
+            route=ExtractionRoute.TEXT_LAYER,
+            document_type=DocumentType.MOOC_CERTIFICATE,
+            fields=merge_fields(
+                empty_fields(),
+                {
+                    "role": ("Participation in Example Hackathon", 0.8, "rules"),
+                    "organization": ("Example Corp", 0.78, "model"),
+                    "end_date": ("9 August 2026", 0.78, "model"),
+                },
+            ),
+        )
+        finding = research(
+            read,
+            "Certificate of Participation in the Example Hackathon",
+            learned=lambda key: None,
+            begin=lambda request: False,
+        )
+        shown = {fact.label: fact.value for fact in finding.facts}
+        assert shown["For"] == "Participation in Example Hackathon"
+        assert shown["Issuer"] == "Example Corp"
+        assert shown["Date"] == "9 August 2026"
+
     def test_a_course_certificate_still_carries_its_grade_up_reading(self) -> None:
         finding = researched("Certificate of completion for Programming Using C++")
         assert finding.grade_up_route == "certification"
