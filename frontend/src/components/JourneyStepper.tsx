@@ -29,7 +29,10 @@ const STEPS: StepDef[] = [
   {
     key: "committee",
     label: "Checks it",
-    role: "Head of Department",
+    /* The desk, not the person at it: a Head of Department does the Committee's
+       work, and the step is the Standing Committee's (the author's ask, 8 October
+       2026). */
+    role: "Standing Committee",
     icon: "2",
     desc: "Checks your record and documents",
   },
