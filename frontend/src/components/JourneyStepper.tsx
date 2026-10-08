@@ -9,15 +9,16 @@ interface StepperProps {
 }
 
 interface StepDef {
-  key: "draft" | "committee" | "incharge" | "settled";
+  key: "draft" | "committee" | "incharge";
   label: string;
   role: string;
   icon: string;
   desc: string;
 }
 
-/* Who does what, in the words a student uses. The last step happens in UMS,
-   outside this portal, so it is named as what happens there - never as done. */
+/* Who does what, in the words a student uses. The steps end at the Category
+   Incharge's decision: what Examination or Attendance then does in UMS is outside
+   this portal, and the author found a step for it of no use (8 October 2026). */
 const STEPS: StepDef[] = [
   {
     key: "draft",
@@ -43,18 +44,10 @@ const STEPS: StepDef[] = [
     icon: "3",
     desc: "The final decision",
   },
-  {
-    key: "settled",
-    label: "Applies it",
-    role: "Examination / Attendance",
-    icon: "4",
-    desc: "Grade or attendance changed in UMS",
-  },
 ];
 
 const COMMITTEE_STEP = 1;
 const INCHARGE_STEP = 2;
-const BENEFIT_STEP = 3;
 
 /* Which desk moved the nomination into "rejected": the Committee can reject
    before the Incharge ever sees it, and the stepper must not put that on the
@@ -76,7 +69,8 @@ export function JourneyStepper({ stage, stageLabel, history }: StepperProps) {
   } else if (stage === "incharge_review") {
     activeIndex = INCHARGE_STEP;
   } else if (isAccepted) {
-    activeIndex = BENEFIT_STEP;
+    /* Every step done: the Category Incharge has decided. */
+    activeIndex = STEPS.length;
   } else if (stage === "rejected") {
     activeIndex = rejectingStep(history);
     isRejected = true;
@@ -104,14 +98,8 @@ export function JourneyStepper({ stage, stageLabel, history }: StepperProps) {
 
       <div className="journey-stepper__track">
         {STEPS.map((step, idx) => {
-          /* The last step happens in UMS, outside this system, so it is never
-             marked done here: an accepted nomination has it as the next step. */
           const isCompleted = idx < activeIndex;
           const isCurrent = idx === activeIndex;
-          const desc =
-            idx === BENEFIT_STEP && isAccepted
-              ? "Next: Examination / Attendance applies it in UMS"
-              : step.desc;
 
           return (
             <div
@@ -139,7 +127,7 @@ export function JourneyStepper({ stage, stageLabel, history }: StepperProps) {
               <div className="journey-step__content">
                 <div className="journey-step__role">{step.role}</div>
                 <div className="journey-step__name">{step.label}</div>
-                <div className="journey-step__desc">{desc}</div>
+                <div className="journey-step__desc">{step.desc}</div>
               </div>
             </div>
           );
