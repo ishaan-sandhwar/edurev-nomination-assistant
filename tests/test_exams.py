@@ -121,6 +121,11 @@ class TestOtherExams:
         ("The Joy of Computing using Python", False),
         ("In-Memory Databases", False),
         ("Data Science and Artificial Intelligence", False),
+        # "course named" read alone as a title (8 October 2026); a title that only
+        # starts with the word is still one.
+        ("named", True),
+        ("Titled", True),
+        ("Named Entity Recognition Workshop", False),
     ],
 )
 def test_half_a_sentence_is_not_a_title(value: str, rejected: bool) -> None:

@@ -233,6 +233,64 @@ class TestWhatTheModelIsShown:
         assert model_read.wanted_fields(statement) == ()
 
 
+HACKATHON = [
+    "Certificate of Participation",
+    f"This is to certify that {HOLDER} from Example University",
+    "has participated in the Northwind",
+    "Codefest Hackathon organised by Northwind.",
+    "9th August 2026",
+]
+
+
+class TestTheRulesFirst:
+    def test_a_course_named_on_the_next_line_is_read_and_not_the_word_named(
+        self, tmp_path
+    ) -> None:
+        """LPU's Certificate of Merit: "skill development course named" over the course."""
+        reading = read(
+            [
+                "Certificate of Merit",
+                f"This is to certify that {HOLDER}",
+                "pursuing Bachelor of Technology completed",
+                "skill development course named",
+                "Practical Data Structures for Placements",
+                "organized by Example Centre",
+            ],
+            tmp_path,
+        )
+        assert reading.value("role") == "Practical Data Structures for Placements"
+
+
+class TestATitleALineBreakCutShort:
+    def test_the_rules_stop_at_the_end_of_the_line(self, tmp_path) -> None:
+        """What the rules read on their own, which this reader finishes."""
+        assert read(HACKATHON, tmp_path).value("role") == "Participation in Northwind"
+
+    def test_the_whole_title_is_read_when_the_model_finds_it_printed(
+        self, model, tmp_path
+    ) -> None:
+        model(
+            {"what": "Northwind Codefest Hackathon", "issuer": "Northwind", "date": "", "start": ""}
+        )
+        reading = read(HACKATHON, tmp_path)
+        assert reading.value("role") == "Participation in Northwind Codefest Hackathon"
+        assert reading.value("organization") == "Northwind"
+
+    def test_an_answer_that_does_not_hold_the_rules_title_changes_nothing(
+        self, model, tmp_path
+    ) -> None:
+        model({"what": "Codefest Hackathon", "issuer": "Northwind", "date": "", "start": ""})
+        assert read(HACKATHON, tmp_path).value("role") == "Participation in Northwind"
+
+    def test_a_title_on_a_line_of_its_own_is_never_asked_about(self) -> None:
+        page = "Certificate of Completion\nPython Basics\nIssued by Example Academy"
+        assert model_read.cut_short("Python Basics", page) == ""
+
+    def test_one_that_began_mid_line_and_stopped_at_its_end_is(self) -> None:
+        page = "has participated in the Northwind\nCodefest Hackathon organised by Northwind."
+        assert model_read.cut_short("Participation in Northwind", page) == "Northwind"
+
+
 class TestAScan:
     def test_what_the_model_placed_is_scaled_by_how_well_the_page_was_read(
         self, model

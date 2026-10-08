@@ -73,7 +73,10 @@ DEFAULT_CACHE_DIR = Path(os.environ.get("EXTRACTION_CACHE_DIR", ".cache/extracti
 #      for is its title; a phone photo is turned upright by its EXIF orientation
 #      before OCR reads it.
 # 16 - that title says it was taking part: "Participation in Algo Arena 2.0".
-READING_REVISION = 16
+# 17 - a scan that reads like a watermark is read again with its light ink lifted,
+#      a title a line break cut short may be read whole (model_read.cut_short), and
+#      "course named" reads the course on the next line, never "named".
+READING_REVISION = 17
 SCHEMA_DIGEST = hashlib.sha256(
     ("\x1f".join(SCHEMA_FIELDS) + f"\x1e{READING_REVISION}").encode("utf-8")
 ).hexdigest()[:8]

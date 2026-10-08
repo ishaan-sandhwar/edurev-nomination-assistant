@@ -140,6 +140,12 @@ SENTENCE_OPENERS: frozenset[str] = frozenset(
 )
 
 
+# Words that introduce a title and are never one on their own: "course named",
+# "programme titled". Read alone, "named" became a course's title on 8 October 2026.
+# Only the bare word is refused - "Named Entity Recognition" is still a title.
+LONE_CONNECTORS: frozenset[str] = frozenset({"called", "entitled", "named", "titled"})
+
+
 def reads_as_a_label(value: str) -> bool:
     """True when a value read as a title is not one: a field's label or half a sentence.
 
@@ -151,6 +157,8 @@ def reads_as_a_label(value: str) -> bool:
     if not words:
         return True
     if words[0] in FIELD_LABEL_WORDS:
+        return True
+    if len(words) == 1 and words[0] in LONE_CONNECTORS:
         return True
     if value.split()[0].strip("\"'()[],.;:").lower() in SENTENCE_OPENERS:
         return True

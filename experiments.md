@@ -22,14 +22,16 @@ an LPU Certificate of Merit (a scan under a heavy watermark). Local Qwen2.5-3B-I
 
 **Result:**
 
-| Fact | Rules alone | Rules + model reader |
-|---|---|---|
-| What the page is for | 5 of 8 | 7 of 8 |
-| Who issued it | 4 of 8 (2 of them LPU, by the last-resort pattern) | 7 of 8 |
-| Its date | 4 of 8 | 8 of 8 |
+| Fact | Rules alone | Rules + model reader | + the three reading fixes below |
+|---|---|---|---|
+| What the page is for | 5 of 8 | 7 of 8 | 8 of 8 |
+| Who issued it | 4 of 8 (2 of them LPU, by the last-resort pattern) | 7 of 8 | 7 of 8 |
+| Its date | 4 of 8 | 8 of 8 | 8 of 8 |
 
 No value kept on the final run was wrong, checked by hand against each page. About 2-3
-seconds a page on the 3050.
+seconds a page on the 3050. The issuer still missing is Infosys Springboard's DBMS
+certificate, which prints no issuer's name at all; the portal fills it from the
+certificate's signed QR code.
 
 How it got there, run by run:
 
@@ -43,12 +45,26 @@ How it got there, run by run:
    before the page is shown. The datathon and CodeXtreme then read right. The Adobe
    page's issuer came back as "Adobe University Hackathon" - the event, not its
    organiser.
-3. An issuer may not repeat what the page is for, and the prompt says so. Final run as
-   in the table.
+3. An issuer may not repeat what the page is for, and the prompt says so. Third column
+   of the table.
+4. The two left short, looked at rather than reported:
+   - **The LPU Certificate of Merit** prints its course in bold across a faint "LOVELY
+     PROFESSIONAL UNIVERSITY" watermark, and OCR read the watermark instead: 111 lines,
+     no course. With every pixel lighter than 200 lifted to white first, the same page
+     read as 41 clean lines with the course, in 3.5 s instead of 8.7 s (the same at 160
+     and 180). The second pass runs only on a page that reads like a watermark - lines
+     printed three or more times making up a quarter of the read - because lifting
+     light ink everywhere would also lift light text a page means. The rules then read
+     "named" as the course, out of "skill development course named"; the connector
+     words now lead to the title on the next line and are never a title alone.
+   - **The Adobe certificate** read "Participation in Adobe": the rules stop at a line
+     end, and the title went on to "University Hackathon organised by Adobe." A title
+     that began part-way along a line and stopped where the line did is now asked for
+     whole, and the longer answer is kept only if it holds the rules' title and is
+     printed. The model had answered nothing for a participation certificate until
+     the prompt carried an invented example of one.
 
-The one miss is the LPU Certificate of Merit: OCR does not return the training's name at
-all, so there is nothing on the page for any reader to find. It is left empty, not
-guessed.
+   Last column of the table.
 
 **The claim drafter, on the same eight.** On the first run all six drafts the local
 model wrote used words no document gave: "Graduate Certificate in Data Science" for the

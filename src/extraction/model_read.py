@@ -136,8 +136,9 @@ publication or another record of an achievement - and copy out what it states.
 Rules:
 - "what" is what the document is for, copied as printed: the course or programme \
 completed, the event or competition together with any place, rank or award won in it, \
-the position or role held, or the title of the paper or patent. At most 12 words. \
-Never the document's own heading such as "Certificate of Achievement".
+the event taken part in for a certificate of participation, the position or role held, \
+or the title of the paper or patent. At most 12 words. Never the document's own \
+heading such as "Certificate of Achievement".
 - "issuer" is the organisation that issued the document or organised the event, \
 copied as printed. Never a person's name and never a post such as CEO or Director. \
 Where the organisation's name appears only in a web address, copy it as it appears there.
@@ -154,7 +155,7 @@ organised by Northwind", the issuer is Northwind.
 - Never include a person's name, an identification number, an email address or a \
 phone number. The student's own programme or department is never "what".
 
-Three invented examples, to show the shape of an answer:
+Four invented examples, to show the shape of an answer:
 
 Page: Certificate of Achievement / Presented to [name] / for securing First Position \
 in the / CodeSprint Hackathon 2025 / 3rd March, 2025 / Northwind Labs
@@ -169,7 +170,13 @@ Answer: {"what": "Top 10 Position in Hackfest 3.0", "issuer": "Riverside College
 Page: Certificate of Completion / [name] / has successfully completed the course / \
 Introduction to Cloud Computing / offered by Contoso Academy on June 5, 2025
 Answer: {"what": "Introduction to Cloud Computing", "issuer": "Contoso Academy", \
-"date": "June 5, 2025", "start": ""}"""
+"date": "June 5, 2025", "start": ""}
+
+Page: Certificate of Participation / This is to certify that [name] of Example \
+College / has participated in the Riverside / Data Sprint organised by Contoso. / \
+4th May 2026
+Answer: {"what": "Riverside Data Sprint", "issuer": "Contoso", "date": "4th May 2026", \
+"start": ""}"""
 
 INSTRUCTION = """
 
@@ -276,6 +283,46 @@ def _kept_what(value: str, shown: str) -> str | None:
     return value
 
 
+def cut_short(role: str, text: str) -> str:
+    """What the rules read the page to be for, when a line break cut it short; else "".
+
+    The rules read a title up to the end of its line. "has participated in the Adobe"
+    over "University Hackathon organised by Adobe." became "Participation in Adobe"
+    (8 October 2026). A title that began part-way along a line, after other words,
+    and stopped where the line did - with the next line opening on a capital or a
+    digit - may go on there, and the model is asked for the whole of it. A title on a
+    line of its own is complete and is never asked about again.
+    """
+    from src.extraction.pipeline import TAKING_PART_PREFIX  # pipeline imports this module
+
+    subject = role[len(TAKING_PART_PREFIX) :] if role.startswith(TAKING_PART_PREFIX) else role
+    words = subject.split()
+    if not words:
+        return ""
+    whole, tail = _words(subject), _words(" ".join(words[-3:]))
+    lines = text.splitlines()
+    for line, following in zip(lines, lines[1:], strict=False):
+        said = _words(line)
+        if (
+            f" {said}".endswith(f" {tail}")
+            and len(said) > len(whole)
+            and re.match(r"[ \t]*[A-Z0-9]", following)
+        ):
+            return subject
+    return ""
+
+
+def _extended(value: str, subject: str, shown: str) -> str | None:
+    """The model's longer title, when it is printed and holds all of ``subject`` in it."""
+    kept = _kept_what(value, shown)
+    if kept is None:
+        return None
+    longer, shorter = _words(kept), _words(subject)
+    if len(longer) <= len(shorter) or f" {shorter} " not in f" {longer} ":
+        return None
+    return kept
+
+
 def _kept_issuer(value: str, shown: str) -> str | None:
     """The issuing organisation, when the page prints it and it is not a post or a link."""
     value = " ".join(value.split()).strip(" ,;:-")
@@ -306,14 +353,19 @@ def _kept_date(value: str, shown: str) -> str | None:
 
 
 def read_facts(
-    text: str, wanted: tuple[str, ...], private: list[str], known: tuple[str, ...] = ()
+    text: str,
+    wanted: tuple[str, ...],
+    private: list[str],
+    known: tuple[str, ...] = (),
+    extend: str = "",
 ) -> dict[str, str]:
     """The wanted fields as the local model reads them off ``text``, kept where printed.
 
     ``private`` holds what the page must not show the model beyond the patterns
     ``redact_pii`` already removes: the holder's name and the document's identifier.
     ``known`` holds what the rules already read the page to be for, which no issuer
-    may repeat.
+    may repeat. ``extend`` is a title the rules read cut short (``cut_short``): a
+    "what" is then kept only as the longer title that holds it.
     """
     if not wanted:
         return {}
@@ -365,7 +417,7 @@ def read_facts(
             continue
         if name == "organization" and _words(raw) in titles:
             continue
-        value = keep(raw, shown)
+        value = _extended(raw, extend, shown) if name == "role" and extend else keep(raw, shown)
         if value:
             kept[name] = value
     # A start the page prints with no end is a period this reader misread.
@@ -387,13 +439,27 @@ def complete(extraction: Extraction, text: str, factor: float = 1.0) -> Extracti
     if not enabled():
         return extraction
     wanted = wanted_fields(extraction)
+    role = extraction.value("role") or ""
+    extend = cut_short(role, text) if role and extraction.document_type in READ_TYPES else ""
+    if extend and extraction.document_type not in TITLED_ELSEWHERE:
+        wanted = (*wanted, "role")
+    else:
+        extend = ""
     if not wanted:
         return extraction
     private = [extraction.value("holder_name") or "", extraction.value("verification_id") or ""]
-    known = tuple(value for value in (extraction.value("role"),) if value)
-    found = read_facts(text, wanted, private, known)
+    known = (role,) if role else ()
+    found = read_facts(text, wanted, private, known, extend)
     if not found:
         return extraction
+    if extend and "role" in found:
+        from src.extraction.pipeline import TAKING_PART_PREFIX  # pipeline imports this module
+
+        # Taking part stays taking part: the longer title replaces the cut one only.
+        if role.startswith(TAKING_PART_PREFIX) and not found["role"].lower().startswith(
+            "particip"
+        ):
+            found["role"] = TAKING_PART_PREFIX + found["role"]
 
     confidence = round(MODEL_READ_CONFIDENCE * max(0.0, min(factor, 1.0)), 3)
     fields = tuple(

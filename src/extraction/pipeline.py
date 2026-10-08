@@ -336,10 +336,14 @@ GENERIC_PATTERNS: dict[str, tuple[str, ...] | str] = {
             + _ROLE_CHAR
             + r"{4,60})"
         ),
-        # "Course Name: Python Programming" reads the value, not the word "Name".
+        # "Course Name: Python Programming" reads the value, not the word "Name";
+        # "skill development course named" over the course on the next line reads the
+        # course, not "named" (LPU's Certificate of Merit, 8 October 2026).
         (
             r"(?:course|certification|program|training|credential)"
-            r"(?:\s+(?:name|title))?[:\s]{1,4}(" + _TITLE_CHAR + r"{4,80})"
+            r"(?:\s+(?:name|title|named|titled|called|entitled))?[:\s]{1,4}("
+            + _TITLE_CHAR
+            + r"{4,80})"
         ),
         r"\b(?:examination|subject|paper)[:\s]{1,4}(" + _TITLE_CHAR + r"{3,60})",
         # Last, so a page naming a course or a position keeps that.
