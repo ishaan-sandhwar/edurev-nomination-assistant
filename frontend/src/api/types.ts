@@ -1357,9 +1357,10 @@ export interface WrittenNote {
   method: "assistant" | "kept";
   note: string;
   /* Which writer: this reviewer's own earlier message ("remembered"), their
-     sentence with a new item in it ("your_shape"), a standard phrase, or the model.
-     Empty when their words were kept. */
-  source: "remembered" | "your_shape" | "standard" | "model" | "";
+     sentence with a new item in it ("your_shape"), a standard phrase, the grant
+     itself for a note that only says how much of the course, or the model. Empty
+     when their words were kept. */
+  source: "remembered" | "your_shape" | "standard" | "grant" | "model" | "";
 }
 
 /* One message the writer keeps of how a reviewer writes. */

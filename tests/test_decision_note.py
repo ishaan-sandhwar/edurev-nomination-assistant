@@ -16,6 +16,7 @@ from src.api.hardening import bucket_for
 from src.api.main import app
 from src.committee.decision_note import standard_message, tidy, write_note
 from src.extraction.providers import ProviderReply
+from src.workflow.grant import Grant
 from src.workflow.models import Action, Role
 from src.workflow.store import get_store
 from tests.ready import READY_IDENTITY, ready_to_send
@@ -111,6 +112,78 @@ class TestTheCommitteePassesItOn:
             "Passed to the Category Incharge: All your certificates were checked and are in order."
         )
         assert standard_message("ok all certs good", Action.APPROVE).startswith("Approved:")
+
+
+EVERY_CA = Grant(exemption="all_ca", course="CSE326")
+SOME_CAS = Grant(exemption="some_ca", course="MTH302", cas=(1, 2))
+
+
+class TestWrittenFromTheGrant:
+    """A note that says no more than how much of the course is written from the grant.
+
+    On 8 October 2026 "aceepted for ca full" came back as "one Continuous Assessment
+    (CA) only" and "accepted for ca" as the same three words, while the grant - how
+    much of which course - sat picked in the same box.
+    """
+
+    @pytest.mark.parametrize("typed", ["aceepted for ca full", "accepted ca only", "ok", "ca full"])
+    def test_the_committees_pass_says_what_it_put_forward(self, typed: str) -> None:
+        model = _Model("unused")
+        written = write_note(typed, Action.APPROVE, model=model, desk=Role.COMMITTEE,
+                             grant=EVERY_CA)
+        assert written.source == "grant" and written.method == "assistant"
+        assert written.message == (
+            "Passed to the Category Incharge: The Standing Committee put forward exemption "
+            "from every CA (Continuous Assessment) of CSE326; the Category Incharge makes the "
+            "final decision."
+        )
+        assert model.prompts == [], "the model is not asked what the grant already says"
+
+    @pytest.mark.parametrize("typed", ["accepted for ca", "ca for mth302 approved", "aprooved"])
+    def test_the_incharges_acceptance_says_what_was_granted(self, typed: str) -> None:
+        written = write_note(typed, Action.APPROVE, model=_Model("unused"), desk=Role.INCHARGE,
+                             grant=SOME_CAS)
+        assert written.message == (
+            "Approved: Exemption from CA 1 and CA 2 (Continuous Assessments) of MTH302."
+        )
+
+    def test_the_whole_course(self) -> None:
+        written = write_note("accepted", Action.APPROVE, desk=Role.INCHARGE,
+                             grant=Grant(exemption="course", course="CSE326"))
+        assert written.message == "Approved: Exemption from the whole course CSE326."
+
+    def test_a_note_that_says_more_goes_to_the_model_with_the_grant_beside_it(self) -> None:
+        model = _Model("Approved: Accepted for every CA of CSE326, with thanks for the work.")
+        written = write_note("accepted ca, nice work on the project", Action.APPROVE,
+                             model=model, desk=Role.INCHARGE, grant=EVERY_CA)
+        assert written.source == "model"
+        assert "What is granted: Every CA of CSE326 exempted" in model.prompts[0]
+
+    def test_a_benefit_that_is_not_a_course_is_not_written_from_the_grant(self) -> None:
+        model = _Model("Approved: All your certificates were checked.")
+        written = write_note("accepted ok all fine", Action.APPROVE, model=model,
+                             desk=Role.INCHARGE, grant=Grant(exemption="none"))
+        assert written.source != "grant"
+
+
+class TestWhatTheModelMayNotAdd:
+    @pytest.mark.parametrize(
+        ("reply", "why"),
+        [
+            ("Approved: Accepted for one Continuous Assessment (CA).", "number"),
+            ("Approved: Accepted for the Continuous Assessments (CAs) only.", "narrows"),
+            ("Approved: Accepted for the CAs. Please submit the remaining documents.", "asked"),
+        ],
+    )
+    def test_a_scope_or_an_errand_the_reviewer_never_wrote(self, reply: str, why: str) -> None:
+        written = write_note("aceepted for ca full", Action.APPROVE, model=_Model(reply),
+                             desk=Role.INCHARGE)
+        assert written.method == "kept" and why in written.note
+
+    def test_the_opening_alone_is_not_writing_anything_out(self) -> None:
+        written = write_note("accepted for ca", Action.APPROVE,
+                             model=_Model("Approved: Accepted for CA."), desk=Role.INCHARGE)
+        assert written.method == "kept" and "only repeated your words" in written.note
 
 
 class TestWriting:

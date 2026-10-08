@@ -47,9 +47,12 @@ import json
 import logging
 import re
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 from src.committee.polish import _numbers, survives
 from src.verification.schema import FORBIDDEN_VERDICT_WORDS
+from src.workflow.grant import NONE as NOT_A_COURSE_BENEFIT
+from src.workflow.grant import Grant
 from src.workflow.models import Action, Role
 
 logger = logging.getLogger(__name__)
@@ -183,6 +186,89 @@ def says_final(message: str) -> bool:
     """Whether a message tells the student the nomination was approved or granted."""
     lowered = message.lower()
     return any(re.search(rf"\b{re.escape(word)}\b", lowered) for word in _FINAL_WORDS)
+
+
+# ------------------------------------------------------------- what is granted
+# An approval note is mostly how much of which course: "accepted ca only", "aceepted
+# for ca full", "ca for mth302 approved". The 3B model got that wrong in both
+# directions on 8 October 2026 - "ca full" came back as "one Continuous Assessment
+# (CA) only", and "accepted for ca" as nothing but the same words - while the answer
+# was already on the screen as the grant, picked from three choices and a course.
+# A note that says no more than that is written from the grant itself.
+
+# How a reviewer says yes, spelt as they type it: "aceepted" is close enough.
+_ACCEPTING = ("accepted", "approved", "accept", "approve")
+_ACCEPT_WORDS = frozenset(
+    {"ok", "okay", "done", "yes", "granted", "grant", "pass", "passed", "forward", "forwarded"}
+)
+_SPELT_LIKE = 0.8
+# The words that say how much of a course, and the small words between them.
+_SCOPE_WORDS = frozenset(
+    {
+        "all", "and", "be", "ca", "cas", "complete", "course", "every", "exempt",
+        "exempted", "exemption", "for", "from", "full", "in", "is", "of", "only",
+        "some", "the", "whole", "with",
+    }
+)
+
+
+def _accepting(word: str) -> bool:
+    """Whether a word says the claim is accepted, typed the way a busy desk types."""
+    return word in _ACCEPT_WORDS or any(
+        SequenceMatcher(None, word, target).ratio() >= _SPELT_LIKE for target in _ACCEPTING
+    )
+
+
+def scope_only(text: str, grant: Grant) -> bool:
+    """Whether a note says nothing beyond accepting the claim and how much of the course."""
+    course = set(re.findall(r"[a-z0-9]+", grant.course.lower()))
+    words = re.findall(r"[a-z0-9]+", text.lower())
+    return bool(words) and all(
+        _accepting(word)
+        or word in _SCOPE_WORDS
+        or word in course
+        or re.fullmatch(r"(?:ca)?\d", word) is not None
+        for word in words
+    )
+
+
+def grant_phrase(grant: Grant) -> str:
+    """How much of which course is exempted, as the student reads it."""
+    if grant.exemption == "course":
+        return f"exemption from the whole course {grant.course}"
+    if grant.exemption == "all_ca":
+        return f"exemption from every CA (Continuous Assessment) of {grant.course}"
+    listed = " and ".join(f"CA {number}" for number in grant.cas)
+    return f"exemption from {listed} (Continuous Assessments) of {grant.course}"
+
+
+def grant_message(grant: Grant | None, action: Action, desk: Role | None) -> str | None:
+    """The approval written from what is granted, or None when there is no course grant."""
+    if action is not Action.APPROVE or grant is None or grant.exemption == NOT_A_COURSE_BENEFIT:
+        return None
+    phrase = grant_phrase(grant)
+    if committee_pass(action, desk):
+        return (
+            f"{PASSED_PREFIX}: The Standing Committee put forward {phrase}; the Category "
+            "Incharge makes the final decision."
+        )
+    return f"{PREFIX[Action.APPROVE]}: {phrase[:1].upper()}{phrase[1:]}."
+
+
+# What the model may not add to a note: a narrower scope than the reviewer wrote, a
+# count, or - on an approval - something the student must now do. "ca full" became
+# "one Continuous Assessment (CA) only. Please ensure all other required documents are
+# submitted as per the guidelines." (8 October 2026).
+_NARROWING = frozenset({"only", "one", "single", "some", "partial", "partly"})
+_COUNT_WORDS = frozenset({"one", "two", "three", "four", "five", "single", "both"})
+_ASKING = frozenset({"please", "ensure", "submit", "upload", "provide", "must", "should"})
+
+
+def added_words(original: str, message: str, kinds: frozenset[str]) -> list[str]:
+    """Words of a kind the message says and the reviewer's words do not."""
+    said = set(re.findall(r"[a-z]+", message.lower()))
+    wrote = set(re.findall(r"[a-z]+", original.lower()))
+    return sorted((said & kinds) - wrote)
 
 
 # The decision as the examples shown to the model name it.
@@ -665,9 +751,15 @@ def standard_message(text: str, action: Action, desk: Role | None = None) -> str
 
 
 def _repeats(original: str, message: str) -> bool:
-    """Whether a reply only says the reviewer's words back, with nothing written out."""
+    """Whether a reply only says the reviewer's words back, with nothing written out.
+
+    The opening the message is required to carry - "Approved:", "On hold:" - is not
+    counted as writing anything out: "Approved: Accepted for CA." was offered for
+    "accepted for ca" on 8 October 2026 because "approved" was new.
+    """
+    body = re.sub(r"^[^:]{1,40}:\s*", "", message)
     said = set(_plain_words(original))
-    written = [word for word in _plain_words(message) if word not in {"your", "you", "on"}]
+    written = [word for word in _plain_words(body) if word not in {"your", "you", "on"}]
     return len(written) <= len(said) + 2 and set(written) <= said | {"ok"}
 
 
@@ -706,6 +798,7 @@ def write_note(
     model=None,
     reviewer: str = "",
     desk: Role | None = None,
+    grant: Grant | None = None,
 ) -> WrittenNote:
     """The reviewer's words as a message to the student, checked; or their own words back.
 
@@ -713,12 +806,27 @@ def write_note(
     empty, only the standard phrases and the model are tried. ``model`` stands in for
     the local model in tests. Left as None, the loaded model is used, or nothing
     when it is switched off. ``desk`` is the reviewer's role: the Standing
-    Committee's approval passes a nomination on and is written as that.
+    Committee's approval passes a nomination on and is written as that. ``grant`` is
+    how much of which course is exempted - the one the Committee is picking, or the
+    one it picked when the Category Incharge decides.
     """
     passing = committee_pass(action, desk)
     original = " ".join((text or "").split())[:MAX_NOTE]
     if len(original) < 2:
         return WrittenNote(original, "", False, "kept", "Write a few words first.")
+
+    # Before the reviewer's own earlier lines: a line kept from another nomination
+    # names another grant, and the grant is the one fact this note must get right.
+    from_grant = (
+        grant_message(grant, action, desk)
+        if grant is not None and scope_only(original, grant)
+        else None
+    )
+    if from_grant is not None and grant is not None:
+        return WrittenNote(
+            original=original, message=from_grant, changed=True, method="assistant",
+            note=f"Written from what is granted: {grant.describe()}.", source="grant",
+        )
 
     examples: list = []
     if reviewer:
@@ -757,10 +865,16 @@ def write_note(
         )
 
     meaning = PASSED_MEANING if passing else ACTION_MEANING.get(action, action.value)
+    granted = (
+        grant.describe()
+        if grant is not None and grant.exemption != NOT_A_COURSE_BENEFIT
+        else ""
+    )
     prompt = "\n".join(
         [
             f"Decision: {meaning}",
             f"Category: {category or 'not stated'}",
+            *([f"What is granted: {granted}"] if granted else []),
             f"Reviewer's words: {original}",
         ]
     )
@@ -810,11 +924,25 @@ def write_note(
     if lost:
         dropped = ", ".join(lost)
         return _kept(original, f"The written version dropped {dropped}, so your words are kept.")
-    added = _numbers(message) - _numbers(original)
-    if added:
+    # The grant's own course code may be named: it is what the reviewer picked.
+    added = _numbers(message) - _numbers(original) - _numbers(granted)
+    if added or added_words(original, message, _COUNT_WORDS):
         return _kept(
             original,
             "The written version added a number you did not write, so your words are kept.",
+        )
+    narrower = added_words(original, message, _NARROWING)
+    if narrower and not (grant is not None and grant.exemption == "some_ca"):
+        return _kept(
+            original,
+            f'The written version added "{narrower[0]}", which narrows what you decided, so '
+            "your words are kept.",
+        )
+    if action is Action.APPROVE and added_words(original, message, _ASKING):
+        return _kept(
+            original,
+            "The written version asked the student for something you did not, so your "
+            "words are kept.",
         )
     if passing and says_final(message):
         return _kept(

@@ -2477,6 +2477,26 @@ def act_on_nomination(
     }
 
 
+def _from_the_grant(request: ActionRequest, before: Nomination | None) -> bool:
+    """Whether the confirmed message is the one written from this decision's grant."""
+    from src.committee.decision_note import grant_message
+    from src.workflow import grant as grants
+
+    message = " ".join(request.reason.split())
+    candidates: list[str | None] = []
+    if request.grant is not None:
+        try:
+            made = grants.checked(request.grant.exemption, request.grant.course, request.grant.cas)
+        except ValueError:
+            made = None
+        candidates.append(grant_message(made, request.action, Role.COMMITTEE))
+    if before is not None:
+        candidates.append(
+            grant_message(grants.from_json(before.granted), request.action, Role.INCHARGE)
+        )
+    return any(candidate is not None and candidate == message for candidate in candidates)
+
+
 def _learn_how_they_write(
     reviewer: str, request: ActionRequest, before: Nomination | None
 ) -> None:
@@ -2496,6 +2516,11 @@ def _learn_how_they_write(
             identity.email,
             identity.phone,
         ]
+    # A message written from the grant names this nomination's course and how much of
+    # it. Kept as a line of the reviewer's own, it would come back for the same words
+    # on a nomination with another grant.
+    if _from_the_grant(request, before):
+        return
     try:
         note_style.remember(
             reviewer, request.action, request.note_from, request.reason, avoid=avoid

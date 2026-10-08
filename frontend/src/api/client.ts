@@ -702,10 +702,18 @@ export function writeReviewNote(
   nominationId: string,
   action: WorkflowAction,
   text: string,
+  /* What the Committee member has picked so far, when passing it on: a note that
+     only says how much of the course is written from this rather than guessed. */
+  grant: Omit<Grant, "text"> | null = null,
 ): Promise<WrittenNote> {
   return request<WrittenNote>("/api/review/note", {
     method: "POST",
-    body: JSON.stringify({ nomination_id: nominationId, action, text }),
+    body: JSON.stringify({
+      nomination_id: nominationId,
+      action,
+      text,
+      ...(grant ? { grant } : {}),
+    }),
   });
 }
 

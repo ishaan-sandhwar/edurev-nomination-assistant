@@ -62,6 +62,92 @@ class TestWhatAGrantMayBe:
         assert grant_rules.checked("none", "", []).describe() == "Not a course or CA benefit"
 
 
+class TestTheNoteSaysWhatIsGranted:
+    """The note writer reads the grant: the one being picked, or the one already made."""
+
+    def submitted(self, client: TestClient, student_handle: str) -> str:
+        student = sign_in(client, "student", student_handle)
+        nomination = create(client, student)
+        assert move(client, student, nomination, "submit").status_code == 200
+        return nomination
+
+    def note(self, client, headers, nomination, text, grant=None) -> dict:
+        response = client.post(
+            "/api/review/note",
+            json={
+                "nomination_id": nomination,
+                "action": "approve",
+                "text": text,
+                **({"grant": grant} if grant else {}),
+            },
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def test_the_committee_member_gets_the_grant_they_are_picking(self) -> None:
+        client = TestClient(app)
+        nomination = self.submitted(client, "anon-grant-note-1")
+        committee = sign_in(client, "committee", "sc-grant-note-1")
+
+        written = self.note(
+            client, committee, nomination, "aceepted for ca full",
+            grant={"exemption": "all_ca", "course": "CSE326"},
+        )
+
+        assert written["source"] == "grant"
+        assert written["message"].startswith("Passed to the Category Incharge:")
+        assert "every CA (Continuous Assessment) of CSE326" in written["message"]
+
+    def test_a_grant_half_picked_is_no_grant_yet(self) -> None:
+        client = TestClient(app)
+        nomination = self.submitted(client, "anon-grant-note-2")
+        committee = sign_in(client, "committee", "sc-grant-note-2")
+
+        written = self.note(
+            client, committee, nomination, "accepted ca only",
+            grant={"exemption": "some_ca", "course": "CSE326"},
+        )
+
+        assert written["source"] != "grant"
+
+    def test_the_incharge_gets_the_grant_the_committee_made(self) -> None:
+        client = TestClient(app)
+        nomination = self.submitted(client, "anon-grant-note-3")
+        committee = sign_in(client, "committee", "sc-grant-note-3")
+        passed = move(
+            client, committee, nomination, "approve",
+            grant={"exemption": "some_ca", "course": "MTH302", "cas": [1, 2]},
+        )
+        assert passed.status_code == 200, passed.text
+        incharge = sign_in(client, "incharge", "inc-grant-note-3")
+
+        written = self.note(client, incharge, nomination, "accepted for ca")
+
+        assert written["message"] == (
+            "Approved: Exemption from CA 1 and CA 2 (Continuous Assessments) of MTH302."
+        )
+
+    def test_a_message_written_from_the_grant_is_not_kept_as_the_reviewers_own(self) -> None:
+        """It names this nomination's course; for the same words it would come back on
+        a nomination with another grant."""
+        from src.committee import note_style
+
+        client = TestClient(app)
+        nomination = self.submitted(client, "anon-grant-note-4")
+        committee = sign_in(client, "committee", "sc-grant-note-4")
+        grant = {"exemption": "all_ca", "course": "CSE326"}
+        written = self.note(client, committee, nomination, "accepted ca full", grant=grant)
+
+        passed = move(
+            client, committee, nomination, "approve", grant=grant,
+            reason=written["message"], note_from="accepted ca full",
+        )
+
+        assert passed.status_code == 200, passed.text
+        assert note_style.lines("sc-grant-note-4") == []
+
+
 class TestTheCommitteesPass:
     def submitted(self, client: TestClient, student_handle: str) -> tuple[str, dict[str, str]]:
         student = sign_in(client, "student", student_handle)

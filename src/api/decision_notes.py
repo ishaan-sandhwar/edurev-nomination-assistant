@@ -20,11 +20,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from src.analytics.facts import category_label
+from src.api.models import GrantIn
 from src.api.security import ReviewerSession
 from src.committee import note_style
 from src.committee.decision_note import MAX_NOTE, write_note
-from src.workflow.models import Action
-from src.workflow.store import get_store
+from src.workflow import grant as grants
+from src.workflow.models import Action, Role
+from src.workflow.store import Nomination, get_store
 
 router = APIRouter()
 
@@ -37,6 +39,26 @@ class NoteIn(BaseModel):
     nomination_id: str = Field(min_length=1, max_length=40)
     action: Action
     text: str = Field(min_length=1, max_length=MAX_NOTE)
+    # What the Committee member has picked so far in the same box, when passing the
+    # nomination on. Read only for that move; the Category Incharge's comes from the
+    # nomination itself.
+    grant: GrantIn | None = None
+
+
+def grant_for(role: Role, body: NoteIn, record: Nomination) -> grants.Grant | None:
+    """The grant this note is about: the one being picked, or the one already made.
+
+    A grant still being filled in is no grant yet, and the note is written without
+    one rather than refused.
+    """
+    if role is Role.COMMITTEE:
+        if body.action is not Action.APPROVE or body.grant is None:
+            return None
+        try:
+            return grants.checked(body.grant.exemption, body.grant.course, body.grant.cas)
+        except ValueError:
+            return None
+    return grants.from_json(record.granted)
 
 
 @router.post("/api/review/note")
@@ -57,6 +79,7 @@ async def write_out(session: ReviewerSession, body: NoteIn) -> dict[str, Any]:
         None,
         session.subject_id,
         session.role,
+        grant_for(session.role, body, record),
     )
     return written.to_json()
 

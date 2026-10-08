@@ -173,7 +173,14 @@ export function Decision({
     setWriting(true);
     setWriteNote(null);
     try {
-      const written = await writeReviewNote(open.id, move, text);
+      const written = await writeReviewNote(
+        open.id,
+        move,
+        text,
+        needsGrant && exemption !== ""
+          ? { exemption, course: course.trim(), cas: exemption === "some_ca" ? cas : [] }
+          : null,
+      );
       if (written.method === "assistant" && written.message) {
         /* The first words typed are what the message was written from; pressing
            it again on the written message must not replace them. */
