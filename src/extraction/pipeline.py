@@ -23,7 +23,7 @@ import io
 import logging
 import re
 
-from src.extraction import exams, ocr, registry
+from src.extraction import exams, model_read, ocr, registry
 from src.extraction.ai_marks import ai_mark_flags, read_ai_marks
 from src.extraction.cache import ExtractionCache, document_id
 from src.extraction.schema import (
@@ -846,6 +846,10 @@ def extract(
 
     extraction: Extraction
     injection_flags: list[Flag] = []
+    # The text the fields were read from, and how well it was read, for the model
+    # reader below. Empty when nothing on the page could be read.
+    read_from = ""
+    read_factor = 1.0
 
     # A known certificate layout matching the text layer settles it whatever the
     # length: a fingerprint hitting is far stronger evidence that the text is the
@@ -857,6 +861,7 @@ def extract(
         injection_flags = detect_instruction_patterns(text, where=label)
         flags.extend(injection_flags)
         extraction = _read_text(text, identifier, label, page_count)
+        read_from = text
     elif not blank and (ocr_result := _try_ocr(data, verdict.detected_kind)) is not None:
         # No text layer, but OCR turned the scan into text on this machine. From
         # here the free patterns read it exactly as they read a digital PDF.
@@ -864,6 +869,7 @@ def extract(
         injection_flags = detect_instruction_patterns(ocr_text, where=label)
         flags.extend(injection_flags)
         extraction = _read_text(ocr_text, identifier, label, page_count or ocr_pages)
+        read_from = ocr_text
         how_read = f"read by OCR at {ocr_confidence:.0%}"
 
         # No holder's name on a page that should carry one: look again, harder,
@@ -881,6 +887,7 @@ def extract(
                     injection_flags = [*injection_flags, *deeper_flags]
                     flags.extend(deeper_flags)
                     extraction = again
+                    read_from = ocr_text + "\n" + deeper_text
                     ocr_confidence = min(ocr_confidence, deeper_confidence)
                     how_read = (
                         f"read by OCR at {ocr_confidence:.0%}, the name on a second, "
@@ -900,6 +907,7 @@ def extract(
             factor=ocr_confidence,
             evidence=how_read,
         )
+        read_factor = ocr_confidence
     else:
         extraction = Extraction(
             document_id=identifier,
@@ -929,6 +937,13 @@ def extract(
                     source=label,
                 )
             )
+
+    # What the rules left empty on a page they could read - what it is for, who
+    # issued it, when - read from the same text by the local model and kept only
+    # where the page prints it (src/extraction/model_read.py). Never on a page that
+    # addresses its reader: that text is not shown to a model at all.
+    if read_from and not injection_flags:
+        extraction = model_read.complete(extraction, read_from, factor=read_factor)
 
     # A document that addresses its reader taints every value taken from it. A
     # pattern looking for "stipend" will read the number straight out of a line

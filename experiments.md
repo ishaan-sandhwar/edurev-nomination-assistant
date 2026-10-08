@@ -4,6 +4,73 @@ What was tried, what the numbers were, what it changed. Newest first.
 
 ---
 
+## 2026-10-08 - a general reader for what a page is for, and a drafter that may not invent
+
+**Goal:** a datathon certificate was read as a holder's name and a certificate number
+and nothing else, so no title or description could be drafted from it - and any issuer
+whose wording the rules did not know would have gone the same way. Build one reader for
+every document rather than one more pattern (`src/extraction/model_read.py`).
+
+**Setup:** the eight real documents on the author's machine (`data/raw`, gitignored): two
+Oracle certifications (a text-layer PDF and a photo), two Infosys Springboard
+certificates (text layer and photo), a datathon certificate (text layer), an Adobe
+hackathon participation certificate (scan), a CodeXtreme top-30 certificate (photo) and
+an LPU Certificate of Merit (a scan under a heavy watermark). Local Qwen2.5-3B-Instruct,
+4-bit on the RTX 3050, greedy. A throwaway cache; nothing served to the portal.
+
+**Baseline:** the rules alone - the registry layouts and the generic patterns.
+
+**Result:**
+
+| Fact | Rules alone | Rules + model reader |
+|---|---|---|
+| What the page is for | 5 of 8 | 7 of 8 |
+| Who issued it | 4 of 8 (2 of them LPU, by the last-resort pattern) | 7 of 8 |
+| Its date | 4 of 8 | 8 of 8 |
+
+No value kept on the final run was wrong, checked by hand against each page. About 2-3
+seconds a page on the 3050.
+
+How it got there, run by run:
+
+1. First prompt. For the datathon the model answered the heading, "Certificate of
+   Achievement" - dropped by the heading check. For CodeXtreme it answered the
+   student's programme, "B.Tech.CSE/IT" - kept, wrongly. For the LPU certificate,
+   nothing: its first 3,000 characters were watermark.
+2. Three invented examples in the prompt; a programme or department is never what a
+   page is for; runs compared with the spaces taken out as well (OCR had printed
+   "Top30PositioninCodextreme4.0-Java"); and lines printed three times or more removed
+   before the page is shown. The datathon and CodeXtreme then read right. The Adobe
+   page's issuer came back as "Adobe University Hackathon" - the event, not its
+   organiser.
+3. An issuer may not repeat what the page is for, and the prompt says so. Final run as
+   in the table.
+
+The one miss is the LPU Certificate of Merit: OCR does not return the training's name at
+all, so there is nothing on the page for any reader to find. It is left empty, not
+guessed.
+
+**The claim drafter, on the same eight.** On the first run all six drafts the local
+model wrote used words no document gave: "Graduate Certificate in Data Science" for the
+datathon (whose facts then named only an issuer and a date), "an upgrade to" and "this
+grade upgrade certificate" out of the category's name, "Adobe training" for a
+hackathon, "upgrading their programming skills" for a C++ course, "achieving the role
+of" for an Oracle certification. On a later run two more drafts were true and left the
+achievement out ("Awarded by Oracle on May 27, 2026."). Now the prompt carries no
+category; every word of a draft must be in the facts or in a fixed list of
+sentence-building words; and a description must name what was achieved. On the final
+run the model's draft was kept for one document - "TransOrg Analytics awarded this
+certificate on 24 Sep 2026 for Best Pipeline Position in the AgentIQ DATATHON." - and
+the template stood for the other seven, each of them true to its page.
+
+**Conclusion:** switched on (`DOCUMENT_MODEL_READ`). Eight documents prove eight layouts,
+not every layout; what carries to the next issuer is the mechanism - a value is kept
+only where the page prints it. Once the drafter's model route may not invent, it adds
+little over the template; it stays because a fluent sentence that is true still reads
+better, at two seconds a draft.
+
+---
+
 ## 2026-09-17 (evening) - three requested modules, and one address pattern that was wrong
 
 **Asked for:** an offline QR signature verifier (Ed25519 or RSA), a Simplilearn recipe at

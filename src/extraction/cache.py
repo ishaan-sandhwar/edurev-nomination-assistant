@@ -23,6 +23,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from src.extraction import model_read
 from src.extraction.schema import (
     SCHEMA_FIELDS,
     DocumentType,
@@ -101,8 +102,15 @@ class ExtractionCache:
         self.misses = 0
 
     def _path(self, digest: str) -> Path:
-        """Where one result is stored: this document, under this schema."""
-        return self.directory / f"{digest}-{SCHEMA_DIGEST}.json"
+        """Where one result is stored: this document, under this schema.
+
+        A reading made with the model reader on holds what it filled in, and one
+        made with it off does not (src/extraction/model_read.py). Neither is served
+        for the other: switching the reader on must re-read a page the rules left
+        short, not hand back the short reading.
+        """
+        reader = "-m" if model_read.enabled() else ""
+        return self.directory / f"{digest}-{SCHEMA_DIGEST}{reader}.json"
 
     def get(self, data: bytes) -> Extraction | None:
         """Return the stored result for this exact file, or None."""

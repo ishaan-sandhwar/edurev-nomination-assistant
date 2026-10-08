@@ -48,6 +48,9 @@ OUTBOUND_GATES = (
     "CREDENTIAL_RESEARCH",
     # Loads the local model to read an exam document's title (src/extraction/exams.py).
     "EXAM_TITLE_MODEL",
+    # Loads the local model to read what any page is for, who issued it and when
+    # (src/extraction/model_read.py).
+    "DOCUMENT_MODEL_READ",
 )
 
 
