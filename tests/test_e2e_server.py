@@ -33,6 +33,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from tests.conftest import OUTBOUND_GATES
 from tests.ready import READY_IDENTITY, readable_page
 
 STARTUP_TIMEOUT_SECONDS = 60.0
@@ -64,6 +65,11 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     # wire too.
     environment = {
         **os.environ,
+        # Every gate the in-process tests force off, forced off here as well. This
+        # server loads the developer's .env itself, and a gate merely unset in this
+        # process is one the .env switches back on: DOCUMENT_MODEL_READ did, and the
+        # first upload waited out a model load (8 October 2026).
+        **{gate: "0" for gate in OUTBOUND_GATES},
         "NOMINATION_DB": str(database),
         "PORTAL_OPEN_SIGN_IN": "1",
         "PORTAL_DEMO_ACCOUNTS": "1",
