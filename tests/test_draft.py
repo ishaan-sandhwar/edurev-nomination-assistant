@@ -147,7 +147,10 @@ class TestLocalModel:
             FakeLocal(
                 {
                     "title": "Oracle Data Platform 2025 Foundations Associate",
-                    "description": "An Oracle certification, completed in 2025.",
+                    "description": (
+                        "The Oracle Data Platform 2025 Certified Foundations Associate "
+                        "certification, issued by Oracle."
+                    ),
                 }
             )
         )
@@ -155,6 +158,49 @@ class TestLocalModel:
         assert draft.source == "local_model"
         assert draft.title == "Oracle Data Platform 2025 Foundations Associate"
         assert fake.calls[0][2] == INSTRUCTION
+
+    def test_the_prompt_carries_the_facts_and_not_the_category(self, local) -> None:
+        """Given "Grade Upgradation", the 3B wrote "an upgrade to the Oracle certification"."""
+        fake = local(FakeLocal({"title": "x", "description": "y"}))
+        draft_claim(Category.GRADE_UPGRADATION, [ORACLE])
+        assert "Grade Upgradation" not in fake.calls[0][1]
+        assert "Oracle Data Platform 2025 Certified Foundations Associate" in fake.calls[0][1]
+
+    @pytest.mark.parametrize(
+        ("title", "description"),
+        [
+            # Measured on the RTX 3050, 8 October 2026: facts named only an issuer
+            # and a date, and the 3B supplied the rest.
+            (
+                "Graduate Certificate in Data Science",
+                "Oracle awarded the Graduate Certificate in Data Science.",
+            ),
+            (
+                "Oracle Data Platform 2025 Certified Foundations Associate",
+                "Awarded an upgrade to the Oracle Data Platform 2025 Certified Foundations "
+                "Associate certification by Oracle.",
+            ),
+        ],
+    )
+    def test_a_word_no_document_gave_sends_it_back_to_the_template(
+        self, local, title: str, description: str
+    ) -> None:
+        local(FakeLocal({"title": title, "description": description}))
+        draft = draft_claim(Category.GRADE_UPGRADATION, [ORACLE])
+        assert draft.source == "template"
+        assert draft.title == "Oracle Data Platform 2025 Certified Foundations Associate"
+
+    def test_a_description_that_leaves_out_the_achievement_is_not_used(self, local) -> None:
+        """"Awarded by Oracle on May 27, 2026." - every word grounded, the certification gone."""
+        local(
+            FakeLocal(
+                {
+                    "title": "Oracle Data Platform 2025 Certified Foundations Associate",
+                    "description": "Awarded by Oracle.",
+                }
+            )
+        )
+        assert draft_claim(Category.GRADE_UPGRADATION, [ORACLE]).source == "template"
 
     def test_a_number_the_documents_never_printed_sends_it_back_to_the_template(
         self, local

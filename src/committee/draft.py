@@ -45,6 +45,53 @@ MAX_READINGS = 12
 # the student had forgotten to fill it in.
 _PLACEHOLDER = re.compile(r"[\[\]{}<>]")
 
+# How a sentence about a certificate is put together - words the facts need not
+# contain. Every other word of a drafted title or description must be in the facts.
+# Measured on the RTX 3050 on 8 October 2026, across the author's eight real
+# documents: the 3B wrote "Graduate Certificate in Data Science" for a datathon
+# certificate whose facts named only its issuer and its date, "an upgrade to" and
+# "this grade upgrade certificate" out of the category's name, "Adobe training" for a
+# hackathon and "upgrading their programming skills" for a C++ course. None of those
+# words was in any fact. "Course", "event" and "training" are not here on purpose:
+# each says what kind of achievement it was, and only the documents may say that.
+JOINING_WORDS: frozenset[str] = frozenset(
+    {
+        "a", "achieved", "after", "an", "and", "are", "as", "at", "attended", "awarded",
+        "be", "been", "between", "by", "certificate", "certificates", "certification",
+        "completed", "completing", "completion", "conducted", "date", "dated",
+        "document", "during", "earned", "for", "from", "given", "granted", "had", "has",
+        "have", "held", "her", "his", "holder", "in", "is", "issued", "it", "its", "of",
+        "offered", "on", "or", "organised", "organized", "participated", "participating",
+        "presented", "received", "recognised", "recognition", "recognized", "secured",
+        "securing", "student", "that", "the", "their", "this", "to", "was", "were",
+        "which", "who", "with",
+    }
+)
+
+
+def names_the_subject(description: str, subject: str) -> bool:
+    """True when every telling word of ``subject`` is in ``description``."""
+    said = set(re.findall(r"[a-z0-9]+", description.lower()))
+    telling = {
+        word
+        for word in re.findall(r"[a-z0-9]+", subject.lower())
+        if len(word) >= 3 and word not in JOINING_WORDS
+    }
+    return telling <= said
+
+
+def invented_words(drafted: tuple[str, ...], known: str) -> list[str]:
+    """Words of a draft that are neither in the facts nor how a sentence is joined."""
+    allowed = set(re.findall(r"[a-z0-9]+", known.lower())) | JOINING_WORDS
+    return sorted(
+        {
+            word
+            for text in drafted
+            for word in re.findall(r"[a-z0-9]+", text.lower())
+            if word not in allowed
+        }
+    )
+
 # What goes into the prompt, in this order. The holder's name and the
 # verification identifier are left out on purpose - see the module docstring.
 FACT_FIELDS: tuple[str, ...] = (
@@ -58,7 +105,11 @@ FACT_FIELDS: tuple[str, ...] = (
 )
 
 DOCUMENT_LABELS: dict[str, str] = {
-    "mooc_certificate": "course certificate",
+    # Every certificate is typed mooc_certificate - a course's, a competition's, a
+    # taking part - so "course certificate" was true of one of them and wrote
+    # "Course certificate for Best Pipeline Position in the AgentIQ DATATHON"
+    # (8 October 2026).
+    "mooc_certificate": "certificate",
     "score_card": "score card",
     "internship_offer_letter": "internship offer letter",
     "internship_completion": "internship completion certificate",
@@ -77,6 +128,10 @@ DOCUMENT_LABELS: dict[str, str] = {
 # Data Science and Artificial Intelligence (DA)", src/extraction/exams.py), and the
 # institute on them organises the exam rather than issuing anything.
 EXAM_KINDS: frozenset[str] = frozenset(kind.value for kind in EXAM_DOCUMENT_TYPES)
+
+# Certificates, whose ``role`` holds what they were awarded for - a course, an
+# event and the place won in it - rather than a job title.
+CERTIFICATE_KINDS: frozenset[str] = frozenset({"mooc_certificate"})
 
 # Read for what was paid, never for what was achieved. The payee on a receipt is
 # often the certificate's own issuer, so a draft made from one would present the
@@ -224,7 +279,8 @@ def facts(readings: list[Reading]) -> str:
     "role: Database Management System Part - 1" it produced "earned the role of
     'Database Management System Part - 1' certificate". Where a signed record
     supplied that value it is a course, and saying so costs nothing and reads
-    better. Only documents carrying a signed course are affected.
+    better. On any other certificate it is what the certificate was awarded for -
+    a course, or an event and the place won in it - and is labelled that way.
     """
     lines = []
     for reading in _drafted_from(readings):
@@ -237,6 +293,8 @@ def facts(readings: list[Reading]) -> str:
                     label = "exam"
                 elif name == "role" and reading.role_is_a_course():
                     label = "course"
+                elif name == "role" and reading.document_type in CERTIFICATE_KINDS:
+                    label = "awarded for"
                 parts.append(f"{label.replace('_', ' ')}: {value}")
         if len(parts) > 1:
             lines.append("; ".join(parts))
@@ -287,7 +345,9 @@ def draft_claim(category: Category, readings: list[Reading]) -> ClaimDraft:
     if polisher is None:
         return fallback
 
-    prompt = f"Category: {CATEGORY_LABELS.get(category, category.value)}\nFacts:\n{known}"
+    # The facts alone. Given the category's name as well, the 3B wrote it into the
+    # achievement - "an upgrade to the Oracle certification" for Grade Upgradation.
+    prompt = f"Facts:\n{known}"
     try:
         reply = polisher.respond(
             SYSTEM, prompt, {}, polisher.fast_model(), instruction=INSTRUCTION
@@ -313,6 +373,23 @@ def draft_claim(category: Category, readings: list[Reading]) -> ClaimDraft:
         return fallback
     if ungrounded((title, description), prompt):
         logger.info("Discarded a drafted title and description with facts not in the documents.")
+        return fallback
+    invented = invented_words((title, description), known)
+    if invented:
+        logger.info(
+            "Discarded a drafted title and description using %d word(s) no document gave.",
+            len(invented),
+        )
+        return fallback
+    # The description says what the achievement is, which the template always does.
+    # The 3B wrote "Awarded by Oracle on May 27, 2026." for an Oracle certification -
+    # every word grounded, and the certification itself left out.
+    subject = next(
+        (_field(reading, "role") for reading in _drafted_from(readings) if _field(reading, "role")),
+        "",
+    )
+    if subject and not names_the_subject(description, subject):
+        logger.info("Discarded a drafted description that does not say what was achieved.")
         return fallback
     return ClaimDraft(title=title, description=description, source="local_model")
 
