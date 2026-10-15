@@ -570,6 +570,7 @@
 
 @media (max-width: 959px) {
   .auth {
+    position: relative;
     grid-template-columns: 1fr;
     grid-template-rows: auto 1fr;
   }
@@ -627,8 +628,16 @@
   }
 
   .auth__main {
+    position: static;
     justify-content: flex-start;
     padding: 16px;
+  }
+
+  /* The theme switch rides at the right end of the masthead bar. In the
+     form's corner, where it sits on a laptop, a phone's card covers it. */
+  .auth__theme {
+    top: 14px;
+    right: 16px;
   }
 
   .auth__card {
