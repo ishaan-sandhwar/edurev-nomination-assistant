@@ -44,7 +44,13 @@ import {
   ownProfileApi,
   readNomination,
 } from "../api/client";
-import type { NominationDetail, NominationSummary, PrepareResponse, Role } from "../api/types";
+import type {
+  NominationDetail,
+  NominationSummary,
+  PrepareResponse,
+  Role,
+  Stage,
+} from "../api/types";
 import { DocumentPacket, RecordEvidence } from "../components/Panels";
 import { OTHER_DOCUMENT } from "../extraDocument";
 import { ClaimDescription, StudentNote } from "../components/StudentNote";
@@ -112,6 +118,46 @@ function holdLabel(hold: NominationSummary["hold"]): { text: string; tone: strin
   return hold.ended
     ? { text: "Deadline passed - your decision", tone: "gap" }
     : { text: `On hold until ${hold.until_label}`, tone: "unknown" };
+}
+
+/* Whole calendar days from a moment to today, by this browser's clock; null for a
+   timestamp that does not parse. */
+function daysSince(iso: string): number | null {
+  const then = new Date(iso);
+  if (Number.isNaN(then.getTime())) return null;
+  const now = new Date();
+  const dayOf = (moment: Date) =>
+    new Date(moment.getFullYear(), moment.getMonth(), moment.getDate()).getTime();
+  /* Rounded, so a day that the clocks changed in still counts as one. */
+  return Math.max(0, Math.round((dayOf(now) - dayOf(then)) / 86_400_000));
+}
+
+/* The word for a nomination this desk has finished with, before its date. */
+const MOVED_ON: Partial<Record<Stage, string>> = {
+  incharge_review: "Passed on",
+  accepted: "Accepted",
+  returned: "Returned",
+  rejected: "Rejected",
+};
+
+/* Where a queue row stands, in a few words: how long it has waited at this desk,
+   its hold, or when this desk finished with it. The server moves `updated_at`
+   only when the nomination moves (or a hold's deadline does) - never for a tick
+   or a forward - so for one waiting here it is the day it arrived. */
+function whereNow(item: NominationSummary, waitingHere: boolean): string {
+  const hold = holdLabel(item.hold);
+  if (hold) return hold.text;
+  if (waitingHere) {
+    const days = daysSince(item.updated_at);
+    if (days === null) return "";
+    if (days === 0) return "Arrived today";
+    return `Waiting ${days} ${days === 1 ? "day" : "days"}`;
+  }
+  const parsed = new Date(item.updated_at);
+  if (Number.isNaN(parsed.getTime())) return item.stage_label;
+  const day = parsed.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  const moved = MOVED_ON[item.stage];
+  return moved ? `${moved} ${day}` : `${item.stage_label}, ${day}`;
 }
 
 /* The ledger has already turned the profile into "observed" strings carrying
@@ -289,6 +335,10 @@ export function ReviewPortal({
   const shownWaiting = narrowed
     ? waiting.filter((item) => chosen.includes(item.category))
     : waiting;
+  const waitingIds = new Set(waiting.map((item) => item.id));
+  /* A row names its category only when the list holds more than one: never on
+     an Incharge's queue, nor once the Committee has narrowed to one. */
+  const mixedCategories = new Set(shown.map((item) => item.category)).size > 1;
   /* What this Incharge has already settled, which is what the sheet carries. The
      count is taken from the queue rather than fetched, so the button says the
      same number the list above it shows. */
@@ -401,31 +451,38 @@ export function ReviewPortal({
             {shown.map((item) => (
               <li key={item.id}>
                 <button
-                  className={`queue__row ${open?.id === item.id ? "queue__row--on" : ""}`}
+                  className={`queue__row queue__row--claim ${open?.id === item.id ? "queue__row--on" : ""}`}
                   type="button"
                   onClick={() => openOne(item.id)}
+                  title={[
+                    item.identity?.is_supplied ? item.identity.display_name : "",
+                    item.title,
+                    item.stage_label,
+                    role === "committee" ? routeLabel(item.routing) : "",
+                    whenMoment(item.updated_at),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 >
-                  {/* Only the name in the list (his ask, 5 Oct): the claim, stage, hold
-                      and who passed it are on the nomination once opened, and in the
-                      hover title here. The stage stays as a coloured dot with its
-                      word for screen readers, so it is never colour alone. */}
-                  <span
-                    className="queue__title queue__title--only"
-                    title={[
-                      item.title,
-                      item.stage_label,
-                      holdLabel(item.hold)?.text,
-                      role === "committee" ? routeLabel(item.routing) : "",
-                      whenMoment(item.updated_at),
+                  {/* What is claimed, not who claims it (his ask, 15 October 2026, for
+                      both desks): the name is on the nomination once opened, checked
+                      against every page, and in the hover title here. Under the claim,
+                      how long it has waited. The stage stays a sign with its word for
+                      screen readers, so it is never colour alone. */}
+                  <span className="queue__sign" aria-hidden="true">
+                    {STAGE_SIGN[item.stage]}
+                  </span>
+                  <span className="queue__claim">
+                    {item.title || spokenCategory(item.category)}
+                    <span className="visually-hidden"> - {item.stage_label}</span>
+                  </span>
+                  <span className="queue__when">
+                    {[
+                      whereNow(item, waitingIds.has(item.id)),
+                      mixedCategories ? spokenCategory(item.category) : "",
                     ]
                       .filter(Boolean)
                       .join(" · ")}
-                  >
-                    <span className="queue__sign" aria-hidden="true">
-                      {STAGE_SIGN[item.stage]}
-                    </span>
-                    {item.identity?.is_supplied ? item.identity.display_name : "Name not given"}
-                    <span className="visually-hidden"> - {item.stage_label}</span>
                   </span>
                 </button>
               </li>

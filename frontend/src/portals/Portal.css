@@ -1858,17 +1858,46 @@
   font-size: 0.85rem;
 }
 
-/* The queue as names only: the stage's sign before each name. */
-.queue__title--only {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+/* A reviewer's queue row: the stage's sign beside what is claimed, two lines at
+   most, and under the claim how long it has waited - with its category when the
+   list holds more than one. */
+.queue__row.queue__row--claim {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 8px;
+  row-gap: 2px;
 }
 
 .queue__sign {
   flex: none;
   font-size: 0.95rem;
-  line-height: 1;
+  line-height: 1.35;
+}
+
+.queue__row--claim .queue__sign {
+  grid-row: span 2;
+}
+
+.queue__claim {
+  min-width: 0;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.queue__when {
+  min-width: 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--ink-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* A stage badge's sign, a step apart from its word. */
