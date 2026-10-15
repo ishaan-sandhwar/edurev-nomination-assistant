@@ -211,6 +211,11 @@ under **My routing profile**; the Internal Team sees the load, allocates each
 student's own Head and can edit any profile under **Heads of Department and
 routing**. With no profiles set up, the Committee works as one desk, as before.
 
+A Committee member can narrow their queue to some categories - every Recognition of
+Prior Learning first, or that and Grade Upgradation together - from the dropdown
+above it, ticking as many as they like. It changes only what their own screen lists;
+the queue the server sends is the same either way.
+
 The Category Incharge's queue and nomination say which Committee member passed it
 on, with their designation — "Passed by Dr. Neha Kapoor, Head of Department" — and
 each ticked point says who confirmed it. The event log itself still holds handles

@@ -1,0 +1,153 @@
+/* The category filter on a reviewer's queue: a button that reads like a select,
+   and a list of ticks that floats over the queue below it. */
+
+.category-filter {
+  margin: 0 0 10px;
+}
+
+.category-filter__button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-align: left;
+  color: var(--ink-soft);
+  background: var(--surface);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.category-filter__button:hover {
+  color: var(--ink);
+  border-color: var(--ink-faint);
+}
+
+/* Something is ticked: the queue below is not the whole queue, and says so. */
+.category-filter__button--on,
+.category-filter__button--on:hover {
+  color: var(--ink);
+  background: var(--brand-wash);
+  border-color: var(--brand);
+}
+
+.category-filter__icon,
+.category-filter__caret {
+  flex: none;
+}
+
+.category-filter__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.category-filter__caret {
+  transition: transform var(--sweep) var(--ease);
+}
+
+.category-filter__button[aria-expanded="true"] .category-filter__caret {
+  transform: rotate(180deg);
+}
+
+/* Fixed to the window and placed by the component; above the portal's strip of
+   tabs (30), below the top bar (40). */
+.category-filter__list {
+  position: fixed;
+  z-index: 35;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 6px 0;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+.category-filter__list:focus {
+  outline: none;
+}
+
+.category-filter__option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: var(--radius);
+  font-size: 0.9rem;
+  line-height: 1.3;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.category-filter__option:hover {
+  background: var(--surface-2);
+}
+
+.category-filter__option input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.category-filter__name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.category-filter__count {
+  flex: none;
+  min-width: 22px;
+  padding: 1px 7px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--ink-soft);
+  background: var(--surface-2);
+  border-radius: var(--radius-full);
+}
+
+/* Kept in view at the bottom of a list long enough to scroll. */
+.category-filter__foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px -6px 0;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-top: 1px solid var(--rule);
+}
+
+.category-filter__foot .linkish:disabled {
+  color: var(--ink-faint);
+  text-decoration: none;
+  cursor: default;
+}
+
+/* A fingertip needs 44px; a pointer does not. */
+@media (max-width: 40rem) {
+  .category-filter__button,
+  .category-filter__option {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .category-filter__caret {
+    transition: none;
+  }
+}

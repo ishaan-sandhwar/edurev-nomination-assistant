@@ -26,8 +26,10 @@
 
 import { ShareBar } from "../components/Charts";
 import { OUTCOME_SEGMENTS, outcomeCounts } from "../components/chartKit";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Overlay } from "../components/Overlay";
+import { CategoryFilter } from "../components/CategoryFilter";
+import type { CategoryCount } from "../components/CategoryFilter";
 import { DocumentAlerts } from "../components/DocumentAlerts";
 import { SendOn } from "../components/SendOn";
 import { InfoButton } from "../components/InfoButton";
@@ -66,6 +68,34 @@ function routeLabel(routing: RoutingSummary | null | undefined): string | null {
   if (!routing || routing.state !== "assigned") return null;
   if (routing.own_hod) return routing.kind === "admin" ? "Your student · document" : "Your student";
   return routing.domain_label || null;
+}
+
+/* The categories a Committee member chose to work through first, kept for this
+   browser tab only: a reload keeps them, a new tab or a new day starts on the
+   whole queue. Keyed by who is signed in, so the next person at the same tab
+   does not inherit them. Only category names are kept - nothing about anybody. */
+const CHOSEN_KEY = "edurev.queue-categories";
+const CATEGORY_NAME = /^[a-z0-9_]{1,64}$/;
+
+function storedCategories(subjectId: string): string[] {
+  try {
+    const raw = window.sessionStorage.getItem(`${CHOSEN_KEY}:${subjectId}`);
+    const kept: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(kept)
+      ? kept.filter((item): item is string => typeof item === "string" && CATEGORY_NAME.test(item))
+      : [];
+  } catch {
+    /* Site data blocked or the value unreadable: the whole queue. */
+    return [];
+  }
+}
+
+function storeCategories(subjectId: string, categories: string[]): void {
+  try {
+    window.sessionStorage.setItem(`${CHOSEN_KEY}:${subjectId}`, JSON.stringify(categories));
+  } catch {
+    /* Not kept across a reload; the filter still works on this page. */
+  }
 }
 
 /* The roles that actually reach this screen. `admin` maintains the benefit
@@ -132,6 +162,18 @@ export function ReviewPortal({
   const [deciding, setDeciding] = useState(false);
   const [showingHistory, setShowingHistory] = useState(false);
   const [showingReadings, setShowingReadings] = useState(false);
+  /* The categories this Committee member is working through, if they narrowed
+     the queue to some (his ask, 15 October 2026: RPL first, or RPL and Grade
+     Upgradation together). An Incharge holds one category, so has nothing to
+     narrow. */
+  const [chosen, setChosen] = useState<string[]>(() =>
+    role === "committee" ? storedCategories(subjectId) : [],
+  );
+
+  function choose(next: string[]): void {
+    setChosen(next);
+    storeCategories(subjectId, next);
+  }
 
   /* Read inside the poll without making the poll depend on it - see the same
      note in StudentPortal. */
@@ -228,6 +270,25 @@ export function ReviewPortal({
     (item) =>
       item.available_actions.length > 0 && !(item.stage === "on_hold" && !item.hold?.ended),
   );
+  /* Each category in the queue with how many of its rows it holds, in a fixed
+     order so a poll that changes a count never moves a tick under the cursor. A
+     chosen category stays listed at nought, so it can still be unticked. */
+  const categoryCounts = useMemo<CategoryCount[]>(() => {
+    const counts = new Map<string, number>(chosen.map((category) => [category, 0]));
+    for (const item of queue) counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+    return [...counts]
+      .map(([category, count]) => ({ category, count }))
+      .sort((first, second) =>
+        spokenCategory(first.category).localeCompare(spokenCategory(second.category)),
+      );
+  }, [queue, chosen]);
+  const narrowed = role === "committee" && chosen.length > 0;
+  /* What the list shows, and of that what waits for this desk. The tab above
+     keeps counting the whole queue. */
+  const shown = narrowed ? queue.filter((item) => chosen.includes(item.category)) : queue;
+  const shownWaiting = narrowed
+    ? waiting.filter((item) => chosen.includes(item.category))
+    : waiting;
   /* What this Incharge has already settled, which is what the sheet carries. The
      count is taken from the queue rather than fetched, so the button says the
      same number the list above it shows. */
@@ -283,8 +344,11 @@ export function ReviewPortal({
         <aside className="panel review__queue" aria-label="Queue">
           <header className="panel__head">
             <h2 className="panel__title">Queue</h2>
-            <span className="chip chip--unknown">{waiting.length} awaiting you</span>
+            <span className="chip chip--unknown">{shownWaiting.length} awaiting you</span>
           </header>
+          {role === "committee" && (queue.length > 0 || chosen.length > 0) && (
+            <CategoryFilter counts={categoryCounts} chosen={chosen} onChange={choose} />
+          )}
           {note && (
             <details className="review__about">
               <summary>Which nominations are here</summary>
@@ -315,18 +379,26 @@ export function ReviewPortal({
             </div>
           )}
 
-          {queue.length > 1 && (
+          {shown.length > 1 && (
             <ShareBar
               label="Where the nominations in your queue stand"
               segments={OUTCOME_SEGMENTS}
-              values={outcomeCounts(queue.map((item) => item.stage))}
+              values={outcomeCounts(shown.map((item) => item.stage))}
               showEmpty={false}
               compact
             />
           )}
           {queue.length === 0 && <p className="readout__empty">Nothing here yet.</p>}
+          {queue.length > 0 && shown.length === 0 && (
+            <p className="readout__empty">
+              Nothing in the categories you picked.{" "}
+              <button type="button" className="linkish" onClick={() => choose([])}>
+                Show all
+              </button>
+            </p>
+          )}
           <ul className="queue">
-            {queue.map((item) => (
+            {shown.map((item) => (
               <li key={item.id}>
                 <button
                   className={`queue__row ${open?.id === item.id ? "queue__row--on" : ""}`}
