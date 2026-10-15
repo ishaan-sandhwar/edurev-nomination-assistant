@@ -491,6 +491,10 @@
 }
 
 .auth__submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   height: 40px;
   margin-top: 2px;
   border: 0;
@@ -521,6 +525,30 @@
   outline-offset: 3px;
 }
 
+.auth__submit-arrow {
+  display: inline-flex;
+  transition: transform 160ms var(--ease);
+}
+
+.auth__submit:hover .auth__submit-arrow {
+  transform: translateX(3px);
+}
+
+.auth__spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid color-mix(in srgb, var(--brand-ink) 35%, transparent);
+  border-top-color: var(--brand-ink);
+  border-radius: 50%;
+  animation: auth-spin 700ms linear infinite;
+}
+
+@keyframes auth-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .auth__link {
   padding: 0;
   border: 0;
@@ -540,21 +568,299 @@
   font-size: 13px;
 }
 
-/* The ways in for whoever has no password yet, one line each where there is
-   room for both side by side, stacked where there is not. */
+/* The way back from creating an account or using a code. */
 .auth__switch {
   display: flex;
-  flex-wrap: wrap;
   justify-content: center;
-  gap: 4px 18px;
   margin: 14px 0 0;
-  font-size: 14px;
-  text-align: center;
-  color: var(--ink-soft);
 }
 
-.auth__switch p {
+.auth__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px 6px 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    color 160ms var(--ease),
+    border-color 160ms var(--ease);
+}
+
+.auth__back:hover {
+  color: var(--brand-deep);
+  border-color: var(--brand);
+}
+
+.auth__back svg {
+  transition: transform 160ms var(--ease);
+}
+
+.auth__back:hover svg {
+  transform: translateX(-2px);
+}
+
+/* The ways in for someone with no password yet: two buttons under a rule that
+   says what they are for, side by side where there is room. */
+.auth__ways {
+  margin-top: 16px;
+}
+
+.auth__ways-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-faint);
+}
+
+.auth__ways-label::before,
+.auth__ways-label::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--rule);
+}
+
+.auth__ways-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@container (max-width: 380px) {
+  .auth__ways-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
+.auth__way {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1.5px solid var(--rule);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 160ms var(--ease),
+    background-color 160ms var(--ease),
+    box-shadow 160ms var(--ease),
+    transform 160ms var(--ease);
+}
+
+.auth__way:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: var(--brand-wash);
+  box-shadow: 0 8px 18px -12px color-mix(in srgb, var(--brand) 70%, transparent);
+  transform: translateY(-1px);
+}
+
+.auth__way:active:not(:disabled) {
+  transform: none;
+}
+
+.auth__way:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.auth__way:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.auth__way-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--brand-wash);
+  color: var(--brand);
+  transition: background-color 160ms var(--ease);
+}
+
+.auth__way:hover:not(:disabled) .auth__way-icon {
+  background: var(--surface);
+}
+
+.auth__way-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+  line-height: 1.25;
+}
+
+.auth__way-text b {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.auth__way-text span {
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.auth__way-chevron {
+  flex: none;
+  display: inline-flex;
+  color: var(--ink-faint);
+  transition:
+    color 160ms var(--ease),
+    transform 160ms var(--ease);
+}
+
+.auth__way:hover:not(:disabled) .auth__way-chevron {
+  color: var(--brand);
+  transform: translateX(3px);
+}
+
+/* A form changed for another slides in; a refused attempt shakes once. */
+.auth__swap--in {
+  animation: auth-swap 220ms var(--ease) both;
+}
+
+@keyframes auth-swap {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.auth__body--shake {
+  animation: auth-shake 380ms var(--ease);
+}
+
+@keyframes auth-shake {
+  20% {
+    transform: translateX(-7px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+
+/* Signed in: the account's own desk mark with a tick, its name, and which portal
+   is opening - over the form, below the card's orange strip. */
+.auth__welcome {
+  position: absolute;
+  inset: 4px 0 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 24px;
+  /* The card's own corners, less its border, so no square edge shows. */
+  border-radius: 0 0 15px 15px;
+  text-align: center;
+  background: var(--surface);
+  animation: auth-fade 180ms var(--ease) both;
+}
+
+.auth__welcome-badge {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 10px;
+  border-radius: 20px;
+  background: var(--brand-wash);
+  color: var(--brand);
+  animation: auth-pop 420ms var(--ease) both;
+}
+
+.auth__welcome-tick {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--met);
+  color: #fff;
+  box-shadow: 0 0 0 3px var(--surface);
+}
+
+.auth__welcome-tick path {
+  stroke-width: 2.6;
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: auth-draw 320ms 200ms var(--ease) forwards;
+}
+
+.auth__welcome-name {
   margin: 0;
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.auth__welcome-portal {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink-faint);
+}
+
+@keyframes auth-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes auth-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes auth-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
 .auth__assurance {
@@ -669,7 +975,30 @@
   }
 
   .auth__input,
-  .auth__submit {
+  .auth__submit,
+  .auth__submit-arrow,
+  .auth__back,
+  .auth__back svg,
+  .auth__way,
+  .auth__way-icon,
+  .auth__way-chevron {
     transition: none;
+  }
+
+  .auth__way:hover:not(:disabled) {
+    transform: none;
+  }
+
+  .auth__swap--in,
+  .auth__body--shake,
+  .auth__spinner,
+  .auth__welcome,
+  .auth__welcome-badge,
+  .auth__welcome-tick path {
+    animation: none;
+  }
+
+  .auth__welcome-tick path {
+    stroke-dashoffset: 0;
   }
 }
