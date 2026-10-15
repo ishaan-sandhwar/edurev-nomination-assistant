@@ -220,7 +220,6 @@ def test_signing_in_with_a_password_works_over_http(http: httpx.Client) -> None:
     activated = http.post(
         "/api/accounts/activate",
         json={
-            "role": "committee",
             "login_id": "hod.cse",
             "setup_code": "EDU-DEMO-HOD1",
             "password": password,
@@ -232,7 +231,7 @@ def test_signing_in_with_a_password_works_over_http(http: httpx.Client) -> None:
     assert body["account"]["designation"] == "Head of Department"
 
     signed_in = http.post(
-        "/api/login", json={"role": "committee", "login_id": "hod.cse", "password": password}
+        "/api/login", json={"login_id": "hod.cse", "password": password}
     )
     assert signed_in.status_code == 201, signed_in.text
     # One live session per account: the newer sign-in ended the first.
@@ -241,7 +240,7 @@ def test_signing_in_with_a_password_works_over_http(http: httpx.Client) -> None:
 
     refused = http.post(
         "/api/login",
-        json={"role": "committee", "login_id": "hod.cse", "password": "my-ums-password"},
+        json={"login_id": "hod.cse", "password": "my-ums-password"},
     )
     assert refused.status_code == 401
     assert "my-ums-password" not in refused.text

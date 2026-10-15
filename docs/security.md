@@ -42,8 +42,10 @@ Every row has a test in `tests/test_hardening.py`, written as the attack.
 
 ### Signing in (`src/workflow/accounts.py`)
 
-Every desk signs in on its own tab with a login ID and a password chosen for this
-portal. Students create their own accounts; every other account is made by the
+Every desk signs in on the same form with a login ID and a password chosen for this
+portal; the account decides which desk opens, and a sign-in body that names a desk
+is refused before any password is compared. Students create their own accounts;
+every other account is made by the
 Internal Team and opened with a one-time setup code (design rules §2, rule 5, as
 changed on 24 September 2026: at deployment the University connects UMS sign-in).
 
@@ -212,7 +214,7 @@ python scripts/make_tls_cert.py                          # note the fingerprint 
 python scripts/serve.py --tls --red-team                 # https://<laptop-ip>:8443
 ```
 
-* The red team gets student access by creating their own accounts on the Student tab;
+* The red team gets student access by creating their own accounts ("Create an account");
   every staff desk needs a setup code only the Internal Team can issue. `--red-team`
   switches every published demo account off for that run, whatever `.env` says, so no
   published code opens anything and the everyday `.env` needs no edit.

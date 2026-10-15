@@ -122,7 +122,6 @@ export default function App() {
     setProfileOpen(false);
     setNotice(null);
     setIdentity(null);
-    window.location.hash = "";
   }, []);
 
   if (checking) {

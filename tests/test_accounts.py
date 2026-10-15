@@ -7,9 +7,10 @@ Five claims this file defends:
   of an ID; a wrong password, an unknown ID and an account with no password yet all
   get the same answer; a disabled account cannot sign in; the developer door is shut
   unless a server is started with it open.
-* **Each desk has its own door.** A right password on another desk's tab opens
-  nothing and names the right tab. A staff account exists only once the Internal Team
-  has made it; a student can create only a student account, under digits.
+* **One form opens every desk.** A login ID and a password open the desk the account
+  belongs to; nobody names one, and a body that tries is refused. A staff account
+  exists only once the Internal Team has made it; a student can create only a student
+  account, under digits.
 * **One account, one live session.** A newer sign-in ends the older one, and the
   window left behind is told why.
 * **The Head of School has a desk of their own**, reaches no nomination, and is no
@@ -74,20 +75,16 @@ def from_address(address: str) -> TestClient:
     return TestClient(app, client=(address, 4000))
 
 
-def log_in(client: TestClient, role: str, login_id: str, password: str = TEST_PASSWORD):
-    """One sign-in attempt on one desk's tab. Returns the raw response."""
-    return client.post(
-        "/api/login", json={"role": role, "login_id": login_id, "password": password}
-    )
+def log_in(client: TestClient, login_id: str, password: str = TEST_PASSWORD):
+    """One sign-in attempt: a login ID and a password, no desk. Returns the raw response."""
+    return client.post("/api/login", json={"login_id": login_id, "password": password})
 
 
-def activate(
-    client: TestClient, role: str, login_id: str, code: str, password: str = TEST_PASSWORD
-):
+def activate(client: TestClient, login_id: str, code: str, password: str = TEST_PASSWORD):
     """One attempt to choose a password with a setup code. Returns the raw response."""
     return client.post(
         "/api/accounts/activate",
-        json={"role": role, "login_id": login_id, "setup_code": code, "password": password},
+        json={"login_id": login_id, "setup_code": code, "password": password},
     )
 
 
@@ -234,14 +231,14 @@ class TestPasswords:
     ) -> None:
         code = new_account(Role.STUDENT, "91000020")
         directory = get_accounts()
-        directory.activate(Role.STUDENT, "91000020", code, TEST_PASSWORD, client="10.40.0.1")
+        directory.activate("91000020", code, TEST_PASSWORD, client="10.40.0.1")
         monkeypatch.setattr(accounts, "PASSWORD_SCRYPT_N", 2**11)
-        directory.authenticate(Role.STUDENT, "91000020", TEST_PASSWORD, client="10.40.0.1")
+        directory.authenticate("91000020", TEST_PASSWORD, client="10.40.0.1")
         stored = get_store().connection().execute(
             "SELECT password_hash FROM accounts WHERE login_id = ?", ("91000020",)
         ).fetchone()["password_hash"]
         assert stored.split("$")[1] == str(2**11)
-        assert directory.authenticate(Role.STUDENT, "91000020", TEST_PASSWORD, client="10.40.0.1")
+        assert directory.authenticate("91000020", TEST_PASSWORD, client="10.40.0.1")
 
 
 class TestCreatingAnAccount:
@@ -261,7 +258,7 @@ class TestCreatingAnAccount:
 
     def test_the_new_account_signs_in_with_its_password(self, client: TestClient) -> None:
         register(client, "92000004")
-        assert log_in(client, "student", "92000004").status_code == 201
+        assert log_in(client, "92000004").status_code == 201
 
     def test_the_password_is_never_stored_or_repeated(self, client: TestClient) -> None:
         secret = "violet kettle over marble"
@@ -311,13 +308,18 @@ class TestSigningIn:
     """The real door, used the way the sign-in page uses it."""
 
     def test_the_login_body_is_pinned(self) -> None:
-        """A desk, a login ID and a password: nothing else is accepted."""
-        body = app.openapi()["components"]["schemas"]["LoginRequest"]["properties"]
-        assert set(body) == {"role", "login_id", "password"}
+        """A login ID and a password: nothing else is accepted, a desk included."""
+        schemas = app.openapi()["components"]["schemas"]
+        assert set(schemas["LoginRequest"]["properties"]) == {"login_id", "password"}
+        assert set(schemas["ActivateRequest"]["properties"]) == {
+            "login_id",
+            "setup_code",
+            "password",
+        }
 
     def test_a_demo_student_signs_in_as_their_own_handle(self, client: TestClient) -> None:
         open_account(client, "12416912")
-        body = log_in(client, "student", "12416912").json()
+        body = log_in(client, "12416912").json()
         assert body["role"] == "student"
         assert body["subject_id"] == "anon-0417"
         assert body["account"]["name"] == "Ishaan Sandhwar"
@@ -341,7 +343,7 @@ class TestSigningIn:
         new_account(Role.COMMITTEE, "pw.nopass")
         guesser = from_address("10.31.0.1")
         answers = [
-            log_in(guesser, "committee", login_id, "not the password at all")
+            log_in(guesser, login_id, "not the password at all")
             for login_id in ("hod.cse", "nobody.here", "pw.nopass")
         ]
         assert {response.status_code for response in answers} == {401}
@@ -349,40 +351,62 @@ class TestSigningIn:
 
     def test_a_refused_password_is_not_repeated(self) -> None:
         typed = "my secret ums password"
-        response = log_in(from_address("10.31.0.2"), "student", "12416912", typed)
+        response = log_in(from_address("10.31.0.2"), "12416912", typed)
         assert response.status_code == 401
         assert typed not in response.text
         assert typed not in everything_stored()
 
-    def test_a_right_password_on_another_tab_names_the_right_one(self, client: TestClient) -> None:
+    @pytest.mark.parametrize(
+        ("login_id", "desk"),
+        [
+            ("12416912", "student"),
+            ("hod.cse", "committee"),
+            ("incharge.attendance", "incharge"),
+            ("team.admin", "admin"),
+        ],
+    )
+    def test_one_form_opens_the_accounts_own_desk(
+        self, client: TestClient, login_id: str, desk: str
+    ) -> None:
+        """No desk is chosen on the sign-in page: the account says which one opens."""
+        open_account(client, login_id)
+        response = log_in(client, login_id)
+        assert response.status_code == 201, response.text
+        assert response.json()["role"] == desk
+
+    def test_a_body_naming_a_desk_is_refused_unread(self, client: TestClient) -> None:
+        """An old page that still sends a desk is refused before any password is compared."""
         open_account(client, "hod.cse")
-        response = log_in(client, "student", "hod.cse")
-        assert response.status_code == 409
-        detail = response.json()["detail"]
-        assert detail["desk"] == "committee"
-        assert "Head of Department" in detail["message"]
+        before = get_accounts().get("hod.cse").failed_attempts
+        response = client.post(
+            "/api/login",
+            json={"role": "student", "login_id": "hod.cse", "password": TEST_PASSWORD},
+        )
+        assert response.status_code == 422
+        assert TEST_PASSWORD not in response.text
         assert "token" not in response.text
+        assert get_accounts().get("hod.cse").failed_attempts == before
 
     def test_five_wrong_passwords_lock_the_device(self) -> None:
         device = from_address("10.31.0.3")
-        headers_of(activate(device, "student", "91000003", new_account(Role.STUDENT, "91000003")))
+        headers_of(activate(device, "91000003", new_account(Role.STUDENT, "91000003")))
         for _ in range(MAX_FAILED_ATTEMPTS):
-            assert log_in(device, "student", "91000003", "wrong guess here").status_code == 401
-        locked = log_in(device, "student", "91000003")
+            assert log_in(device, "91000003", "wrong guess here").status_code == 401
+        locked = log_in(device, "91000003")
         assert locked.status_code == 429
         assert "Internal Team" in locked.json()["detail"]
         assert any(entry["action"] == "locked" for entry in get_accounts().audit("91000003"))
-        assert log_in(from_address("10.31.0.4"), "student", "91000003").status_code == 201
+        assert log_in(from_address("10.31.0.4"), "91000003").status_code == 201
 
     def test_a_reset_lifts_the_lock_and_clears_the_password(self) -> None:
         device = from_address("10.31.0.5")
-        headers_of(activate(device, "student", "91000004", new_account(Role.STUDENT, "91000004")))
+        headers_of(activate(device, "91000004", new_account(Role.STUDENT, "91000004")))
         for _ in range(MAX_FAILED_ATTEMPTS):
-            log_in(device, "student", "91000004", "wrong guess here")
+            log_in(device, "91000004", "wrong guess here")
         _, fresh = get_accounts().reissue("91000004", actor_id="team-01")
-        assert log_in(device, "student", "91000004").status_code == 401
-        headers_of(activate(device, "student", "91000004", fresh, "a new phrase entirely"))
-        assert log_in(device, "student", "91000004", "a new phrase entirely").status_code == 201
+        assert log_in(device, "91000004").status_code == 401
+        headers_of(activate(device, "91000004", fresh, "a new phrase entirely"))
+        assert log_in(device, "91000004", "a new phrase entirely").status_code == 201
 
     def test_a_disabled_account_cannot_sign_in_and_is_signed_out(
         self, client: TestClient
@@ -391,7 +415,7 @@ class TestSigningIn:
         headers = open_account(client, "faculty.test1", code)
         get_accounts().set_active("faculty.test1", False, actor_id="team-01")
         assert client.get("/api/session", headers=headers).status_code == 401
-        assert log_in(client, "committee", "faculty.test1").status_code == 401
+        assert log_in(client, "faculty.test1").status_code == 401
 
     def test_the_developer_door_is_shut_unless_opened(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
@@ -405,7 +429,7 @@ class TestSigningIn:
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("PORTAL_DEMO_ACCOUNTS", "0")
-        refused = activate(client, "committee", "faculty.cse", "EDU-DEMO-FAC1")
+        refused = activate(client, "faculty.cse", "EDU-DEMO-FAC1")
         assert refused.status_code == 401
         assert refused.json()["detail"] == DEMO_SWITCHED_OFF
         assert not get_accounts().get("faculty.cse").has_password
@@ -420,8 +444,8 @@ class TestOneSessionPerAccount:
 
     def test_a_newer_sign_in_ends_the_older_one_and_says_why(self, client: TestClient) -> None:
         register(client, "92000021")
-        first = headers_of(log_in(client, "student", "92000021"))
-        second = headers_of(log_in(client, "student", "92000021"))
+        first = headers_of(log_in(client, "92000021"))
+        second = headers_of(log_in(client, "92000021"))
         ended = client.get("/api/session", headers=first)
         assert ended.status_code == 401
         assert ended.json()["detail"] == ENDED_BY_NEWER_SIGN_IN
@@ -429,19 +453,19 @@ class TestOneSessionPerAccount:
 
     def test_creating_an_account_is_the_first_sign_in(self, client: TestClient) -> None:
         created = headers_of(register(client, "92000022"))
-        headers_of(log_in(client, "student", "92000022"))
+        headers_of(log_in(client, "92000022"))
         assert client.get("/api/session", headers=created).status_code == 401
 
     def test_other_accounts_are_untouched(self, client: TestClient) -> None:
         mine = headers_of(register(client, "92000023"))
         headers_of(register(client, "92000024"))
-        headers_of(log_in(client, "student", "92000024"))
+        headers_of(log_in(client, "92000024"))
         assert client.get("/api/session", headers=mine).status_code == 200
 
     def test_an_ended_session_is_not_a_security_event(self, client: TestClient) -> None:
         register(client, "92000025")
-        first = headers_of(log_in(client, "student", "92000025"))
-        headers_of(log_in(client, "student", "92000025"))
+        first = headers_of(log_in(client, "92000025"))
+        headers_of(log_in(client, "92000025"))
         before = len(get_store().connection().execute(
             "SELECT * FROM security_events WHERE kind = 'session_refused'"
         ).fetchall())
@@ -470,30 +494,29 @@ class TestSettingAPasswordWithACode:
     def test_the_code_chooses_the_password_once(self) -> None:
         device = from_address("10.32.0.1")
         code = new_account(Role.COMMITTEE, "pw.hod2")
-        response = activate(device, "committee", "pw.hod2", code)
+        response = activate(device, "pw.hod2", code)
         assert response.status_code == 201
         assert response.json()["role"] == "committee"
-        again = activate(device, "committee", "pw.hod2", code, "some other phrase")
+        again = activate(device, "pw.hod2", code, "some other phrase")
         assert again.status_code == 401
         assert again.json()["detail"] == NO_CODE_MATCH
-        assert log_in(device, "committee", "pw.hod2").status_code == 201
+        assert log_in(device, "pw.hod2").status_code == 201
         account = get_accounts().get("pw.hod2")
         assert account.has_password and not account.code_outstanding
 
-    def test_the_code_on_the_wrong_tab_names_the_right_one_and_is_kept(self) -> None:
+    def test_the_code_opens_the_accounts_own_desk(self) -> None:
         device = from_address("10.32.0.2")
         code = new_account(Role.COMMITTEE, "pw.hod3")
-        wrong_tab = activate(device, "student", "pw.hod3", code)
-        assert wrong_tab.status_code == 409
-        assert wrong_tab.json()["detail"]["desk"] == "committee"
-        assert activate(device, "committee", "pw.hod3", code).status_code == 201
+        response = activate(device, "pw.hod3", code)
+        assert response.status_code == 201, response.text
+        assert response.json()["role"] == "committee"
 
     def test_a_password_in_the_code_box_is_refused_unseen(self) -> None:
         device = from_address("10.32.0.3")
         new_account(Role.COMMITTEE, "pw.hod4")
         typed = "my own long password"
         for _ in range(MAX_FAILED_ATTEMPTS + 2):
-            response = activate(device, "committee", "pw.hod4", typed)
+            response = activate(device, "pw.hod4", typed)
             assert response.status_code == 422
             assert response.json()["detail"]["field"] == "setup_code"
             assert typed not in response.text
@@ -503,18 +526,18 @@ class TestSettingAPasswordWithACode:
     def test_a_weak_new_password_is_refused_before_the_code_is_spent(self) -> None:
         device = from_address("10.32.0.4")
         code = new_account(Role.COMMITTEE, "pw.hod5")
-        weak = activate(device, "committee", "pw.hod5", code, "password1")
+        weak = activate(device, "pw.hod5", code, "password1")
         assert weak.status_code == 422
         assert weak.json()["detail"]["field"] == "password"
         assert get_accounts().get("pw.hod5").code_outstanding
-        assert activate(device, "committee", "pw.hod5", code).status_code == 201
+        assert activate(device, "pw.hod5", code).status_code == 201
 
     def test_wrong_codes_and_wrong_passwords_share_one_lock(self) -> None:
         device = from_address("10.32.0.5")
         code = new_account(Role.COMMITTEE, "pw.hod6")
         for _ in range(MAX_FAILED_ATTEMPTS):
-            assert activate(device, "committee", "pw.hod6", "EDU-AAAA-BBBB").status_code == 401
-        assert activate(device, "committee", "pw.hod6", code).status_code == 429
+            assert activate(device, "pw.hod6", "EDU-AAAA-BBBB").status_code == 401
+        assert activate(device, "pw.hod6", code).status_code == 429
 
 
 class TestCoordinatorOfSchool:
@@ -531,18 +554,17 @@ class TestCoordinatorOfSchool:
         assert created.json()["account"]["designation"] == "Coordinator of School"
         assert created.json()["account"]["role_label"] == "Coordinator of School"
 
-    def test_a_coordinator_signs_in_on_their_own_tab(self) -> None:
+    def test_a_coordinator_opens_their_own_desk(self) -> None:
         device = from_address("10.34.0.1")
         code = new_account(Role.COS, "cos.test2")
-        assert activate(device, "hos", "cos.test2", code).status_code == 409
-        response = activate(device, "cos", "cos.test2", code)
+        response = activate(device, "cos.test2", code)
         assert response.status_code == 201
         assert response.json()["role"] == "cos"
 
     def test_a_coordinator_reads_analytics_and_reviews_nothing(self) -> None:
         device = from_address("10.34.0.2")
         code = new_account(Role.COS, "cos.test3")
-        headers = headers_of(activate(device, "cos", "cos.test3", code))
+        headers = headers_of(activate(device, "cos.test3", code))
         assert device.get("/api/analytics/overview", headers=headers).status_code == 200
         for path in ("/api/nominations", "/api/workflow", "/api/admin/accounts"):
             assert device.get(path, headers=headers).status_code in {403, 404}, path
@@ -569,11 +591,10 @@ class TestHeadOfSchool:
         assert body["account"]["role_label"] == "Head of School"
         assert ACCESS_CODE_SHAPE.fullmatch(body["setup_code"])
 
-    def test_a_head_of_school_signs_in_on_their_own_tab(self) -> None:
+    def test_a_head_of_school_opens_their_own_desk(self) -> None:
         device = from_address("10.33.0.1")
         code = new_account(Role.HOS, "hos.test2")
-        assert activate(device, "committee", "hos.test2", code).status_code == 409
-        response = activate(device, "hos", "hos.test2", code)
+        response = activate(device, "hos.test2", code)
         assert response.status_code == 201
         assert response.json()["role"] == "hos"
         assert response.json()["role_label"] == "Head of School"
@@ -581,7 +602,7 @@ class TestHeadOfSchool:
     def test_a_head_of_school_reaches_no_nomination_and_no_panel(self) -> None:
         device = from_address("10.33.0.2")
         code = new_account(Role.HOS, "hos.test3")
-        headers = headers_of(activate(device, "hos", "hos.test3", code))
+        headers = headers_of(activate(device, "hos.test3", code))
         assert device.get("/api/session", headers=headers).status_code == 200
         for path in ("/api/nominations", "/api/workflow", "/api/admin/accounts"):
             assert device.get(path, headers=headers).status_code in {403, 404}, path
@@ -696,7 +717,7 @@ class TestTheInternalTeam:
         assert not body["account"]["is_demo"]
         assert not body["account"]["password_set"] and body["account"]["code_outstanding"]
         assert client.get("/api/session", headers=student).status_code == 401
-        assert log_in(client, "student", "91000006").status_code == 401
+        assert log_in(client, "91000006").status_code == 401
         open_account(client, "91000006", body["setup_code"])
 
     def test_a_reset_needs_a_confirmation(self, client: TestClient) -> None:

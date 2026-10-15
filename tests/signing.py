@@ -37,20 +37,19 @@ def open_account(
 
     The first time, the account has no password: its setup code - the published one
     for a demo account unless ``code`` is given - chooses one. After that, the
-    password signs in. Either way the account's own desk tab is used.
+    password signs in. Either way no desk is named: the account opens its own.
     """
     account = get_accounts().get(login_id)
     assert account is not None, f"no account {login_id}"
     if account.has_password:
         response = client.post(
             "/api/login",
-            json={"role": account.role.value, "login_id": login_id, "password": password},
+            json={"login_id": login_id, "password": password},
         )
     else:
         response = client.post(
             "/api/accounts/activate",
             json={
-                "role": account.role.value,
                 "login_id": login_id,
                 "setup_code": code or DEMO_CODES[login_id],
                 "password": password,

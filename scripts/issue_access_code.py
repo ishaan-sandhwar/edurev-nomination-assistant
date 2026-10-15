@@ -4,9 +4,10 @@ With the published demo accounts switched off (the default), somebody has to hol
 the first Internal Team account, and the only place that can be trusted to create
 one is the machine the server runs on: whoever has a shell here already has the
 database. This is that door. It prints a one-time setup code; the person opens the
-sign-in page, picks their desk's tab, chooses "Create account" and uses the code
-once to choose their password. Everything it does is also written to the account's
-audit history, attributed to ``console``.
+sign-in page, chooses "Set up your account" and uses the code once to choose their
+password - the page has one form for every desk, and the account opens its own.
+Everything it does is also written to the account's audit history, attributed to
+``console``.
 
     python scripts/issue_access_code.py list
     python scripts/issue_access_code.py create --role admin --login-id team.lead \\
@@ -45,7 +46,6 @@ from src.env import load as load_env  # noqa: E402 - after the path above
 from src.schemas import Category  # noqa: E402
 from src.workflow.accounts import (  # noqa: E402
     COMMITTEE_DESIGNATIONS,
-    DESK_NAMES,
     AccountError,
     get_accounts,
 )
@@ -93,7 +93,7 @@ def _print_code(login_id: str, role: Role, code: str, *, reset: bool) -> None:
     print(f"\n  {ROLE_LABELS[role]}  {login_id}")
     print(f"  Setup code:  {code}\n")
     print("  Shown once. Hand it to the person directly; nothing can read it back.")
-    print(f'  On the sign-in page: the {DESK_NAMES[role]} tab, "{link}", this code,')
+    print(f'  On the sign-in page: "{link}", their login ID, this code,')
     print("  then a password of their own. The code works once.")
 
 

@@ -149,12 +149,12 @@ async def phase(
               f"polling every {POLL_SECONDS:.0f}s")
 
 
-async def logins(base: str, count: int, login: str, role: str, password: str) -> None:
+async def logins(base: str, count: int, login: str, password: str) -> None:
     """A burst of real sign-ins: each checks a password with scrypt, a morning's costly part."""
     async with httpx.AsyncClient(base_url=base, timeout=120.0) as client:
         async def one() -> float:
             started = time.perf_counter()
-            body = {"role": role, "login_id": login, "password": password}
+            body = {"login_id": login, "password": password}
             response = await client.post("/api/login", json=body)
             response.raise_for_status()
             return time.perf_counter() - started
@@ -205,9 +205,7 @@ def main() -> None:
         )
     if arguments.logins:
         asyncio.run(
-            logins(
-                arguments.base, arguments.logins, arguments.login, "committee", arguments.password
-            )
+            logins(arguments.base, arguments.logins, arguments.login, arguments.password)
         )
 
 

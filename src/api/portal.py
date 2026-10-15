@@ -153,7 +153,6 @@ from src.workflow.accounts import (
     LockedOut,
     NotAnAccessCode,
     SignInRefused,
-    WrongDesk,
     get_accounts,
     open_sign_in_enabled,
 )
@@ -429,14 +428,6 @@ def _locked(error: LockedOut, client: str) -> HTTPException:
     )
 
 
-def _wrong_desk(error: WrongDesk) -> HTTPException:
-    """A 409 naming the desk whose tab the account belongs to, so the page can switch."""
-    return HTTPException(
-        status_code=status.HTTP_409_CONFLICT,
-        detail={"message": str(error), "desk": error.desk.value},
-    )
-
-
 def _rule_broken(error: AccountValidationError) -> HTTPException:
     """A 422 naming the field, so the form can put the message beside it."""
     return HTTPException(
@@ -446,24 +437,22 @@ def _rule_broken(error: AccountValidationError) -> HTTPException:
 
 @router.post("/api/login", status_code=status.HTTP_201_CREATED)
 def log_in(request: LoginRequest, http: Request) -> dict[str, Any]:
-    """Sign in on one desk's tab with a login ID and password.
+    """Sign in with a login ID and password, to whichever desk the account holds.
 
-    The desk - and for a Category Incharge, the one category held - comes from the
-    account, and the tab must match it: a right password on another desk's tab
-    opens nothing and says which tab is the account's own. Five wrong tries from one
-    device lock that device out of that login ID for fifteen minutes, many devices
-    guessing one ID lock it everywhere, and an unknown ID gets the same answers as a
-    real one (src/workflow/accounts.py). Signing in ends the account's other session.
+    Nobody chooses a desk (15 October 2026): the desk - and for a Category Incharge,
+    the one category held - comes from the account, and the page opens it. Five
+    wrong tries from one device lock that device out of that login ID for fifteen
+    minutes, many devices guessing one ID lock it everywhere, and an unknown ID gets
+    the same answers as a real one (src/workflow/accounts.py). Signing in ends the
+    account's other session.
     """
     client = client_address(http.scope)
     try:
         account = get_accounts().authenticate(
-            request.role, request.login_id, request.password, client=client
+            request.login_id, request.password, client=client
         )
     except LockedOut as error:
         raise _locked(error, client) from None
-    except WrongDesk as error:
-        raise _wrong_desk(error) from None
     except SignInRefused as error:
         logger.info("A sign-in was refused.")
         raise HTTPException(status_code=401, detail=str(error)) from None
@@ -524,7 +513,7 @@ def activate_account(request: ActivateRequest, http: Request) -> dict[str, Any]:
     client = client_address(http.scope)
     try:
         account = get_accounts().activate(
-            request.role, request.login_id, request.setup_code, request.password, client=client
+            request.login_id, request.setup_code, request.password, client=client
         )
     except AccountValidationError as error:
         raise _rule_broken(error) from None
@@ -534,8 +523,6 @@ def activate_account(request: ActivateRequest, http: Request) -> dict[str, Any]:
         ) from None
     except LockedOut as error:
         raise _locked(error, client) from None
-    except WrongDesk as error:
-        raise _wrong_desk(error) from None
     except SignInRefused as error:
         logger.info("A setup code was refused.")
         raise HTTPException(status_code=401, detail=str(error)) from None

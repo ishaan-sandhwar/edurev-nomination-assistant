@@ -33,13 +33,14 @@ keeps a picture of it."
 
 **[Open the portal. The sign-in page is on screen.]**
 
-> Every desk has its own tab: student, Head of Department, Category Incharge, Head of
-> School and the Internal Team. A student creates their own account with a registration
-> number and a password. Nobody can make themselves a Head of Department: staff
-> accounts are made by the Internal Team, which hands over a one-time setup code.
+> One sign-in for everybody: a registration number and a password. Nobody picks a
+> desk - the account opens its own, whether that is a student, a Head of Department,
+> a Category Incharge, the Head of School or the Internal Team. A student creates their
+> own account. Nobody can make themselves a Head of Department: staff accounts are
+> made by the Internal Team, which hands over a one-time setup code.
 
-**[Type a Head of Department's login ID and password on the Student tab. Press Sign in.
-The page moves to the HoD tab by itself and keeps what you typed.]**
+**[Type a Head of Department's login ID and password. Press Sign in. The Head of
+Department's queue opens - nobody chose a desk.]**
 
 > One account is signed in at one place at a time: sign in somewhere else and the old
 > window says so. Passwords are stored in a form nobody can read back. When this runs

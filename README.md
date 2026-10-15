@@ -154,19 +154,20 @@ reviewer's screen without anyone reloading.
 Measured with 20 students and 6 reviewers acting simultaneously: 88 requests per
 second, queue reads at 6ms median and 15ms at the 95th percentile.
 
-**Signing in** (`src/workflow/accounts.py`). Each desk has its own tab — Student,
-Head of Department, Category Incharge, Head of School, Internal Team — and signs in
-with a University registration number (a student's has 8 digits; a teacher's or a
-Head's is shorter, such as 30648) and a password chosen for this portal. A right password on the wrong
-tab opens nothing and says which tab is the account's own.
+**Signing in** (`src/workflow/accounts.py`). One form for everybody: a University
+registration number (a student's has 8 digits; a teacher's or a Head's is shorter,
+such as 30648) and a password chosen for this portal. Nobody picks a desk - the
+account decides which one opens: Student, Head of Department, Category Incharge,
+Head of School, Coordinator of School or Internal Team. A login ID belongs to
+exactly one account, so it names exactly one desk.
 
 * **Students create their own account** under "Create an account": an 8-digit
   registration number and a password. Staff numbers are shorter, so no student can claim
   one before the Internal Team adds its holder.
 * **Every other desk is added by the Internal Team** under People and access, which
-  shows a one-time setup code once. The person opens their tab, chooses "Set up your
-  account" and uses the code to choose a password. Nobody can make themselves a Head
-  of Department.
+  shows a one-time setup code once. The person chooses "Set up your account" on the
+  sign-in page and uses the code to choose a password. Nobody can make themselves a
+  Head of Department.
 * **A forgotten password**: the Internal Team resets the account, which clears the
   password and issues a new setup code; the person uses it under "Forgot password?".
 * Passwords are 8 to 128 characters, not the login ID, not one of the most common

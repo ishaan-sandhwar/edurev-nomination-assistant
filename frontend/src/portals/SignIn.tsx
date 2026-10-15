@@ -1,11 +1,11 @@
 /* Signing in, creating an account, and choosing a password with a setup code.
  *
- * Every desk has its own tab: a student, a Head of Department, a Category
- * Incharge, the Head of School and the Internal Team each sign in on theirs. The
- * tabs are drawn the way the University's own UMS sidebar draws its items - an
- * icon over a short name - so the page reads as part of UMS. The server refuses a
- * right password on the wrong tab and names the account's own; this page then
- * switches to it, keeping what was typed.
+ * One form for everybody: a registration number and a password. Nobody picks a
+ * desk - a student, a Head of Department, a Category Incharge, the Head of School
+ * and the Internal Team all sign in the same way, and the server opens the desk the
+ * account belongs to (15 October 2026: "just reg no. and password to login into
+ * any portal"). A login ID names exactly one account, so there is no desk left to
+ * choose and no wrong one to be on.
  *
  * Three things can happen here:
  *   - signing in with a login ID and password;
@@ -35,9 +35,8 @@ import {
   logIn,
   normaliseAccessCode,
   registerStudent,
-  wrongDesk,
 } from "../api/client";
-import type { Role, SessionResponse } from "../api/types";
+import type { SessionResponse } from "../api/types";
 import { ThemeToggle } from "../components/ThemeToggle";
 import "./SignIn.css";
 
@@ -52,23 +51,9 @@ interface Message {
   action?: { label: string; run: () => void };
 }
 
-interface Desk {
-  role: Role;
-  /* The tab's name, and a shorter one for a narrow phone. */
-  label: string;
-  short: string;
-  /* The desk's full name and what it is for, under the tabs. Spelling the name
-     out there is what lets the tabs say "HoD" and "HoS". */
-  title: string;
-  purpose: string;
-  idLabel: string;
-  idPlaceholder: string;
-  icon: ReactNode;
-}
-
-/* Teachers and Heads sign in with their own University registration number,
-   shorter than a student's. */
-const STAFF_ID_PLACEHOLDER = "e.g. 30648";
+/* Students and staff both sign in with their University registration number. */
+const ID_LABEL = "Registration number";
+const ID_PLACEHOLDER = "e.g. 12416912";
 
 /* The campus at dusk, shown one after another behind the University's words.
    Resized copies of the photographs the author added on 7 October 2026. */
@@ -78,167 +63,11 @@ const CAMPUS = [campusMain, campusTower, campusBlock] as const;
 const LAPTOP = "(min-width: 960px)";
 const NOTHING = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 
-/* Line icons on a 24-unit grid, drawn in the tab's own colour. */
-function Icon({ children }: { children: ReactNode }) {
-  return (
-    <svg
-      className="auth__desk-icon"
-      viewBox="0 0 24 24"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      {children}
-    </svg>
-  );
-}
-
-const DESKS: readonly Desk[] = [
-  {
-    role: "student",
-    label: "Student",
-    short: "Student",
-    title: "Student",
-    purpose: "Turn your certificates into a nomination and follow it through review.",
-    idLabel: "Registration number",
-    idPlaceholder: "e.g. 12416912",
-    icon: (
-      <Icon>
-        <path d="M22 10 12 5 2 10l10 5 10-5Z" />
-        <path d="M6 12v5c3.3 2.7 8.7 2.7 12 0v-5" />
-      </Icon>
-    ),
-  },
-  {
-    role: "committee",
-    label: "HoD",
-    short: "HoD",
-    title: "Head of Department",
-    purpose: "Review the nominations routed to you. Standing Committee members sign in here too.",
-    idLabel: "Registration number",
-    idPlaceholder: STAFF_ID_PLACEHOLDER,
-    icon: (
-      <Icon>
-        <rect x="8" y="2.5" width="8" height="4" rx="1" />
-        <path d="M16 4.5h2a2 2 0 0 1 2 2V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2h2" />
-        <path d="m9 14 2 2 4-4" />
-      </Icon>
-    ),
-  },
-  {
-    role: "incharge",
-    label: "Incharge",
-    short: "Incharge",
-    title: "Category Incharge",
-    purpose: "Work through the nominations in the category you hold.",
-    idLabel: "Registration number",
-    idPlaceholder: STAFF_ID_PLACEHOLDER,
-    icon: (
-      <Icon>
-        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-        <path d="M8 13h8" />
-      </Icon>
-    ),
-  },
-  {
-    role: "hos",
-    label: "HoS",
-    short: "HoS",
-    title: "Head of School",
-    purpose: "Analytics, reports and the assistant across every department.",
-    idLabel: "Registration number",
-    idPlaceholder: STAFF_ID_PLACEHOLDER,
-    icon: (
-      <Icon>
-        <path d="M3 21h18" />
-        <path d="M12 3 4 8h16Z" />
-        <path d="M6 11v7M10 11v7M14 11v7M18 11v7" />
-      </Icon>
-    ),
-  },
-  {
-    role: "cos",
-    label: "CoS",
-    short: "CoS",
-    title: "Coordinator of School",
-    purpose: "Analytics, reports and the assistant across every department.",
-    idLabel: "Registration number",
-    idPlaceholder: STAFF_ID_PLACEHOLDER,
-    icon: (
-      <Icon>
-        <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
-      </Icon>
-    ),
-  },
-  {
-    role: "admin",
-    label: "Internal Team",
-    short: "Team",
-    title: "Internal Team",
-    purpose: "Accounts, the benefit catalogue and the portal's settings.",
-    idLabel: "Registration number",
-    idPlaceholder: STAFF_ID_PLACEHOLDER,
-    icon: (
-      <Icon>
-        <circle cx="9" cy="8" r="3.5" />
-        <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
-        <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8" />
-        <path d="M18.5 14.2A6.5 6.5 0 0 1 21.5 20" />
-      </Icon>
-    ),
-  },
-];
-
-/* A link can open one desk directly: .../#hod, #incharge, #hos, #team, #student. */
-const DESK_LINKS: Record<string, Role> = {
-  student: "student",
-  hod: "committee",
-  committee: "committee",
-  incharge: "incharge",
-  hos: "hos",
-  cos: "cos",
-  team: "admin",
-  admin: "admin",
-};
-
-const DESK_KEY = "edurev.desk";
 const PASSWORD_MIN = 8;
 const PASSWORD_MAX = 128;
 /* A student's registration number has 8 digits; staff numbers are shorter and
    come to this portal through the Internal Team. */
 const REGISTRATION_NUMBER = /^[0-9]{8}$/;
-
-function deskOf(role: Role): Desk {
-  return DESKS.find((desk) => desk.role === role) ?? DESKS[0];
-}
-
-/* The desk a link asked for, else the one this browser last signed in at, else
-   Student. The remembered desk is a convenience and may be unavailable. */
-function initialDesk(): Role {
-  const linked = DESK_LINKS[window.location.hash.replace(/^#/, "").toLowerCase()];
-  if (linked) return linked;
-  try {
-    const remembered = window.localStorage.getItem(DESK_KEY);
-    if (remembered && DESKS.some((desk) => desk.role === remembered)) return remembered as Role;
-  } catch {
-    /* Site data blocked: start on Student. */
-  }
-  return "student";
-}
-
-function rememberDesk(role: Role): void {
-  try {
-    window.localStorage.setItem(DESK_KEY, role);
-  } catch {
-    /* Not remembered next time; nothing else depends on it. */
-  }
-}
 
 /* The server's rules that can be checked here. The list of common passwords is
    the server's alone. */
@@ -276,7 +105,6 @@ export function SignIn({
      is mounted afresh every time a session ends. */
   notice?: string | null;
 }) {
-  const [role, setRole] = useState<Role>(initialDesk);
   const [mode, setMode] = useState<Mode>("signin");
   /* Whether the setup-code form is replacing a forgotten password or opening a
      new account. Same request either way; different words. */
@@ -295,15 +123,12 @@ export function SignIn({
   const [pending, setPending] = useState(false);
 
   const firstField = useRef<HTMLInputElement>(null);
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const ids = useId();
-  const desk = deskOf(role);
-  const isStudent = role === "student";
   const choosing = mode !== "signin";
 
   /* A new form gets the cursor in its first box. Not on the first paint: a phone
-     would open its keyboard over the page before anybody chose a desk. Keyed on
-     the form shown rather than on a first-run flag, which a development build's
+     would open its keyboard over the page before anybody read it. Keyed on the
+     form shown rather than on a first-run flag, which a development build's
      double-run effects would spend. */
   const shownForm = useRef(`${mode}:${resetting}`);
   useEffect(() => {
@@ -318,21 +143,6 @@ export function SignIn({
     setMessage(null);
   }
 
-  function chooseDesk(next: Role): void {
-    if (next === role) return;
-    setRole(next);
-    setLoginId("");
-    setPassword("");
-    setConfirm("");
-    setCode("");
-    clearFeedback();
-    /* Creating an account is a student's; staff open theirs with a setup code. */
-    if (mode === "create" && next !== "student") {
-      setMode("code");
-      setResetting(false);
-    }
-  }
-
   function openMode(next: Mode, reset = false): void {
     setMode(next);
     setResetting(reset);
@@ -340,24 +150,6 @@ export function SignIn({
     setConfirm("");
     setCode("");
     clearFeedback();
-  }
-
-  function onTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number): void {
-    const last = DESKS.length - 1;
-    const target =
-      event.key === "ArrowRight"
-        ? (index + 1) % DESKS.length
-        : event.key === "ArrowLeft"
-          ? (index - 1 + DESKS.length) % DESKS.length
-          : event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? last
-              : null;
-    if (target === null) return;
-    event.preventDefault();
-    chooseDesk(DESKS[target].role);
-    tabRefs.current[target]?.focus();
   }
 
   function watchCaps(event: KeyboardEvent<HTMLInputElement>): void {
@@ -373,7 +165,7 @@ export function SignIn({
         "Give your full name as on your Aadhaar card or University ID - first name and surname.";
     }
     if (!typed) {
-      found.login_id = `Enter your ${desk.idLabel.toLowerCase()}.`;
+      found.login_id = "Enter your registration number.";
     } else if (mode === "create" && !REGISTRATION_NUMBER.test(typed)) {
       found.login_id =
         "A student registration number has 8 digits, like 12416912. Staff accounts are added by the Internal Team.";
@@ -402,13 +194,12 @@ export function SignIn({
     try {
       let session: SessionResponse;
       if (mode === "signin") {
-        session = await logIn(role, loginId, password);
+        session = await logIn(loginId, password);
       } else if (mode === "create") {
         session = await registerStudent(loginId, password, fullName);
       } else {
-        session = await activateAccount(role, loginId, normaliseAccessCode(code) ?? "", password);
+        session = await activateAccount(loginId, normaliseAccessCode(code) ?? "", password);
       }
-      rememberDesk(session.role);
       onSignedIn(session);
     } catch (cause) {
       handleRefusal(cause);
@@ -418,19 +209,6 @@ export function SignIn({
   }
 
   function handleRefusal(cause: unknown): void {
-    const elsewhere = wrongDesk(cause);
-    if (elsewhere) {
-      /* The secret was right, so everything typed is kept: one more press opens
-         the account on its own tab. */
-      const own = deskOf(elsewhere.desk);
-      setRole(own.role);
-      setErrors({});
-      setMessage({
-        tone: "info",
-        text: `That is a ${own.title} account, so the ${own.title} tab is open now. Press "${submitLabel()}" again.`,
-      });
-      return;
-    }
     const refusal = fieldRefusal(cause);
     if (refusal) {
       setErrors({ [refusal.field]: refusal.message });
@@ -464,7 +242,7 @@ export function SignIn({
         ? "A new setup code from the Internal Team replaces your password."
         : "Use the setup code the Internal Team gave you.";
     }
-    return "Choose your desk, then enter your details.";
+    return "One sign-in for students and staff.";
   }
 
   function submitLabel(): string {
@@ -479,8 +257,7 @@ export function SignIn({
     return "Signing in…";
   }
 
-  const tabId = (role: Role) => `${ids}-tab-${role}`;
-  const panelId = `${ids}-panel`;
+  const titleId = `${ids}-title`;
   /* The length rule sits in the empty box itself, so it costs no line of its
      own; Caps Lock, when on, is worth one. */
   const passwordNote = capsLock ? "Caps Lock is on." : undefined;
@@ -582,54 +359,13 @@ export function SignIn({
         <ThemeToggle className="auth__theme" />
         <div className="auth__card">
           <header className="auth__head">
-            <h2 className="auth__title">{heading()}</h2>
+            <h2 className="auth__title" id={titleId}>
+              {heading()}
+            </h2>
             <p className="auth__subtitle">{subheading()}</p>
           </header>
 
-          <div className="auth__desks" role="tablist" aria-label="Desk">
-            {DESKS.map((item, index) => (
-              <button
-                key={item.role}
-                ref={(element) => {
-                  tabRefs.current[index] = element;
-                }}
-                id={tabId(item.role)}
-                type="button"
-                role="tab"
-                aria-selected={item.role === role}
-                aria-controls={panelId}
-                tabIndex={item.role === role ? 0 : -1}
-                className="auth__desk"
-                onClick={() => chooseDesk(item.role)}
-                onKeyDown={(event) => onTabKey(event, index)}
-                aria-label={item.title}
-                title={item.title}
-              >
-                {item.icon}
-                <span className="auth__desk-long" aria-hidden="true">
-                  {item.label}
-                </span>
-                <span className="auth__desk-short" aria-hidden="true">
-                  {item.short}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          {!choosing && (
-            <p className="auth__caption">
-              <b>{desk.title}.</b> {desk.purpose}
-            </p>
-          )}
-
-          <form
-            id={panelId}
-            role="tabpanel"
-            aria-labelledby={tabId(role)}
-            className={`auth__form ${choosing ? "auth__form--choosing" : ""}`}
-            onSubmit={submit}
-            noValidate
-          >
+          <form className="auth__form" aria-labelledby={titleId} onSubmit={submit} noValidate>
             {message && (
               <div
                 className={`auth__message auth__message--${message.tone}`}
@@ -669,7 +405,7 @@ export function SignIn({
             )}
 
             <div className={mode === "code" ? "auth__pair" : undefined}>
-              <Field id={`${ids}-login`} label={desk.idLabel} error={errors.login_id}>
+              <Field id={`${ids}-login`} label={ID_LABEL} error={errors.login_id}>
                 {(described) => (
                   <input
                     ref={mode === "create" ? undefined : firstField}
@@ -680,10 +416,11 @@ export function SignIn({
                     autoComplete="username"
                     autoCapitalize="none"
                     spellCheck={false}
-                    /* A student's number is only ever digits. A staff account made
-                       for testing may hold letters, so staff keep the full keyboard. */
-                    inputMode={isStudent ? "numeric" : "text"}
-                    placeholder={desk.idPlaceholder}
+                    /* A new student account is only ever 8 digits. Signing in keeps
+                       the full keyboard: a staff account made by the Internal Team
+                       may hold letters. */
+                    inputMode={mode === "create" ? "numeric" : "text"}
+                    placeholder={ID_PLACEHOLDER}
                     aria-invalid={Boolean(errors.login_id)}
                     aria-describedby={described}
                     maxLength={64}
@@ -744,29 +481,32 @@ export function SignIn({
             </button>
           </form>
 
-          <p className="auth__switch">
-            {mode === "signin" && isStudent && (
+          {/* Both ways in, for whoever has no password yet: a student makes their
+              own account; staff use the code the Internal Team gave them. */}
+          <div className="auth__switch">
+            {mode === "signin" ? (
               <>
-                New here?{" "}
-                <button type="button" className="auth__link" onClick={() => openMode("create")}>
-                  Create an account
-                </button>
+                <p>
+                  New student?{" "}
+                  <button type="button" className="auth__link" onClick={() => openMode("create")}>
+                    Create an account
+                  </button>
+                </p>
+                <p>
+                  Staff with a setup code?{" "}
+                  <button type="button" className="auth__link" onClick={() => openMode("code")}>
+                    Set up your account
+                  </button>
+                </p>
               </>
-            )}
-            {mode === "signin" && !isStudent && (
-              <>
-                First time here?{" "}
-                <button type="button" className="auth__link" onClick={() => openMode("code")}>
-                  Set up your account
+            ) : (
+              <p>
+                <button type="button" className="auth__link" onClick={() => openMode("signin")}>
+                  Back to sign in
                 </button>
-              </>
+              </p>
             )}
-            {mode !== "signin" && (
-              <button type="button" className="auth__link" onClick={() => openMode("signin")}>
-                Back to sign in
-              </button>
-            )}
-          </p>
+          </div>
         </div>
 
         <p className="auth__assurance">

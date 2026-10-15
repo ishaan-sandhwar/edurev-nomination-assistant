@@ -63,7 +63,6 @@ import type {
   WorkflowAction,
   NoteStyle,
   WrittenNote,
-  WrongDeskDetail,
   AnalyticsFilters,
   AnalyticsOverview,
   AssistantAnswer,
@@ -417,20 +416,14 @@ export function normaliseAccessCode(raw: string): string | null {
   return ACCESS_CODE_SHAPE.test(folded) ? folded : null;
 }
 
-/* Sign in on one desk's tab with a login ID and password.
- *
- * The desk must be the account's own - the server answers 409 with the right one
- * otherwise (see `wrongDesk`). A Category Incharge's category comes from the
- * account; nothing here chooses it. Signing in ends the account's other session. */
-export async function logIn(
-  role: Role,
-  loginId: string,
-  password: string,
-): Promise<SessionResponse> {
+/* Sign in with a login ID and password. No desk is named: the server opens the
+ * account's own, and a Category Incharge's category with it, so nothing here
+ * chooses either. Signing in ends the account's other session. */
+export async function logIn(loginId: string, password: string): Promise<SessionResponse> {
   return opened(
     request<SessionResponse>("/api/login", {
       method: "POST",
-      body: JSON.stringify({ role, login_id: loginId.trim(), password }),
+      body: JSON.stringify({ login_id: loginId.trim(), password }),
     }),
   );
 }
@@ -485,7 +478,6 @@ export async function nameOwnAccount(fullName: string): Promise<SessionResponse>
  * signed in. How a staff account is first opened, and how any forgotten password
  * is replaced. `setupCode` must already be in its canonical shape. */
 export async function activateAccount(
-  role: Role,
   loginId: string,
   setupCode: string,
   password: string,
@@ -493,7 +485,7 @@ export async function activateAccount(
   return opened(
     request<SessionResponse>("/api/accounts/activate", {
       method: "POST",
-      body: JSON.stringify({ role, login_id: loginId.trim(), setup_code: setupCode, password }),
+      body: JSON.stringify({ login_id: loginId.trim(), setup_code: setupCode, password }),
     }),
   );
 }
@@ -503,15 +495,6 @@ async function opened(pending: Promise<SessionResponse>): Promise<SessionRespons
   const session = await pending;
   writeToken(session.token);
   return session;
-}
-
-/* The desk an account belongs to, when a sign-in was refused for being on another
- * desk's tab; null for any other refusal. */
-export function wrongDesk(error: unknown): WrongDeskDetail | null {
-  if (!(error instanceof ApiError) || error.status !== 409) return null;
-  const detail = error.detail as Partial<WrongDeskDetail> | null;
-  if (!detail || typeof detail.desk !== "string") return null;
-  return { message: detail.message ?? error.message, desk: detail.desk };
 }
 
 /* Mark one check point confirmed, or clear it.

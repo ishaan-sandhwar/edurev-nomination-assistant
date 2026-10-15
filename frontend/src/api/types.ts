@@ -1165,13 +1165,6 @@ export interface DiscoveryRunResult {
 
 /* ------------------------------------------------------ signing in, and people */
 
-/* A refusal from signing in that names the desk the account belongs to: the
-   password or code was right, the tab was not. The sign-in page switches to it. */
-export interface WrongDeskDetail {
-  message: string;
-  desk: Role;
-}
-
 /* An account as the Internal Team sees it. Never carries a password, a code or
    their hashes. */
 export interface Account {

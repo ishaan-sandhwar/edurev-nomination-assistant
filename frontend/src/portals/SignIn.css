@@ -4,10 +4,10 @@
  * obsidian band the masthead uses inside the portal, and the form on the right.
  * The orange rule between them is the masthead's own orange line turned on its
  * side, so the page a person signs in on and the page they land on read as one
- * product. The desk tabs borrow the UMS sidebar - an icon over a short name - and
- * the card wears the orange strip UMS puts on its own cards. On a phone the
- * identity folds into a bar with the orange rule under it - exactly the masthead -
- * and the form takes the screen.
+ * product. The card wears the orange strip UMS puts on its own cards, and holds
+ * one form for every desk: nobody picks one. On a phone the identity folds into
+ * a bar with the orange rule under it - exactly the masthead - and the form takes
+ * the screen.
  *
  * Everything is sized so the whole page fits a 1366 x 768 laptop and a
  * 390 x 844 phone without scrolling. Class names carry the auth prefix so the
@@ -343,95 +343,9 @@
   color: var(--ink-faint);
 }
 
-/* Desk tabs: one tray, the chosen desk raised out of it, each an icon over its
-   name as in the UMS sidebar. */
-.auth__desks {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  background: var(--surface-2);
-  border-radius: 12px;
-}
-
-.auth__desk {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 6px 7px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--ink-soft);
-  font-size: 12.5px;
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color 120ms var(--ease),
-    color 120ms var(--ease);
-}
-
-.auth__desk-icon {
-  color: var(--ink-faint);
-  transition: color 120ms var(--ease);
-}
-
-.auth__desk:hover {
-  color: var(--ink);
-}
-
-.auth__desk:hover .auth__desk-icon {
-  color: var(--ink-soft);
-}
-
-.auth__desk[aria-selected="true"] {
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow:
-    0 1px 2px rgb(15 23 42 / 0.1),
-    inset 0 -2px 0 var(--brand);
-}
-
-.auth__desk[aria-selected="true"] .auth__desk-icon {
-  color: var(--brand);
-}
-
-.auth__desk-short {
-  display: none;
-}
-
-/* The six full names need about 400px; below that the tabs use the short
-   ones, and the line under the tabs still spells the desk out. */
-@container (max-width: 420px) {
-  .auth__desk-long {
-    display: none;
-  }
-
-  .auth__desk-short {
-    display: inline;
-  }
-}
-
-.auth__caption {
-  margin: 12px 2px 0;
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--ink-soft);
-}
-
-.auth__caption b {
-  color: var(--ink);
-  font-weight: 600;
-}
-
 .auth__form {
   display: grid;
   gap: 14px;
-  margin-top: 16px;
 }
 
 /* Two boxes side by side - login ID and code, password and its repeat - when
@@ -626,11 +540,21 @@
   font-size: 13px;
 }
 
+/* The ways in for whoever has no password yet, one line each where there is
+   room for both side by side, stacked where there is not. */
 .auth__switch {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 18px;
   margin: 14px 0 0;
   font-size: 14px;
   text-align: center;
   color: var(--ink-soft);
+}
+
+.auth__switch p {
+  margin: 0;
 }
 
 .auth__assurance {
@@ -719,10 +643,6 @@
   .auth__head {
     margin-bottom: 14px;
   }
-
-  .auth__form {
-    margin-top: 14px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -739,8 +659,6 @@
     opacity: 1;
   }
 
-  .auth__desk,
-  .auth__desk-icon,
   .auth__input,
   .auth__submit {
     transition: none;

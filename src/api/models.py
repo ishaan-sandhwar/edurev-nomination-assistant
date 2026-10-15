@@ -157,16 +157,16 @@ class SessionRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    """Signing in: which desk's tab, a login ID and the password chosen for this portal.
+    """Signing in: a login ID and the password chosen for this portal.
 
-    The strings carry no constraints here, on purpose. A validation error from this
-    layer repeats the value it refused, and the value may be a password; the routes
-    check lengths and shapes themselves and never echo what was typed.
+    No desk: the account the login ID names decides which one opens. The strings
+    carry no constraints here, on purpose. A validation error from this layer
+    repeats the value it refused, and the value may be a password; the routes check
+    lengths and shapes themselves and never echo what was typed.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    role: Role
     login_id: str = ""
     password: str = ""
 
@@ -196,12 +196,11 @@ class ActivateRequest(BaseModel):
     """Choosing a password with the one-time setup code the Internal Team issued.
 
     How every staff account is first opened, and how any forgotten password is
-    replaced. Unconstrained for the same reason as ``LoginRequest``.
+    replaced. No desk, as for ``LoginRequest``, and unconstrained for the same reason.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    role: Role
     login_id: str = ""
     setup_code: str = ""
     password: str = ""

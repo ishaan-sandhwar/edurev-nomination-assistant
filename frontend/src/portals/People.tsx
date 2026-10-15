@@ -45,16 +45,6 @@ const ROLE_CHOICES: { id: Role; label: string }[] = [
   { id: "admin", label: "Internal Team" },
 ];
 
-/* Which tab on the sign-in page each desk uses, for the setup-code sheet. */
-const SIGN_IN_TABS: Record<Role, string> = {
-  student: "Student",
-  committee: "HoD",
-  incharge: "Incharge",
-  hos: "HoS",
-  cos: "CoS",
-  admin: "Internal Team",
-};
-
 type Pending = { account: Account; kind: "code" | "disable" | "enable" };
 
 export function PeoplePanel({ subjectId }: { subjectId: string }) {
@@ -513,9 +503,10 @@ function CodeSheet({ issued, onDone }: { issued: IssuedCode; onDone: () => void 
 
   return (
     <Overlay open onClose={onDone} title={<>Setup code for {issued.account.display_name || issued.account.login_id}</>} size="sm">
+        {/* One sign-in form for every desk: the login ID is all that says whose
+            account it is. */}
         <p className="sheet__body">
-          Login ID <b className="person__login">{issued.account.login_id}</b>, on the{" "}
-          <b>{SIGN_IN_TABS[issued.account.role]}</b> tab of the sign-in page.
+          Login ID <b className="person__login">{issued.account.login_id}</b>
         </p>
         <p className="code-reveal">{issued.setup_code}</p>
         <p className="sheet__body">{issued.note}</p>

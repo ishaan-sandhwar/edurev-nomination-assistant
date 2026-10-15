@@ -48,7 +48,6 @@ from src.eligibility.constants import CATEGORY_LABELS
 from src.schemas import Category
 from src.workflow.accounts import (
     COMMITTEE_DESIGNATIONS,
-    DESK_NAMES,
     Account,
     AccountNotFound,
     AccountValidationError,
@@ -475,8 +474,9 @@ class ConfirmIn(BaseModel):
 
 # Which link on the sign-in page takes a setup code. A staff account's first code
 # goes under "Set up your account"; a student's code, and any code after a reset,
-# goes under "Forgot password?" - the Student tab offers students "Create an
-# account" instead, which takes no code.
+# goes under "Forgot password?" - a student opens a new account with "Create an
+# account" instead, which takes no code. The page has one form for every desk, so
+# the link is all the person needs to be told.
 FIRST_CODE_LINK = "Set up your account"
 RESET_CODE_LINK = "Forgot password?"
 
@@ -485,10 +485,10 @@ def _code_note(account: Account, *, reset: bool) -> str:
     """How the person uses the setup code just issued, for the sheet that shows it."""
     link = RESET_CODE_LINK if reset or account.role is Role.STUDENT else FIRST_CODE_LINK
     return (
-        f'Give this one-time setup code to the person. On the sign-in page they open '
-        f'the {DESK_NAMES[account.role]} tab, choose "{link}" and use the code once to '
-        "choose their password. It is shown once and cannot be read back; if it is "
-        "lost, reset the account again."
+        f'Give this one-time setup code to the person. On the sign-in page they choose '
+        f'"{link}", enter their login ID and this code, and choose their password. '
+        "The code works once, is shown once and cannot be read back; if it is lost, "
+        "reset the account again."
     )
 
 

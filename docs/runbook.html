@@ -666,12 +666,13 @@
       <h3>The demo sign-ins</h3>
 
       <p>
-        Every desk has its own tab &mdash; Student, HoD, Incharge, HoS, Internal Team &mdash; and
-        signs in with a registration number and a password. A student makes their own account
+        Everybody signs in on one form with a registration number and a password. Nobody picks
+        a desk: the account opens its own &mdash; Student, Head of Department, Category Incharge,
+        Head of School, Coordinator of School or Internal Team. A student makes their own account
         under <b>Create an account</b> (an 8-digit registration number). Every staff account is
-        added by the Internal Team, which is shown a one-time setup code; the person opens their
-        tab, chooses <b>Set up your account</b>, and uses the code once to choose a password.
-        Signing in twice to one account signs the first window out.
+        added by the Internal Team, which is shown a one-time setup code; the person chooses
+        <b>Set up your account</b> and uses the code once to choose a password. Signing in twice
+        to one account signs the first window out.
       </p>
       <p>
         The demo accounts below work only while <code>PORTAL_DEMO_ACCOUNTS</code> is set. Open
@@ -763,11 +764,9 @@
         <li>
           <h3>Sign in as the student</h3>
           <p>
-            Show the desks first: click through the tabs, and the line under them names each
-            desk and what it is for. Then show the wrong-tab answer: type the Head of
-            Department&rsquo;s registration number and password on the <b>Student</b> tab and press
-            Sign in &mdash; the page moves to the HoD tab by itself and keeps what was typed. Then
-            sign in on the Student tab as <code>12416912</code>.
+            Show the one form first: there is no desk to pick. A registration number and a
+            password open whichever desk the account belongs to, for a student and for every
+            member of staff alike. Sign in as <code>12416912</code>.
           </p>
           <p class="say">
             Heads of Department and faculty members sit on the Standing Committee. The desk
@@ -971,8 +970,9 @@
         <li>
           <h3>Sign out, sign in as the Standing Committee</h3>
           <p>
-            <b>HoD tab &rarr; <code>hod.cse</code> and its password</b>. The masthead now
-            reads her name and designation, not a handle. The nomination is in the queue. Show the reviewer's screen: the lifted links and
+            <b><code>hod.cse</code> and its password</b>, on the same form &mdash; the
+            Committee&rsquo;s queue opens. The masthead now reads her name and designation, not a
+            handle. The nomination is in the queue. Show the reviewer's screen: the lifted links and
             timestamps, the English note with the student's own text underneath, and
             <b>Checked against the record</b>, where the registration number, name, CGPA and
             attendance the packet states are compared with the record &mdash; each reads
@@ -1691,6 +1691,15 @@
       <p>Updated with every change to the build. Newest first.</p>
 
       <div class="log">
+        <div class="log__entry">
+          <div class="log__date">15 Oct 2026</div>
+          <p class="log__what">
+            <b>One sign-in form for every desk.</b> The desk tabs are gone from the sign-in page: a registration number and a
+            password open whichever desk the account belongs to, since a login ID names exactly
+            one account. The server no longer takes a desk with a sign-in or a setup code, and a
+            body that still names one is refused before any password is compared.
+          </p>
+        </div>
         <div class="log__entry">
           <div class="log__date">26 Sep 2026 (evening)</div>
           <p class="log__what">

@@ -1,13 +1,15 @@
 """Who may sign in to this portal, and with what.
 
-Every desk signs in with a login ID and a password chosen for this portal, on the
-tab for its own desk. How a password comes to exist depends on the desk:
+Everyone signs in on one form, with a login ID and a password chosen for this
+portal, and the account decides which desk opens. Nobody chooses a desk: a login ID
+belongs to exactly one account (it is the table's key), so it names one desk. How a
+password comes to exist depends on the desk:
 
 * **A student creates their own account** with a registration number and a password.
 * **Every other desk is created by the Internal Team**, and the system hands the
   Internal Team a one-time setup code for it. The person uses that code once, under
-  "Create account", to choose their password. Nobody can make themselves a Head of
-  Department: a staff account exists only once the Internal Team has made it.
+  "Set up your account", to choose their password. Nobody can make themselves a Head
+  of Department: a staff account exists only once the Internal Team has made it.
 * **A forgotten password** goes the same way. The Internal Team issues a new setup
   code, which clears the old password and signs the account out everywhere.
 
@@ -248,16 +250,6 @@ FIXED_DESIGNATIONS: dict[Role, str] = {
 # Roles whose names another desk may be shown. A student's name reaches reviewers
 # through the nomination's stated identity, not through here.
 STAFF_ROLES = frozenset({Role.COMMITTEE, Role.INCHARGE, Role.ADMIN, Role.HOS, Role.COS})
-# What each desk's tab on the sign-in page is called. The Committee's tab is named
-# for the Head of Department, who does its work (src/routing/).
-DESK_NAMES: dict[Role, str] = {
-    Role.STUDENT: "Student",
-    Role.COMMITTEE: "Head of Department",
-    Role.INCHARGE: "Category Incharge",
-    Role.HOS: "Head of School",
-    Role.COS: "Coordinator of School",
-    Role.ADMIN: "Internal Team",
-}
 
 NOT_A_CODE = (
     "A setup code looks like EDU-4K7P-Q9XM. It comes from the Internal Team; your "
@@ -669,21 +661,6 @@ class SignInRefused(AccountError):
     """Wrong password or code, unknown ID, disabled account or switched-off demo account."""
 
 
-class WrongDesk(AccountError):
-    """The secret was right, but the account belongs to another desk's tab.
-
-    Said plainly, because only the account's holder can get this far: whoever
-    typed the right password or code already knows whose account it is.
-    """
-
-    def __init__(self, desk: Role) -> None:
-        self.desk = desk
-        super().__init__(
-            f"This is a {DESK_NAMES[desk]} account. Switch to the {DESK_NAMES[desk]} "
-            "tab and try again."
-        )
-
-
 class AccountExists(AccountError):
     """A student tried to create an account under a registration number already taken."""
 
@@ -1088,10 +1065,8 @@ class AccountDirectory:
 
     # -- signing in ----------------------------------------------------------
 
-    def authenticate(
-        self, role: Role, login_id: str, password: str, client: str = ""
-    ) -> Account:
-        """The account this password opens on this desk's tab, or why it opens nothing.
+    def authenticate(self, login_id: str, password: str, client: str = "") -> Account:
+        """The account this password opens, or why it opens nothing.
 
         The attempt is counted first, and only then compared. Counting first is what
         makes the limits hold against a burst: fifty requests sent in the same
@@ -1101,8 +1076,8 @@ class AccountDirectory:
         cost exactly what a wrong password does, so neither the answer, the time it
         took nor the lockout tells anyone which IDs exist.
 
-        A right password on the wrong desk's tab opens nothing either, but says which
-        tab to use: only the account's holder can get that far.
+        The account's own desk opens: nobody names one, so there is no wrong desk to
+        be on and no answer that differs between desks.
         """
         where = security_log.clean(client, 64) or "unknown"
         key = login_key(login_id)
@@ -1125,7 +1100,7 @@ class AccountDirectory:
         if not matched:
             raise SignInRefused(NO_MATCH)
         assert account is not None  # matched implies an account
-        self._admit(account, attempt, key, where, desk=role)
+        self._admit(account, attempt, key, where)
 
         if password_needs_rehash(stored):
             # Hashed at an older cost. Re-hash now, while the password is in hand;
@@ -1139,7 +1114,7 @@ class AccountDirectory:
         return account
 
     def activate(
-        self, role: Role, login_id: str, setup_code: str, password: str, client: str = ""
+        self, login_id: str, setup_code: str, password: str, client: str = ""
     ) -> Account:
         """Choose a password with a one-time setup code, and return the account.
 
@@ -1181,7 +1156,7 @@ class AccountDirectory:
         if not matched:
             raise SignInRefused(NO_CODE_MATCH)
         assert account is not None  # matched implies an account
-        self._admit(account, attempt, key, where, desk=role)
+        self._admit(account, attempt, key, where)
 
         sealed = hash_password(chosen)
         stamp = _stamp()
@@ -1324,22 +1299,13 @@ class AccountDirectory:
             (account.login_id,),
         ).fetchone()
 
-    def _admit(
-        self,
-        account: Account,
-        attempt: int,
-        key: str,
-        client: str,
-        *,
-        desk: Role | None = None,
-    ) -> None:
+    def _admit(self, account: Account, attempt: int, key: str, client: str) -> None:
         """Let a matched secret through, or say why the account still may not enter.
 
         A disabled account gets the same answer as a wrong secret. A demo account on
-        a server with demo accounts switched off is told so. An account on the wrong
-        desk's tab is told which tab is its own. Anything that gets through clears
-        this address's wrong tries - other addresses' stay counted: somebody else
-        guessing is not answered by this person signing in.
+        a server with demo accounts switched off is told so. Anything that gets
+        through clears this address's wrong tries - other addresses' stay counted:
+        somebody else guessing is not answered by this person signing in.
         """
         if not account.is_active:
             self._settle(attempt, "refused")
@@ -1360,8 +1326,6 @@ class AccountDirectory:
                 "UPDATE accounts SET failed_attempts = 0 WHERE login_id = ?",
                 (account.login_id,),
             )
-        if desk is not None and desk is not account.role:
-            raise WrongDesk(account.role)
 
     # -- counting attempts ----------------------------------------------------
 
