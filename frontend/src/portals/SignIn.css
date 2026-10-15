@@ -510,11 +510,6 @@
     box-shadow 120ms var(--ease);
 }
 
-.auth__submit:hover {
-  background: var(--brand-deep);
-  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--brand) 75%, transparent);
-}
-
 .auth__submit:disabled {
   cursor: progress;
   opacity: 0.75;
@@ -528,10 +523,6 @@
 .auth__submit-arrow {
   display: inline-flex;
   transition: transform 160ms var(--ease);
-}
-
-.auth__submit:hover .auth__submit-arrow {
-  transform: translateX(3px);
 }
 
 .auth__spinner {
@@ -592,17 +583,8 @@
     border-color 160ms var(--ease);
 }
 
-.auth__back:hover {
-  color: var(--brand-deep);
-  border-color: var(--brand);
-}
-
 .auth__back svg {
   transition: transform 160ms var(--ease);
-}
-
-.auth__back:hover svg {
-  transform: translateX(-2px);
 }
 
 /* The ways in for someone with no password yet: two buttons under a rule that
@@ -662,17 +644,6 @@
     transform 160ms var(--ease);
 }
 
-.auth__way:hover:not(:disabled) {
-  border-color: var(--brand);
-  background: var(--brand-wash);
-  box-shadow: 0 8px 18px -12px color-mix(in srgb, var(--brand) 70%, transparent);
-  transform: translateY(-1px);
-}
-
-.auth__way:active:not(:disabled) {
-  transform: none;
-}
-
 .auth__way:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
@@ -693,10 +664,6 @@
   background: var(--brand-wash);
   color: var(--brand);
   transition: background-color 160ms var(--ease);
-}
-
-.auth__way:hover:not(:disabled) .auth__way-icon {
-  background: var(--surface);
 }
 
 .auth__way-text {
@@ -726,9 +693,58 @@
     transform 160ms var(--ease);
 }
 
-.auth__way:hover:not(:disabled) .auth__way-chevron {
-  color: var(--brand);
-  transform: translateX(3px);
+/* Hover answers only where something hovers. On a phone a tap leaves :hover
+   stuck on what was tapped - a Sign in button that stayed dark after a refusal -
+   so a touch gets a press colour instead, for as long as the finger is down. */
+@media (hover: hover) {
+  .auth__submit:hover:not(:disabled) {
+    background: var(--brand-deep);
+    box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--brand) 75%, transparent);
+  }
+
+  .auth__submit:hover .auth__submit-arrow {
+    transform: translateX(3px);
+  }
+
+  .auth__back:hover {
+    color: var(--brand-deep);
+    border-color: var(--brand);
+  }
+
+  .auth__back:hover svg {
+    transform: translateX(-2px);
+  }
+
+  .auth__way:hover:not(:disabled) {
+    border-color: var(--brand);
+    background: var(--brand-wash);
+    box-shadow: 0 8px 18px -12px color-mix(in srgb, var(--brand) 70%, transparent);
+    transform: translateY(-1px);
+  }
+
+  .auth__way:hover:not(:disabled) .auth__way-icon {
+    background: var(--surface);
+  }
+
+  .auth__way:hover:not(:disabled) .auth__way-chevron {
+    color: var(--brand);
+    transform: translateX(3px);
+  }
+}
+
+.auth__submit:active:not(:disabled) {
+  background: var(--brand-deep);
+}
+
+.auth__back:active {
+  color: var(--brand-deep);
+  border-color: var(--brand);
+}
+
+.auth__way:active:not(:disabled) {
+  border-color: var(--brand);
+  background: var(--brand-wash);
+  transform: none;
 }
 
 /* A form changed for another slides in; a refused attempt shakes once. */
