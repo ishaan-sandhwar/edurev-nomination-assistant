@@ -160,9 +160,9 @@ def synthesize_syllabus(
     if not clean:
         return SyntheticSyllabus(title="", problem="no title was given")
 
-    if model is None:
-        from src.committee import local_polish
+    from src.committee import local_polish
 
+    if model is None:
         model = local_polish.local_polisher()
     if model is None:
         return SyntheticSyllabus(title=clean, problem="the local model is not available")
@@ -179,7 +179,16 @@ def synthesize_syllabus(
             pass  # a corrupt entry is a cache miss
 
     try:
-        reply = model.respond(SYSTEM, build_prompt(clean), {}, model_name, instruction=INSTRUCTION)
+        # Bounded: /api/prepare waits for this, so a busy card leaves the title alone.
+        reply = local_polish.respond_within(
+            model,
+            local_polish.INTERACTIVE_WAIT_SECONDS,
+            SYSTEM,
+            build_prompt(clean),
+            {},
+            model_name,
+            instruction=INSTRUCTION,
+        )
     except Exception as error:  # noqa: BLE001 - out of memory, a broken install: the title stands
         logger.warning("Synthetic syllabus failed: %s", type(error).__name__)
         return SyntheticSyllabus(

@@ -102,6 +102,16 @@ UNAVAILABLE = (
     "The rewriting service is not available just now, so your own words were kept. "
     "You can write the English version yourself below, or try again later."
 )
+# The card writes one answer at a time. A crowd pressing the button together would
+# otherwise queue for minutes - and each waiting request holds one of the server's
+# worker threads, so on 25 October 2026 a hundred students rewriting at once froze
+# every page of the portal for over a minute. So a note waits as long as any other
+# interactive request does (local_polish.INTERACTIVE_WAIT_SECONDS) and is then kept
+# as typed.
+BUSY = (
+    "Many people are using the rewriting service right now, so your own words were "
+    "kept. Try again in a minute, or write the English version yourself below."
+)
 DECLINED = "the model declined to rewrite this note"
 
 SYSTEM = """You prepare a student's note for the committee reviewing their \
@@ -314,12 +324,23 @@ def _ask_one(candidate, prompt: str) -> _Attempt:
     """Put the note to one candidate, giving it ``_ATTEMPTS`` goes at answering."""
     reason: str | None = None
     for _ in range(_ATTEMPTS):
-        reply = candidate.respond(SYSTEM, prompt, _SCHEMA, candidate.fast_model())
+        reply = local_polish.respond_within(
+            candidate,
+            local_polish.INTERACTIVE_WAIT_SECONDS,
+            SYSTEM,
+            prompt,
+            _SCHEMA,
+            candidate.fast_model(),
+        )
         if reply.payload is not None:
             return _Attempt(payload=reply.payload)
         if reply.refused:
             return _Attempt(error=DECLINED)
         reason = reply.error
+        if reason == local_polish.BUSY:
+            # Busy with other people's requests: asking again would only double the
+            # wait (see BUSY above).
+            return _Attempt(error=reason)
         if reply.fatal:
             # The model cannot load; a second go would fail the same way.
             return _Attempt(error=reason or "the model could not be loaded")
@@ -434,6 +455,9 @@ def _readable(reason: str | None) -> str:
             "The rewriting service declined this note, so your own words were kept. "
             "You can write the English version yourself below."
         )
+    if reason == local_polish.BUSY:
+        logger.info("Note rewrite skipped: the local model was busy.")
+        return BUSY
     if reason:
         logger.warning("Note rewrite failed: %s", reason[:300])
     return UNAVAILABLE

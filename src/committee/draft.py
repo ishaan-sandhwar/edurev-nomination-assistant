@@ -349,8 +349,17 @@ def draft_claim(category: Category, readings: list[Reading]) -> ClaimDraft:
     # achievement - "an upgrade to the Oracle certification" for Grade Upgradation.
     prompt = f"Facts:\n{known}"
     try:
-        reply = polisher.respond(
-            SYSTEM, prompt, {}, polisher.fast_model(), instruction=INSTRUCTION
+        # Bounded like every interactive request: a card busy with other people's
+        # drafts leaves this one to the template rather than holding a worker thread
+        # for minutes (local_polish.INTERACTIVE_WAIT_SECONDS).
+        reply = local_polish.respond_within(
+            polisher,
+            local_polish.INTERACTIVE_WAIT_SECONDS,
+            SYSTEM,
+            prompt,
+            {},
+            polisher.fast_model(),
+            instruction=INSTRUCTION,
         )
     except Exception as error:  # out of memory, a broken install - the template stands
         logger.warning("Local claim draft failed: %s", error)

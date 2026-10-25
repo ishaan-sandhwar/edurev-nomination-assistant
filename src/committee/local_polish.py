@@ -464,9 +464,13 @@ def respond_within(model, seconds: float, system: str, prompt: str, schema: dict
                    instruction: str | None = None) -> ProviderReply:
     """Ask the model, waiting at most ``seconds`` for the card; a busy card is an answer.
 
-    A stand-in that is not this module's model (a test's) is simply asked.
+    A stand-in that is not this module's model, or a subclass answering in a way of
+    its own (a test's), is simply asked - with ``instruction`` only when there is one,
+    as a caller asking it directly would.
     """
-    if not isinstance(model, LocalPolisher):
+    if not isinstance(model, LocalPolisher) or type(model).respond is not LocalPolisher.respond:
+        if instruction is None:
+            return model.respond(system, prompt, schema, name)
         return model.respond(system, prompt, schema, name, instruction=instruction)
     if not _GENERATE.acquire(timeout=max(0.0, seconds)):
         logger.info("An interactive request found the model busy for %.0fs.", seconds)
