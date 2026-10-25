@@ -14,7 +14,8 @@ joblib>=1.4               # checkpoint serialisation. Arrives with scikit-learn;
 # Stage A - document understanding.
 # The first three routes of the cascade are local and free; only the last needs a key.
 pdfplumber>=0.11          # text layer of a digital PDF
-pillow>=10.3
+pillow>=13.0              # 12.3 carried 40 published advisories, several in decoders an
+                          # upload reaches (25 October 2026); see security.open_image
 rapidocr-onnxruntime>=1.3 # scans, read locally on CPU - no API key, no network
 opencv-python>=4.9        # QR decoding. Arrives with rapidocr; named here because
                           # src/extraction/qr.py depends on it directly, and an
@@ -40,6 +41,8 @@ httpx>=0.27
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic>=2.8
+python-multipart>=0.0.20  # FastAPI reads every upload form with it but does not
+                          # install it: without it the server does not start at all
 
 # UI - the React front end lives in frontend/ and is built with npm. There is no
 # Python UI: two half-finished interfaces read worse than one finished one, and
@@ -48,9 +51,6 @@ pydantic>=2.8
 # The decision sheet a Category Incharge hands to the Examination and Attendance
 # departments. Pure Python, no Excel install needed on the server.
 openpyxl>=3.1
-
-# Allocation under per-term caps
-pulp>=2.8
 
 # Development
 pytest>=8.0
@@ -80,3 +80,14 @@ zxing-cpp>=2.2            # reads a QR code's raw bytes. Infosys Springboard pri
 langgraph>=1.0            # the discovery agent's StateGraph (src/discovery/graph.py). The
                           # model it calls is whichever provider .env configures - no
                           # LangChain chat model is used, so no vendor is baked in.
+
+# Floors for packages that arrive with the ones above, raised past published
+# advisories (pip-audit, 25 October 2026). None is imported here directly; each is
+# named so a fresh install cannot resolve to the vulnerable release.
+certifi>=2026.10.19       # emSign roots with compromised intermediates removed
+urllib3>=2.8.0            # unbounded chunk-size line, deflate loop, proxy TLS settings
+filelock>=4.2.1           # lock files followed through planted symlinks
+setuptools>=84.1.0        # path traversal in PackageIndex.download
+
+# The exact versions this was last tested with, with the hash of every file, are in
+# requirements.lock - the one to install from on a new machine (see README).
