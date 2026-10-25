@@ -171,10 +171,12 @@ What a student could try against routing itself, and what happens (`tests/test_r
 |---|---|
 | `javascript:` in a note link, a research source, an issuer page | Not clickable: every data-built link goes through `safeHref` (http/https only). |
 | An HTML file uploaded and served back | Only PDF/JPG/PNG by signature; served with a fixed type, `nosniff` and `sandbox` CSP. |
+| A picture crafted for a bug in one of Pillow's decoders | Pillow is never left to pick a decoder: every decode of outside bytes goes through `security.open_image` with a named list - JPEG or PNG for an upload, JPEG only for a picture inside a PDF - and anything else is unreadable (`tests/test_image_formats.py`). |
 | Decompression bomb | Declared pixels checked before decoding; Pillow capped. |
 | Thousands of pages | Text read from the first 40 pages only. |
-| One slow file stalling everyone | Parsing runs in worker threads behind 4 upload slots; the event loop keeps serving. |
-| QR code or link to `127.0.0.1`, the router, cloud metadata | Only the issuer's registered domains are fetched, and every redirect hop is checked **before** it is requested. Research fetches public https addresses only, each hop re-screened, 2 MB cap. Browser captures block every request off the issuer's domain. |
+| One slow file stalling everyone | Parsing runs in worker threads behind 4 upload slots; the event loop keeps serving, and an upload waiting for a slot waits there, holding no worker thread. |
+| Several PDFs at once, to crash the server | PDFium is not thread-safe, and parallel readers corrupted its heap and ended the process (25 October 2026). Every PDFium call takes one lock (`pdfium_guard.py`); eight threads at once in a child process is the test. |
+| QR code or link to `127.0.0.1`, the router, cloud metadata | Only the issuer's registered domains are fetched, and every redirect hop is checked **before** it is requested. Research fetches public https addresses only, each hop re-screened, 2 MB cap. Browser captures block every request off the issuer's domain. The discovery agent's domain prober screens each address the same way and follows no redirect. |
 | Made-up issuer names to start a browser per upload | Discovery: one at a time, 12 an hour, 3 a day per student. Research: 10 queued, 30 an hour. A spent budget skips the lookup, never the upload. |
 | Read a student's phone, registration number or name out of an AI service's logs | There is no AI service to read. Every model runs on this machine and no API key is read, so no note or document is sent out to be read. |
 | Hidden instructions for the model | Flagged, and every value from that document is marked for confirmation. Matched after Unicode folding, zero-width removal and look-alike mapping, so `ｉｇｎｏｒｅ`, `ig&lt;ZWSP&gt;nore` and a Cyrillic о are caught. No model output moves a nomination — that is architectural. |
@@ -262,9 +264,18 @@ python scripts/serve.py --tls --red-team                 # https://<laptop-ip>:8
   PDF with scripts, launch actions or embedded files is flagged at upload.
 * **The research fetcher** screens DNS answers, then connects; a DNS answer that changes
   between the two (rebinding) is not caught there.
-* **Dependencies**, audited 23 September 2026: `npm audit` found nothing. `pip-audit` found
-  `accelerate` 1.14.0 CVE-2026-69112 (path traversal when loading a sharded checkpoint
-  index; not reachable — models are named by the operator, never by a request; no fixed
-  release yet) and `setuptools` 78.1.0 CVE-2025-47273 / CVE-2026-59890 (package download and
-  sdist building only; not used at run time). The CUDA build of `torch` is not on PyPI and
-  was not audited.
+* **Dependencies**, audited 25 October 2026. `pip-audit` found 50 advisories in 6 packages:
+  Pillow 12.3.0 (40, several in decoders an upload reached - now 13.0.0, and see the
+  decoder row above), certifi (emSign roots with compromised intermediates), urllib3,
+  filelock and setuptools - all upgraded, with floors in `requirements.txt`. Left: `accelerate`
+  1.14.0 CVE-2026-69112 (path traversal when loading a sharded checkpoint index; not
+  reachable - models are named by the operator, never by a request; no fixed release yet).
+  The CUDA build of `torch` is not on PyPI; OSV lists no advisory for 2.13.0. `npm audit`
+  found Vite 8.2.2's six dev-server advisories (now 8.3.5) and nothing since.
+* **Supply chain**, same day: all 138 installed Python distributions were real PyPI
+  releases, none yanked, and all 35,163 installed files matched the hashes recorded at
+  install time; the only `.pth` start-up hooks were coverage's and setuptools'. All npm
+  packages carry verified registry signatures. 24 packages no code imports - the hosted-AI
+  SDKs removed on 24 September, Streamlit and their dependencies - were uninstalled.
+  `requirements.lock` (written by `scripts/lock_requirements.py`) pins every version with
+  its publisher's file hashes.
