@@ -546,15 +546,14 @@ def rebalance(store: Store) -> int:
             # first, then the oldest. A student who submits twenty claims at once
             # does not hold every slot that opens while everyone else waits.
             held_by_student = store.open_by_student()
+            # Placing a waiting form reads only what its routing recorded, so none of
+            # their payloads is read (a crowd of submissions once made every send
+            # parse every assigned and waiting form, 25 October 2026).
             waiting = sorted(
-                store.in_route_state("waiting"),
+                store.in_route_state("waiting", with_payload=False),
                 key=lambda record: (held_by_student.get(record.student_id, 0), record.updated_at),
             )[:MAX_REBALANCE]
-            orphaned = [
-                record
-                for record in store.in_route_state("assigned")
-                if record.assigned_to not in active
-            ]
+            orphaned = store.orphaned_assignments(active)
             for record in waiting:
                 placed = _place_waiting(
                     record,
@@ -564,7 +563,9 @@ def rebalance(store: Store) -> int:
                     limit,
                 )
                 if placed is None:
-                    stuck.append(record)  # its domain lost everyone: route it again
+                    # Its domain lost everyone: route it again, from the whole record -
+                    # routing reads the payload, which the waiting list left out.
+                    stuck.append(store.get(record.id) or record)
                     continue
                 if placed.state == "assigned":
                     _apply(store, record, placed)

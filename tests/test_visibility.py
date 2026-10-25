@@ -92,3 +92,17 @@ def test_the_rule_still_reaches_what_it_did(store) -> None:
     assert [item.category for item in incharge] == ["grade_upgradation"]
     assert store.visible_to(Role.ADMIN, "team-01") == []
     assert store.can_see(Role.ADMIN, "team-01", incharge[0].id) is False
+
+
+def test_the_routing_reads_agree_with_reading_every_row(store) -> None:
+    """Rebalancing asks the database the questions it used to answer by reading all."""
+    assigned = store.in_route_state("assigned")
+    for active in (set(), {"sc-01"}, {"sc-01", "sc-02"}):
+        orphaned = {item.id for item in store.orphaned_assignments(active)}
+        assert orphaned == {item.id for item in assigned if item.assigned_to not in active}
+    waiting = store.in_route_state("waiting")
+    light = store.in_route_state("waiting", with_payload=False)
+    assert [item.id for item in light] == [item.id for item in waiting]
+    assert [item.routing for item in light] == [item.routing for item in waiting]
+    assert all(item.payload == {} for item in light)
+    assert store.count_in_route_state("pool") == len(store.in_route_state("pool"))

@@ -1337,13 +1337,43 @@ class Store:
         ).fetchall()
         return {row["assigned_to"]: int(row["open"]) for row in rows}
 
-    def in_route_state(self, *states: str) -> list[Nomination]:
-        """Nominations with the Committee in these route states, oldest first."""
+    def in_route_state(self, *states: str, with_payload: bool = True) -> list[Nomination]:
+        """Nominations with the Committee in these route states, oldest first.
+
+        ``with_payload=False`` for a caller that reads only the routing columns -
+        placing a waiting form uses what its routing recorded, never its pages.
+        """
         marks = ",".join("?" * len(states))
+        columns = "n.*" if with_payload else LIST_COLUMNS
         rows = self._connection.execute(
-            f"SELECT * FROM nominations WHERE stage = ? AND route_state IN ({marks})"  # noqa: S608
-            " ORDER BY updated_at ASC",
+            f"SELECT {columns} FROM nominations n"  # noqa: S608
+            f" WHERE n.stage = ? AND n.route_state IN ({marks}) ORDER BY n.updated_at ASC",
             (Stage.COMMITTEE_REVIEW.value, *states),
+        ).fetchall()
+        return [_to_nomination(row) for row in rows]
+
+    def count_in_route_state(self, state: str) -> int:
+        """How many nominations with the Committee are in this route state."""
+        return int(
+            self._connection.execute(
+                "SELECT count(*) FROM nominations WHERE stage = ? AND route_state = ?",
+                (Stage.COMMITTEE_REVIEW.value, state),
+            ).fetchone()[0]
+        )
+
+    def orphaned_assignments(self, active: set[str]) -> list[Nomination]:
+        """Nominations on the desk of somebody who is no longer an active Head of Department.
+
+        Asked of the database rather than by reading every assigned nomination and
+        checking each, which every submission used to do (25 October 2026).
+        """
+        holders = sorted(active)
+        marks = ",".join("?" * len(holders))
+        keep = f" AND assigned_to NOT IN ({marks})" if holders else ""
+        rows = self._connection.execute(
+            "SELECT * FROM nominations WHERE stage = ? AND route_state = 'assigned'"  # noqa: S608
+            f"{keep} ORDER BY updated_at ASC",
+            (Stage.COMMITTEE_REVIEW.value, *holders),
         ).fetchall()
         return [_to_nomination(row) for row in rows]
 

@@ -243,7 +243,7 @@ def routing_overview(_: AdminSession) -> dict[str, Any]:
     store = get_store()
     directory = get_hods()
     held = store.open_assignments()
-    waiting = store.in_route_state("waiting")
+    waiting = store.in_route_state("waiting", with_payload=False)
     accounts = {account.subject_id: account for account in get_accounts().list_all()}
     allocations = directory.allocations()
     return {
@@ -261,7 +261,7 @@ def routing_overview(_: AdminSession) -> dict[str, Any]:
             }
             for record in waiting
         ],
-        "pool": len(store.in_route_state("pool")),
+        "pool": store.count_in_route_state("pool"),
         "allocations": [
             {
                 "student_login_id": accounts[student].login_id,
