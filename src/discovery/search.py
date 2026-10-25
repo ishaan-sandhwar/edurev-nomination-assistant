@@ -18,7 +18,13 @@ import re
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from src.discovery.safety import address_problem, host_of, registrable_domain
+from src.discovery.safety import (
+    Resolver,
+    address_problem,
+    host_of,
+    registrable_domain,
+    resolve_addresses,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -185,15 +191,26 @@ class DomainProberSearch:
         self,
         client: Any | None = None,
         endpoints: tuple[str, ...] | None = None,
+        resolver: Resolver | None = resolve_addresses,
     ) -> None:
         self._client = client
         self.endpoints = endpoints or self.COMMON_PATHS
+        self._resolver = resolver
 
     def _probe_url(self, url: str) -> bool:
-        """HEAD request to verify if the URL responds with a 2xx status."""
+        """HEAD request to verify if the URL responds with a 2xx status.
+
+        The host is built from an issuer's name a certificate printed, so it is a
+        string a stranger chose: it is screened before anything is sent, like every
+        other address this agent opens (``safety.address_problem``), and a redirect
+        is an answer rather than a hop - followed, it could lead anywhere, the
+        machine's own network included.
+        """
         import httpx
 
-        client = self._client or httpx.Client(timeout=5.0, follow_redirects=True)
+        if address_problem(url, resolver=self._resolver) is not None:
+            return False
+        client = self._client or httpx.Client(timeout=5.0, follow_redirects=False)
         try:
             resp = client.head(url)
             return resp.is_success

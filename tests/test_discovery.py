@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -596,6 +598,42 @@ class TestAutonomousFeatures:
         monkeypatch.setattr(prober, "_probe_url", fake_probe)
         hits = prober.search("TestCert verify certificate online")
         assert any(h.url == "https://verify.testcert.org/verify" for h in hits)
+
+    def test_domain_prober_sends_nothing_to_a_host_inside_the_network(self) -> None:
+        """A name a certificate printed may resolve to this machine or the router."""
+        asked: list[str] = []
+
+        class Client:
+            def head(self, url: str):
+                asked.append(url)
+                return SimpleNamespace(is_success=True)
+
+        prober = DomainProberSearch(
+            client=Client(), endpoints=("/verify",), resolver=lambda host: ["192.168.1.1"]
+        )
+        assert prober.search("Acmezz Institute verify certificate online") == []
+        assert asked == []
+
+    def test_domain_prober_follows_no_redirect(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A redirect could lead anywhere; the probe takes it as the answer, not a hop."""
+        import httpx
+
+        made: dict[str, Any] = {}
+
+        class Client:
+            def __init__(self, **settings: Any) -> None:
+                made.update(settings)
+
+            def head(self, url: str):
+                return SimpleNamespace(is_success=False)
+
+            def close(self) -> None:
+                pass
+
+        monkeypatch.setattr(httpx, "Client", Client)
+        prober = DomainProberSearch(endpoints=("/verify",), resolver=lambda host: ["93.184.216.34"])
+        assert prober._probe_url("https://acmezz.com/verify") is False
+        assert made.get("follow_redirects") is False
 
     def test_local_search_combines_ddg_and_prober(self) -> None:
         local = LocalSearch(
