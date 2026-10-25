@@ -1567,8 +1567,9 @@ def list_nominations(session: WorkflowSession) -> dict[str, Any]:
     list is not sent returned nominations and then trusted to hide them.
     """
     store = get_store()
+    # A row shows nothing of the prepared payload, so none is read (store.LIST_COLUMNS).
     records = store.visible_to(
-        session.role, session.subject_id, session.category
+        session.role, session.subject_id, session.category, with_payload=False
     )
     rows = [_serialise(item, session.role) for item in records]
     # A reviewer's queue row says who on the Committee passed it on, so the

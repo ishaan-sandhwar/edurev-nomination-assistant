@@ -434,6 +434,15 @@ class LimitReached(ValueError):
 
 ROUTE_STATES = frozenset({"pool", "routing", "assigned", "waiting"})
 
+# Every column of a nomination but its prepared payload, which reads back as empty.
+# For lists that show no part of it: the payload is the eligibility, the packet and
+# every page's reading, tens of kilobytes a row, and a queue poll has no use for it.
+LIST_COLUMNS = (
+    "n.id, n.student_id, n.stage, n.category, n.title, '{}' AS payload, n.identity,"
+    " n.reason, n.created_at, n.updated_at, n.assigned_to, n.route_state, n.routing,"
+    " n.hold_until, n.granted"
+)
+
 # The answer when two people move the same nomination at the same moment, and the
 # second one's view of it is already out of date.
 CHANGED_UNDERNEATH = (
@@ -948,9 +957,61 @@ class Store:
         return self.get(nomination_id)  # type: ignore[return-value]
 
     def visible_to(
-        self, role: Role, subject_id: str, category: Category | None = None
+        self,
+        role: Role,
+        subject_id: str,
+        category: Category | None = None,
+        *,
+        with_payload: bool = True,
     ) -> list[Nomination]:
         """Everything this role is allowed to see, newest first.
+
+        The rule itself is ``_visibility``. ``with_payload=False`` leaves each
+        nomination's prepared payload out - a queue row shows none of it, and on a
+        busy desk the payloads were most of what every poll read and parsed.
+        """
+        rule = self._visibility(role, subject_id, category)
+        if rule is None:
+            return []
+        condition, parameters = rule
+        columns = "n.*" if with_payload else LIST_COLUMNS
+        rows = self._connection.execute(
+            f"SELECT {columns} FROM nominations n WHERE {condition}"  # noqa: S608
+            " ORDER BY n.updated_at DESC",
+            parameters,
+        ).fetchall()
+        return [_to_nomination(row) for row in rows]
+
+    def can_see(
+        self,
+        role: Role,
+        subject_id: str,
+        nomination_id: str,
+        category: Category | None = None,
+    ) -> bool:
+        """Whether this role may open this specific nomination.
+
+        The same rule as the queue the screen draws (``_visibility``), asked of one
+        row. Until 25 October 2026 this read the caller's whole queue, payloads and
+        all, on every page a reviewer opened.
+        """
+        rule = self._visibility(role, subject_id, category)
+        if rule is None:
+            return False
+        condition, parameters = rule
+        found = self._connection.execute(
+            f"SELECT 1 FROM nominations n WHERE n.id = ? AND ({condition})",  # noqa: S608
+            (nomination_id, *parameters),
+        ).fetchone()
+        return found is not None
+
+    def _visibility(
+        self, role: Role, subject_id: str, category: Category | None
+    ) -> tuple[str, tuple[str, ...]] | None:
+        """What this role may see, as a condition on ``nominations n`` and its values.
+
+        One rule for the queue a screen draws and for whether one nomination may be
+        opened, so the two cannot drift apart. None means nothing at all.
 
         A student sees their own work at any stage. The Standing Committee sees
         what is waiting for it and what it has already handled. A Category
@@ -967,11 +1028,7 @@ class Store:
         enum is maintained.
         """
         if role is Role.STUDENT:
-            rows = self._connection.execute(
-                "SELECT * FROM nominations WHERE student_id = ? ORDER BY updated_at DESC",
-                (subject_id,),
-            ).fetchall()
-            return [_to_nomination(row) for row in rows]
+            return "n.student_id = ?", (subject_id,)
 
         if role is Role.COMMITTEE:
             # A nomination routed to one Head of Department is theirs alone: the
@@ -990,21 +1047,18 @@ class Store:
                 Stage.REJECTED.value,
                 Stage.ON_HOLD.value,
             )
-            rows = self._connection.execute(
-                "SELECT n.* FROM nominations n WHERE"
-                " (n.stage IN (?, ?, ?, ?, ?, ?) AND n.route_state = 'pool')"
+            return (
+                "(n.stage IN (?, ?, ?, ?, ?, ?) AND n.route_state = 'pool')"
                 " OR (n.stage IN (?, ?, ?, ?, ?, ?) AND n.route_state = 'assigned'"
                 "     AND n.assigned_to = ?)"
                 " OR (n.stage IN (?, ?, ?, ?, ?) AND EXISTS (SELECT 1 FROM events e"
-                "     WHERE e.nomination_id = n.id AND e.actor_role = ? AND e.actor_id = ?))"
-                " ORDER BY n.updated_at DESC",
+                "     WHERE e.nomination_id = n.id AND e.actor_role = ? AND e.actor_id = ?))",
                 (
                     Stage.COMMITTEE_REVIEW.value, *settled,
                     Stage.COMMITTEE_REVIEW.value, *settled, subject_id,
                     *settled, Role.COMMITTEE.value, subject_id,
                 ),
-            ).fetchall()
-            return [_to_nomination(row) for row in rows]
+            )
 
         if role is Role.INCHARGE:
             # An Incharge holding no category holds nothing. open_session refuses
@@ -1016,25 +1070,23 @@ class Store:
                     "A Category Incharge session with no category asked for a "
                     "queue; returning nothing."
                 )
-                return []
+                return None
             # Only what reached this stage or passed through it, and only in the
             # held category. A nomination the Committee returned never entered
             # INCHARGE_REVIEW, so it has no event with that destination and is not
             # selected. One belonging to another category fails the first test.
-            rows = self._connection.execute(
-                "SELECT n.* FROM nominations n WHERE n.category = ?"
+            return (
+                "n.category = ?"
                 " AND (n.stage IN (?, ?)"
                 "      OR EXISTS (SELECT 1 FROM events e WHERE e.nomination_id = n.id"
-                "                 AND e.destination = ?))"
-                " ORDER BY n.updated_at DESC",
+                "                 AND e.destination = ?))",
                 (
                     category.value,
                     Stage.INCHARGE_REVIEW.value,
                     Stage.ACCEPTED.value,
                     Stage.INCHARGE_REVIEW.value,
                 ),
-            ).fetchall()
-            return [_to_nomination(row) for row in rows]
+            )
 
         # Any other role - the internal team maintaining the benefit catalogue, or
         # a role added later - takes no part in the nomination workflow and sees
@@ -1043,24 +1095,7 @@ class Store:
         logger.warning(
             "%s has no nomination visibility; returning an empty queue.", role.value
         )
-        return []
-
-    def can_see(
-        self,
-        role: Role,
-        subject_id: str,
-        nomination_id: str,
-        category: Category | None = None,
-    ) -> bool:
-        """Whether this role may open this specific nomination.
-
-        Defined as membership of the queue the screen draws, so there is one
-        visibility rule rather than two that can drift apart.
-        """
-        return any(
-            item.id == nomination_id
-            for item in self.visible_to(role, subject_id, category)
-        )
+        return None
 
     # -- transitions -------------------------------------------------------
 
