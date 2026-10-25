@@ -86,6 +86,17 @@ local agent planner runs without the GPU:
 pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu130
 ```
 
+`requirements.txt` gives lower bounds, so it installs whatever is newest that day.
+To get exactly the versions this was last tested with - every file checked against
+the hash its publisher gave - install from the lock instead (Windows, Python 3.13):
+
+```bash
+pip install --require-hashes -r requirements.lock --extra-index-url https://download.pytorch.org/whl/cu130
+```
+
+On another platform (a Linux GPU machine, say) install from `requirements.txt`, run the
+tests, then `python scripts/lock_requirements.py` writes that machine's own lock.
+
 ### Environment
 
 Nothing here is required, and there is no API key to set. Every variable below
