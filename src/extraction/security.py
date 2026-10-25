@@ -29,6 +29,7 @@ says so. It says: a human should look at this page.
 
 from __future__ import annotations
 
+import io
 import re
 import zlib
 from dataclasses import dataclass
@@ -128,6 +129,29 @@ def validate_upload(data: bytes, declared_name: str = "") -> UploadVerdict:
         )
 
     return UploadVerdict(accepted=True, detected_kind=kind)
+
+
+# The picture formats Pillow may decode from bytes this server did not make itself.
+# An upload passes ``validate_upload`` as a JPEG or a PNG, but Pillow left to itself
+# picks a decoder by sniffing the bytes, and it carries dozens - TIFF, JPEG 2000, MSP,
+# FLI - each with its own history of memory bugs. Naming the two formats means bytes
+# that are neither never reach any other decoder (25 October 2026, when Pillow 12.3
+# carried 40 published advisories, most of them in decoders no certificate needs).
+UPLOAD_IMAGE_FORMATS = ("JPEG", "PNG")
+# Inside a PDF a picture arrives as a stream: raw pixels, which are read with
+# Image.frombytes, or a JPEG. Any other encoding is skipped rather than decoded.
+PDF_IMAGE_FORMATS = ("JPEG",)
+
+
+def open_image(data: bytes, formats: tuple[str, ...] = UPLOAD_IMAGE_FORMATS):
+    """``PIL.Image.open`` on ``data``, with only ``formats`` allowed to read it.
+
+    Anything else raises ``PIL.UnidentifiedImageError``, as a file Pillow cannot read
+    at all does, and every caller already treats that as no picture.
+    """
+    from PIL import Image
+
+    return Image.open(io.BytesIO(data), formats=list(formats))
 
 
 # --------------------------------------------------------------------------

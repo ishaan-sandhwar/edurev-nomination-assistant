@@ -21,11 +21,11 @@ trusted.
 
 from __future__ import annotations
 
-import io
 import logging
 import re
 
 from src.extraction.pdfium_guard import PDFIUM
+from src.extraction.security import open_image
 
 logger = logging.getLogger(__name__)
 
@@ -91,10 +91,9 @@ def read_image(data: bytes) -> tuple[str, float]:
         return "", 0.0
 
     import numpy
-    from PIL import Image
 
     try:
-        with Image.open(io.BytesIO(data)) as image:
+        with open_image(data) as image:
             frame = numpy.array(upright(image).convert("RGB"))
     except Exception as error:
         logger.warning("Could not open the image for OCR: %s", error)
@@ -185,7 +184,6 @@ def read_enlarged(data: bytes, kind: str) -> tuple[str, float] | None:
         return None
 
     import numpy
-    from PIL import Image
 
     try:
         if kind == "pdf":
@@ -200,7 +198,7 @@ def read_enlarged(data: bytes, kind: str) -> tuple[str, float] | None:
                 finally:
                     document.close()
         else:
-            with Image.open(io.BytesIO(data)) as image:
+            with open_image(data) as image:
                 page_image = upright(image).convert("RGB")
     except Exception as error:  # a file the first pass could read should not fail here
         logger.warning("Could not prepare the page for an enlarged OCR pass: %s", error)

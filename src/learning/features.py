@@ -34,6 +34,7 @@ import re
 from dataclasses import dataclass, field
 
 from src.extraction.pdfium_guard import PDFIUM
+from src.extraction.security import open_image
 
 logger = logging.getLogger(__name__)
 
@@ -94,11 +95,7 @@ def _render(data: bytes, kind: str):
 
     if kind in {"png", "jpg"}:
         try:
-            from io import BytesIO
-
-            from PIL import Image
-
-            image = Image.open(BytesIO(data))
+            image = open_image(data)
             image.draft("L", (RENDER_EDGE, RENDER_EDGE))  # cheap JPEG downscale
             image = image.convert("L")
             image.thumbnail((RENDER_EDGE, RENDER_EDGE))

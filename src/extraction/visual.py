@@ -20,6 +20,8 @@ import logging
 import numpy
 from PIL import Image
 
+from src.extraction.security import PDF_IMAGE_FORMATS, open_image
+
 logger = logging.getLogger(__name__)
 
 # A pixel this close to black or white counts as ink or paper, not a tone.
@@ -69,7 +71,7 @@ def looks_blank(data: bytes) -> bool:
     page, which is the one thing a person reading it would say too.
     """
     try:
-        image = Image.open(io.BytesIO(data))
+        image = open_image(data)
         image.draft("L", (BLANK_CHECK_SIZE, BLANK_CHECK_SIZE))
         gray = image.convert("L")
         gray.thumbnail((BLANK_CHECK_SIZE, BLANK_CHECK_SIZE))
@@ -129,8 +131,10 @@ def extract_visual_assets(pdf_bytes: bytes) -> dict[str, str]:
                 elif width * height == len(data):
                     pil_image = Image.frombytes("L", (width, height), data)
                 else:
+                    # A JPEG stream only: a picture in any other encoding is skipped
+                    # rather than handed to one more decoder (security.PDF_IMAGE_FORMATS).
                     try:
-                        pil_image = Image.open(io.BytesIO(data))
+                        pil_image = open_image(data, PDF_IMAGE_FORMATS)
                     except Exception:
                         continue
 

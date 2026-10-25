@@ -46,13 +46,13 @@ prints beside it. It is never opened, fetched or put in the extraction schema.
 
 from __future__ import annotations
 
-import io
 import logging
 import re
 from dataclasses import dataclass
 from typing import NamedTuple
 
 from src.extraction.pdfium_guard import PDFIUM
+from src.extraction.security import open_image
 
 logger = logging.getLogger(__name__)
 
@@ -108,11 +108,6 @@ def _decode(frame) -> list[str]:
 
 def _render(data: bytes, kind: str) -> list:
     """The pages worth scanning, as RGB images; empty when nothing renders."""
-    try:
-        from PIL import Image
-    except ImportError:  # pragma: no cover - a declared dependency
-        return []
-
     images = []
     try:
         if kind == "pdf":
@@ -129,7 +124,7 @@ def _render(data: bytes, kind: str) -> list:
                 finally:
                     document.close()
         else:
-            images.append(Image.open(io.BytesIO(data)).convert("RGB"))
+            images.append(open_image(data).convert("RGB"))
     except Exception as error:  # noqa: BLE001 - an unreadable page yields no codes
         logger.info("Could not render for QR reading: %s", type(error).__name__)
         return []

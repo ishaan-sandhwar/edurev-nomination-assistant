@@ -115,7 +115,7 @@ from src.extraction.pipeline import (
 )
 from src.extraction.qr import read_codes as read_qr_codes
 from src.extraction.schema import DocumentType, Extraction
-from src.extraction.security import MAX_IMAGE_PIXELS, validate_upload
+from src.extraction.security import MAX_IMAGE_PIXELS, open_image, validate_upload
 from src.extraction.visual import extract_visual_assets, looks_blank
 from src.research.catalogue import load_catalogue
 from src.research.engine import research as research_document
@@ -1069,7 +1069,7 @@ def _reencoded_photo(data: bytes) -> bytes:
     # allocate.
     Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
-    image = Image.open(BytesIO(data))
+    image = open_image(data)
     image = image.convert("RGB")
     image.thumbnail((PHOTO_MAX_EDGE, PHOTO_MAX_EDGE))
     buffer = BytesIO()

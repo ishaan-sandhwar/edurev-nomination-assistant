@@ -185,9 +185,9 @@ def _cropped(shot: bytes) -> bytes:
     """A picture no taller than ``MAX_PICTURE_HEIGHT``, as JPEG."""
     import io
 
-    from PIL import Image
+    from src.extraction.security import open_image
 
-    with Image.open(io.BytesIO(shot)) as image:
+    with open_image(shot) as image:
         if image.height <= MAX_PICTURE_HEIGHT:
             return shot
         top = image.crop((0, 0, image.width, MAX_PICTURE_HEIGHT)).convert("RGB")
