@@ -35,8 +35,10 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta, timezone
+from time import monotonic
 from typing import Annotated, Any
 
+import anyio
 from fastapi import (
     APIRouter,
     BackgroundTasks,
@@ -646,6 +648,9 @@ def download_decisions(
 UPLOAD_SLOTS = 4
 UPLOAD_WAIT_SECONDS = 60
 _upload_slots = threading.BoundedSemaphore(UPLOAD_SLOTS)
+# How often an upload waiting for a slot looks again. It waits on the event loop,
+# holding nothing, rather than inside a worker thread (see _heavy).
+SLOT_POLL_SECONDS = 0.1
 
 BUSY = "The server is reading several files at once. Try this one again in a minute."
 
@@ -656,17 +661,36 @@ async def _heavy(work):
     Off the event loop, so a slow PDF delays only the person who sent it: before,
     the parsing ran on the loop itself and every other request - every reviewer's
     queue poll - waited for it.
+
+    The wait for a slot happens here, before any thread is taken. Until 25 October
+    2026 a waiting upload sat inside one of the server's forty worker threads, so
+    forty uploads queued behind four slots left no thread for anybody's sign-in,
+    queue poll or page load - a health check took 24 s with five hundred students
+    uploading at once.
     """
+    deadline = monotonic() + UPLOAD_WAIT_SECONDS
+    while not _upload_slots.acquire(blocking=False):
+        if monotonic() >= deadline:
+            raise HTTPException(status_code=503, detail=BUSY, headers={"Retry-After": "30"})
+        await anyio.sleep(SLOT_POLL_SECONDS)
+
+    started = False
 
     def slotted():
-        if not _upload_slots.acquire(timeout=UPLOAD_WAIT_SECONDS):
-            raise HTTPException(status_code=503, detail=BUSY, headers={"Retry-After": "30"})
+        nonlocal started
+        started = True
         try:
             return work()
         finally:
             _upload_slots.release()
 
-    return await run_in_threadpool(slotted)
+    try:
+        return await run_in_threadpool(slotted)
+    except BaseException:
+        if not started:
+            # Cancelled before a worker thread took it up, so the slot is still ours.
+            _upload_slots.release()
+        raise
 
 
 def _printed_text(data: bytes) -> str:
