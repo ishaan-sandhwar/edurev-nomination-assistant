@@ -104,6 +104,7 @@ from src.discovery.use import (
 from src.eligibility.constants import CATEGORY_LABELS
 from src.eligibility.gate import CANNOT_SUBMIT, check_stored
 from src.eligibility.matrices import MAX_TYPED_CHARS, clean_typed
+from src.extraction import model_read
 from src.extraction.cache import ExtractionCache, content_hash
 from src.extraction.dossier import dossier_to_fields, extract_dossier
 from src.extraction.links import read_link_annotations
@@ -250,7 +251,8 @@ def _reader_view(body: bytes, label: str) -> _ReaderView:
             _reader_views.move_to_end(key)
             return view
 
-    extraction = extract(body, filename=label, cache=_ReadOnlyCache(_cache.directory))
+    with model_read.rules_only():
+        extraction = extract(body, filename=label, cache=_ReadOnlyCache(_cache.directory))
     dossier = extract_dossier(_printed_text(body))
     view = _ReaderView(
         extraction=extraction,

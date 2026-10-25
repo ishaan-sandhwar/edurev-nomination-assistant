@@ -318,3 +318,45 @@ class TestTheCache:
         monkeypatch.setenv(model_read.MODEL_GATE, "1")
         model(READ_RIGHT)
         assert read(DATATHON, tmp_path).value("role") == READ_RIGHT["what"]
+
+
+class TestAReviewerOpeningANomination:
+    """The read endpoints never ask the model (src/api/portal.py, _reader_view).
+
+    On 25 October 2026 a reviewer's page load re-read a held page with the model
+    wherever the cache missed, so each open waited up to 15 s for the card - 15 s an
+    open at ten students - and made the students' uploads wait behind it.
+    """
+
+    def test_inside_rules_only_the_model_is_not_asked(self, model, tmp_path) -> None:
+        fake = model(READ_RIGHT)
+        with model_read.rules_only():
+            reading = read(DATATHON, tmp_path)
+        assert not reading.value("role")
+        assert fake.prompts == []
+
+    def test_outside_it_the_upload_still_asks(self, model, tmp_path) -> None:
+        fake = model(READ_RIGHT)
+        with model_read.rules_only():
+            pass
+        assert read(DATATHON, tmp_path).value("role") == READ_RIGHT["what"]
+        assert len(fake.prompts) == 1
+
+    def test_the_reading_the_upload_made_is_still_the_one_served(self, model, tmp_path) -> None:
+        """The cache key follows the switch, not the block: an open reads the upload's copy."""
+        model(READ_RIGHT)
+        page = make_pdf(DATATHON)
+        extract(page, "certificate.pdf", cache=ExtractionCache(tmp_path))
+        with model_read.rules_only():
+            reread = extract(page, "certificate.pdf", cache=ExtractionCache(tmp_path))
+        assert reread.value("role") == READ_RIGHT["what"]
+
+    def test_the_reader_view_reads_by_rule_only(self, model, monkeypatch) -> None:
+        from src.api import portal
+
+        fake = model(READ_RIGHT)
+        monkeypatch.setattr(portal, "_reader_views", portal.OrderedDict())
+        page = make_pdf([*DATATHON, "Reader view test page"])
+        view = portal._reader_view(page, "certificate.pdf")
+        assert view.extraction.succeeded
+        assert fake.prompts == []

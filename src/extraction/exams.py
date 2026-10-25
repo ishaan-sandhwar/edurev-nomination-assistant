@@ -368,7 +368,11 @@ def model_title(text: str, holder_name: str = "", exam: str | None = None) -> st
     the same exam. The model sees the page with identifiers and the holder's name
     replaced, so a title grounded in what it saw cannot carry them.
     """
-    if not model_enabled():
+    # Imported here: model_read imports nothing from this module, and keeping it out
+    # of the top keeps the rule readers importable on their own.
+    from src.extraction.model_read import may_ask
+
+    if not model_enabled() or not may_ask():
         return None
     # Imported here: the model stack is optional, and a checkout without it still
     # reads documents by rule.

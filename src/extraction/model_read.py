@@ -43,6 +43,9 @@ from __future__ import annotations
 import logging
 import os
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from src.extraction.schema import (
     DocumentType,
@@ -55,6 +58,32 @@ from src.extraction.security import redact_pii, wrap_as_data
 logger = logging.getLogger(__name__)
 
 MODEL_GATE = "DOCUMENT_MODEL_READ"
+
+# Whether a reading made now may ask the model at all. Off inside the read endpoints
+# (src/api/portal.py, _reader_view): a reviewer opening a nomination re-reads its held
+# pages, and where the cache misses - a page read before the reader was switched on,
+# or after a revision bump - every page load waited up to 15 s for the card and made
+# students' uploads wait behind it (25 October 2026: 15 s per open at ten students).
+_MAY_ASK = ContextVar("model_read_may_ask", default=True)
+
+
+@contextmanager
+def rules_only() -> Iterator[None]:
+    """Read without the model inside this block, whatever DOCUMENT_MODEL_READ says.
+
+    The cache key still follows the switch (src/extraction/cache.py), so a reading the
+    upload made with the model is still the one served when it is there.
+    """
+    token = _MAY_ASK.set(False)
+    try:
+        yield
+    finally:
+        _MAY_ASK.reset(token)
+
+
+def may_ask() -> bool:
+    """False inside ``rules_only``."""
+    return _MAY_ASK.get()
 
 # Pages that state an achievement: what it was, who gave it, when. A bank
 # statement, an ITR, an undertaking, a photo or a receipt is read for other things,
@@ -436,7 +465,7 @@ def complete(extraction: Extraction, text: str, factor: float = 1.0) -> Extracti
     ``factor`` is how well the text itself was read - the OCR confidence for a scan,
     1.0 for a text layer - and scales what is filled, as it scales what the rules read.
     """
-    if not enabled():
+    if not enabled() or not may_ask():
         return extraction
     wanted = wanted_fields(extraction)
     role = extraction.value("role") or ""
@@ -491,7 +520,9 @@ __all__ = [
     "READ_TYPES",
     "complete",
     "enabled",
+    "may_ask",
     "printed_as_run",
     "read_facts",
+    "rules_only",
     "wanted_fields",
 ]
