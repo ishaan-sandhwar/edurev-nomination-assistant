@@ -52,6 +52,8 @@ import re
 from dataclasses import dataclass
 from typing import NamedTuple
 
+from src.extraction.pdfium_guard import PDFIUM
+
 logger = logging.getLogger(__name__)
 
 # Pages to look at. A certificate's code is on the page carrying the credential,
@@ -116,13 +118,16 @@ def _render(data: bytes, kind: str) -> list:
         if kind == "pdf":
             import pypdfium2
 
-            document = pypdfium2.PdfDocument(data)
-            try:
-                for index in range(min(len(document), MAX_PAGES)):
-                    bitmap = document[index].render(scale=RENDER_SCALE)
-                    images.append(bitmap.to_pil().convert("RGB"))
-            finally:
-                document.close()
+            # One thread inside PDFium at a time; the pictures are copies, so the
+            # decoding below runs outside it (src/extraction/pdfium_guard.py).
+            with PDFIUM:
+                document = pypdfium2.PdfDocument(data)
+                try:
+                    for index in range(min(len(document), MAX_PAGES)):
+                        bitmap = document[index].render(scale=RENDER_SCALE)
+                        images.append(bitmap.to_pil().convert("RGB"))
+                finally:
+                    document.close()
         else:
             images.append(Image.open(io.BytesIO(data)).convert("RGB"))
     except Exception as error:  # noqa: BLE001 - an unreadable page yields no codes

@@ -17,6 +17,8 @@ import ctypes
 import logging
 import re
 
+from src.extraction.pdfium_guard import PDFIUM
+
 logger = logging.getLogger(__name__)
 
 # The pages a certificate's link would be on. A merged packet's later pages are
@@ -41,26 +43,28 @@ def read_link_annotations(data: bytes, kind: str) -> tuple[str, ...]:
         return ()
 
     found: list[str] = []
-    try:
-        document = pypdfium2.PdfDocument(data)
-    except Exception as error:  # noqa: BLE001 - an unreadable PDF has no links to read
-        logger.info("No link annotations read: %s", type(error).__name__)
-        return ()
-    try:
-        for index in range(min(len(document), MAX_PAGES)):
-            page = document[index]
-            position = ctypes.c_int(0)
-            link = pdfium.FPDF_LINK()
-            while len(found) < MAX_LINKS and pdfium.FPDFLink_Enumerate(
-                page.raw, ctypes.byref(position), ctypes.byref(link)
-            ):
-                address = _uri_of(document, link, pdfium)
-                if address and WEB_ADDRESS.match(address) and address not in found:
-                    found.append(address)
-    except Exception as error:  # noqa: BLE001 - a malformed annotation ends the walk
-        logger.info("Link annotations only partly read: %s", type(error).__name__)
-    finally:
-        document.close()
+    # One thread inside PDFium at a time (src/extraction/pdfium_guard.py).
+    with PDFIUM:
+        try:
+            document = pypdfium2.PdfDocument(data)
+        except Exception as error:  # noqa: BLE001 - an unreadable PDF has no links to read
+            logger.info("No link annotations read: %s", type(error).__name__)
+            return ()
+        try:
+            for index in range(min(len(document), MAX_PAGES)):
+                page = document[index]
+                position = ctypes.c_int(0)
+                link = pdfium.FPDF_LINK()
+                while len(found) < MAX_LINKS and pdfium.FPDFLink_Enumerate(
+                    page.raw, ctypes.byref(position), ctypes.byref(link)
+                ):
+                    address = _uri_of(document, link, pdfium)
+                    if address and WEB_ADDRESS.match(address) and address not in found:
+                        found.append(address)
+        except Exception as error:  # noqa: BLE001 - a malformed annotation ends the walk
+            logger.info("Link annotations only partly read: %s", type(error).__name__)
+        finally:
+            document.close()
     return tuple(found)
 
 

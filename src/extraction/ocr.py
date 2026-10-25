@@ -25,6 +25,8 @@ import io
 import logging
 import re
 
+from src.extraction.pdfium_guard import PDFIUM
+
 logger = logging.getLogger(__name__)
 
 # Below this mean confidence the OCR read is treated as having failed, and the
@@ -116,28 +118,32 @@ def read_scanned_pdf(data: bytes) -> tuple[str, float, int]:
         logger.warning("pypdfium2 is not installed; a scanned PDF cannot be rendered.")
         return "", 0.0, 0
 
-    try:
-        document = pypdfium2.PdfDocument(data)
-    except Exception as error:
-        logger.warning("Could not render the PDF for OCR: %s", error)
-        return "", 0.0, 0
+    # Every page is drawn first, inside PDFium's one-at-a-time lock, as a copy; the
+    # OCR - seconds a page - then runs outside it (src/extraction/pdfium_guard.py).
+    frames = []
+    with PDFIUM:
+        try:
+            document = pypdfium2.PdfDocument(data)
+        except Exception as error:
+            logger.warning("Could not render the PDF for OCR: %s", error)
+            return "", 0.0, 0
+        try:
+            for index in range(min(len(document), MAX_PAGES)):
+                bitmap = document[index].render(scale=RENDER_SCALE)
+                frames.append(numpy.array(bitmap.to_pil().convert("RGB")))
+        finally:
+            document.close()
 
     texts: list[str] = []
     confidences: list[float] = []
     pages_read = 0
 
-    try:
-        for index in range(min(len(document), MAX_PAGES)):
-            page = document[index]
-            bitmap = page.render(scale=RENDER_SCALE)
-            frame = numpy.array(bitmap.to_pil().convert("RGB"))
-            text, confidence = _read_page(frame)
-            pages_read += 1
-            if text:
-                texts.append(text)
-                confidences.append(confidence)
-    finally:
-        document.close()
+    for frame in frames:
+        text, confidence = _read_page(frame)
+        pages_read += 1
+        if text:
+            texts.append(text)
+            confidences.append(confidence)
 
     if not texts:
         return "", 0.0, pages_read
@@ -185,13 +191,14 @@ def read_enlarged(data: bytes, kind: str) -> tuple[str, float] | None:
         if kind == "pdf":
             import pypdfium2
 
-            document = pypdfium2.PdfDocument(data)
-            try:
-                if len(document) == 0:
-                    return None
-                page_image = document[0].render(scale=RENDER_SCALE).to_pil().convert("RGB")
-            finally:
-                document.close()
+            with PDFIUM:
+                document = pypdfium2.PdfDocument(data)
+                try:
+                    if len(document) == 0:
+                        return None
+                    page_image = document[0].render(scale=RENDER_SCALE).to_pil().convert("RGB")
+                finally:
+                    document.close()
         else:
             with Image.open(io.BytesIO(data)) as image:
                 page_image = upright(image).convert("RGB")

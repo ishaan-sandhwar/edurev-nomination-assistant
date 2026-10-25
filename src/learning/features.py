@@ -33,6 +33,8 @@ import logging
 import re
 from dataclasses import dataclass, field
 
+from src.extraction.pdfium_guard import PDFIUM
+
 logger = logging.getLogger(__name__)
 
 # The page is divided into this many cells each way and the ink in each is
@@ -111,16 +113,19 @@ def _render(data: bytes, kind: str):
     try:
         import pypdfium2
 
-        document = pypdfium2.PdfDocument(data)
-        try:
-            if len(document) == 0:
-                return None
-            page = document[0]
-            scale = RENDER_EDGE / max(page.get_width(), page.get_height(), 1)
-            bitmap = page.render(scale=scale, grayscale=True)
-            return bitmap.to_numpy().astype("float32").squeeze() / 255.0
-        finally:
-            document.close()
+        # One thread inside PDFium at a time (src/extraction/pdfium_guard.py); astype
+        # copies the pixels out before the document closes.
+        with PDFIUM:
+            document = pypdfium2.PdfDocument(data)
+            try:
+                if len(document) == 0:
+                    return None
+                page = document[0]
+                scale = RENDER_EDGE / max(page.get_width(), page.get_height(), 1)
+                bitmap = page.render(scale=scale, grayscale=True)
+                return bitmap.to_numpy().astype("float32").squeeze() / 255.0
+            finally:
+                document.close()
     except Exception as error:  # noqa: BLE001 - a parser failure means no profile
         logger.info("No profile for a PDF: %s", type(error).__name__)
         return None
