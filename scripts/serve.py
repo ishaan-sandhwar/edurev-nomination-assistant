@@ -18,6 +18,9 @@ What it does differently from ``uvicorn src.api.main:app --reload``:
   accounts, the API explorer or the rate limits are switched to their open setting.
 * **Bounded connections.** Idle keep-alive sockets close after five seconds and the
   number of open connections is capped, so a slow-loris client cannot hold them all.
+  The cap is 1024: at 256, five hundred students sending at the same moment were
+  all refused within a second (25 October 2026), while at 1024 the same crowd was
+  served in under three minutes - the work itself queues inside the server.
 * **https on request**, with the certificate from ``scripts/make_tls_cert.py``.
 
 Behind a tunnel or a reverse proxy on this machine, pass ``--forwarded-header``
@@ -38,6 +41,8 @@ sys.path.insert(0, str(PROJECT_ROOT))
 TLS_DIR = PROJECT_ROOT / "outputs" / "secrets" / "tls"
 DIST = PROJECT_ROOT / "frontend" / "dist" / "index.html"
 TRUTHY = {"1", "true", "yes", "on"}
+# Open connections at once before uvicorn answers 503 (see "Bounded connections").
+MAX_CONNECTIONS = 1024
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -48,7 +53,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--tls", action="store_true", help="serve https")
     parser.add_argument("--cert", default=str(TLS_DIR / "cert.pem"))
     parser.add_argument("--key", default=str(TLS_DIR / "key.pem"))
-    parser.add_argument("--max-connections", type=int, default=256)
+    parser.add_argument("--max-connections", type=int, default=MAX_CONNECTIONS)
     parser.add_argument(
         "--forwarded-header", default="",
         help="a header naming the client, trusted only from this machine (e.g. cf-connecting-ip)",

@@ -36,3 +36,9 @@ class TestRedTeam:
         serve = load_serve()
         serve.configure(serve.parse_args(["--tls"]))
         assert demo_mode() == DEMO_ALL
+
+
+def test_a_crowd_of_five_hundred_is_not_refused_at_the_door() -> None:
+    """At 256 open connections, 500 students sending at once were all refused (25 Oct 2026)."""
+    serve = load_serve()
+    assert serve.parse_args([]).max_connections >= 1000
