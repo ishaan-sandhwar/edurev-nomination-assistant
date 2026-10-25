@@ -649,6 +649,27 @@ four processes on this laptop carry several thousand open pages. What does not m
   decision); a University-wide deployment should still move to PostgreSQL.
 - **Uploads are the heavy request**: PDF parsing and OCR, four at a time per process.
 
+### Capacity - a crowd uploading at once (measured 25 October 2026)
+
+A copy of the database on the same laptop (RTX 3050, 4 GB), `scripts/serve.py`, and N
+students starting together, each signing up, reading one certificate, preparing, saving,
+attaching it and sending - with ten reviewers' queues open beside them and a health check
+every half second. Before the fixes of that day:
+
+| Crowd | Before | After |
+|---|---|---|
+| 100, no model | the server crashed at 28 s (PDFium, `pdfium_guard.py`) | all 100 sent in 27 s; reviewer queue median 0.1 s |
+| 500, no model | at 256 connections all refused in 0.7 s; at 1024, 481 sent in 163 s, health check up to 24 s, reviewer queue p95 34 s | 402 sent in 110 s, 91 told the server is busy; health check p95 2.3 s, reviewer queue p95 3.9 s |
+| 40, model on | 26 sent; health check up to 8 s, reviewer opening a nomination p95 22 s | 21 sent; health check under 1 s, reviewer p95 0.5 s |
+| 100, model on | none sent in 7 minutes; every page frozen (health check 35-86 s) | 20 sent in 100 s, 80 told the server is busy; health check p95 0.01 s, reviewer p95 0.3 s |
+
+What is left is the card itself. One model answer takes about 10 s here and a student's
+nomination asks for about three, so with every model feature on this laptop serves roughly
+two students a minute at full quality; past that, an upload waits at most a minute for a
+reading slot and is then asked to try again, and the note and title fall back to the
+student's words and the plain template. Everything else stays answering. More GPU, or a
+model server that batches requests, is what raises it - not more web processes.
+
 ---
 
 ## 7. Milestones
