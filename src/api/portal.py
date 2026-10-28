@@ -29,7 +29,10 @@ made it (design rules §2, rules 1, 3 and 6).
 from __future__ import annotations
 
 import base64
+import json
 import logging
+import os
+import queue
 import re
 import threading
 from collections import OrderedDict
@@ -107,7 +110,13 @@ from src.eligibility.constants import CATEGORY_LABELS
 from src.eligibility.gate import CANNOT_SUBMIT, check_stored
 from src.eligibility.matrices import MAX_TYPED_CHARS, clean_typed
 from src.extraction import model_read
-from src.extraction.cache import ExtractionCache, content_hash
+from src.extraction.cache import (
+    ExtractionCache,
+    content_hash,
+    extraction_from_json,
+    extraction_to_json,
+    reading_version,
+)
 from src.extraction.dossier import dossier_to_fields, extract_dossier
 from src.extraction.links import read_link_annotations
 from src.extraction.pipeline import (
@@ -118,7 +127,7 @@ from src.extraction.pipeline import (
 )
 from src.extraction.qr import read_codes as read_qr_codes
 from src.extraction.schema import DocumentType, Extraction
-from src.extraction.security import MAX_IMAGE_PIXELS, open_image, validate_upload
+from src.extraction.security import MAGIC_BYTES, MAX_IMAGE_PIXELS, open_image, validate_upload
 from src.extraction.visual import extract_visual_assets, looks_blank
 from src.research.catalogue import load_catalogue
 from src.research.engine import research as research_document
@@ -178,6 +187,7 @@ from src.workflow.models import (
 from src.workflow.record_match import match_against_record
 from src.workflow.record_match import to_json as matches_to_json
 from src.workflow.store import (
+    EvidenceFile,
     LimitReached,
     Nomination,
     Session,
@@ -224,10 +234,32 @@ class _ReaderView:
 
 # The read endpoints build a view of every held file on every request. Held per
 # file content, the PDF is parsed once per process rather than once per page load;
-# a reading that failed is not held, so the next request tries again.
+# a reading that failed is not held, so the next request tries again. Across
+# restarts a held page's reading is kept with the page itself (``_held_view``).
 MAX_READER_VIEWS = 64
 _reader_views: OrderedDict[str, _ReaderView] = OrderedDict()
 _reader_views_lock = threading.Lock()
+# Pages being read right now, by content. A second request for the same page waits
+# for that reading instead of starting its own: a scan's OCR is 25 s of CPU.
+_readings_underway: dict[str, threading.Lock] = {}
+
+
+def _remembered_view(key: str) -> _ReaderView | None:
+    """The view this process holds for this content, if it holds one."""
+    with _reader_views_lock:
+        view = _reader_views.get(key)
+        if view is not None:
+            _reader_views.move_to_end(key)
+        return view
+
+
+def _remember_view(key: str, view: _ReaderView) -> None:
+    """Hold a view for this process, dropping the oldest past the cap."""
+    with _reader_views_lock:
+        _reader_views[key] = view
+        _reader_views.move_to_end(key)
+        while len(_reader_views) > MAX_READER_VIEWS:
+            _reader_views.popitem(last=False)
 
 
 def _fields_with_dossier(extraction: Extraction, dossier: dict[str, Any]) -> list[dict[str, Any]]:
@@ -247,28 +279,182 @@ def _reader_view(body: bytes, label: str) -> _ReaderView:
     cache when it is there and from the free local routes when it is not.
     """
     key = content_hash(body)
+    view = _remembered_view(key)
+    if view is not None:
+        return view
     with _reader_views_lock:
-        view = _reader_views.get(key)
+        underway = _readings_underway.setdefault(key, threading.Lock())
+    with underway:
+        try:
+            view = _remembered_view(key)
+            if view is None:
+                with model_read.rules_only():
+                    extraction = extract(
+                        body, filename=label, cache=_ReadOnlyCache(_cache.directory)
+                    )
+                dossier = extract_dossier(_printed_text(body))
+                view = _ReaderView(
+                    extraction=extraction,
+                    fields=tuple(_fields_with_dossier(extraction, dossier)),
+                    dossier=dossier,
+                    visual_assets=extract_visual_assets(body),
+                    suggestions=suggestions_to_json(suggest_categories(extraction)),
+                )
+                if extraction.succeeded:
+                    _remember_view(key, view)
+        finally:
+            with _reader_views_lock:
+                if _readings_underway.get(key) is underway:
+                    del _readings_underway[key]
+    return view
+
+
+# The photo and signature crops make a reading tens of kilobytes. One far past that
+# is not worth carrying in the page's row; it is held in memory like any other.
+MAX_KEPT_READING_CHARS = 2_000_000
+
+
+def _view_to_json(view: _ReaderView) -> dict[str, Any]:
+    """A reader view as JSON, to keep with its page."""
+    return {
+        "extraction": extraction_to_json(view.extraction),
+        "fields": list(view.fields),
+        "dossier": view.dossier,
+        "visual_assets": view.visual_assets,
+        "suggestions": view.suggestions,
+    }
+
+
+def _view_from_json(kept: dict[str, Any]) -> _ReaderView:
+    """A reader view kept by ``_view_to_json``."""
+    return _ReaderView(
+        extraction=extraction_from_json(kept["extraction"]),
+        fields=tuple(kept["fields"]),
+        dossier=kept["dossier"],
+        visual_assets=kept["visual_assets"],
+        suggestions=kept["suggestions"],
+    )
+
+
+def _held_view(store: Store, nomination_id: str, held: EvidenceFile) -> _ReaderView:
+    """A held page's reader view: from this process, from the page's row, or read now.
+
+    Before 28 October 2026 a held page was read again on its first open after every
+    server start, and a development server restarts on every saved file: a reviewer
+    waited 1-5 s for a PDF and 25 s for a scan. A reading made now is kept in the
+    page's row, so a page is read once per set of reading rules.
+
+    Only a reading that succeeded is kept, as only one that succeeded is held in
+    memory: the next open tries a failed one again. A failure is still marked as
+    tried under these rules, so a scan nothing can read is not read again in the
+    background on every start (``read_ahead_held``). What is kept is this server's
+    reading of the page's own bytes, never a reading that came through a browser,
+    and it is deleted with the page (``Store.purge_evidence``).
+    """
+    key = content_hash(held.body)
+    version = reading_version()
+    kept = store.kept_reading(nomination_id, held.document_id, version)
+    if kept:
+        view = _remembered_view(key)
         if view is not None:
-            _reader_views.move_to_end(key)
+            return view
+        try:
+            view = _view_from_json(json.loads(kept))
+        except (ValueError, KeyError, TypeError) as error:
+            # Written by another build, or damaged. The page is read again below.
+            logger.warning(
+                "The kept reading of page %s was not usable: %s",
+                held.document_id,
+                type(error).__name__,
+            )
+        else:
+            _remember_view(key, view)
             return view
 
-    with model_read.rules_only():
-        extraction = extract(body, filename=label, cache=_ReadOnlyCache(_cache.directory))
-    dossier = extract_dossier(_printed_text(body))
-    view = _ReaderView(
-        extraction=extraction,
-        fields=tuple(_fields_with_dossier(extraction, dossier)),
-        dossier=dossier,
-        visual_assets=extract_visual_assets(body),
-        suggestions=suggestions_to_json(suggest_categories(extraction)),
-    )
-    if extraction.succeeded:
-        with _reader_views_lock:
-            _reader_views[key] = view
-            while len(_reader_views) > MAX_READER_VIEWS:
-                _reader_views.popitem(last=False)
+    view = _reader_view(held.body, held.label)
+    text = ""
+    if view.extraction.succeeded:
+        try:
+            text = json.dumps(_view_to_json(view), ensure_ascii=False)
+        except (TypeError, ValueError) as error:
+            logger.warning(
+                "The reading of page %s could not be kept: %s",
+                held.document_id,
+                type(error).__name__,
+            )
+        if len(text) > MAX_KEPT_READING_CHARS:
+            text = ""
+    store.keep_reading(nomination_id, held.document_id, version, text)
     return view
+
+
+# Reading ahead. A nomination's pages are read in the background as soon as it is
+# sent, and at start for any page with no reading kept under the current rules, so a
+# reviewer's first open finds the reading already kept. One thread, one page at a
+# time: OCR is CPU that uploads want too. A daemon, so a server stopping or
+# reloading never waits for a page it was only reading ahead.
+READ_AHEAD_ENV = "PORTAL_READ_AHEAD"
+_read_ahead_queue: queue.Queue[tuple[Store, str]] = queue.Queue()
+_read_ahead_waiting: set[str] = set()
+_read_ahead_lock = threading.Lock()
+_read_ahead_threads: list[threading.Thread] = []
+
+
+def read_ahead_enabled() -> bool:
+    """On unless PORTAL_READ_AHEAD is set to 0."""
+    return os.environ.get(READ_AHEAD_ENV, "").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _read_ahead_worker() -> None:
+    """Read each queued nomination's pages and keep each reading with its page."""
+    while True:
+        store, nomination_id = _read_ahead_queue.get()
+        with _read_ahead_lock:
+            _read_ahead_waiting.discard(nomination_id)
+        try:
+            for item in store.list_evidence(nomination_id):
+                held = store.read_evidence(nomination_id, item.document_id)
+                if held is None:
+                    continue
+                try:
+                    _held_view(store, nomination_id, held)
+                except Exception as error:  # noqa: BLE001 - one page never stops the rest
+                    logger.warning(
+                        "Page %s of %s could not be read ahead: %s",
+                        item.document_id,
+                        nomination_id,
+                        type(error).__name__,
+                    )
+        except Exception as error:  # noqa: BLE001 - reading ahead never takes the server down
+            logger.warning(
+                "Pages of %s could not be read ahead: %s", nomination_id, type(error).__name__
+            )
+        finally:
+            _read_ahead_queue.task_done()
+
+
+def read_ahead(store: Store, nomination_ids: list[str]) -> None:
+    """Queue nominations whose pages should be read before anyone opens them."""
+    if not read_ahead_enabled() or not nomination_ids:
+        return
+    with _read_ahead_lock:
+        if not any(thread.is_alive() for thread in _read_ahead_threads):
+            worker = threading.Thread(target=_read_ahead_worker, name="read-ahead", daemon=True)
+            worker.start()
+            _read_ahead_threads[:] = [worker]
+        for nomination_id in nomination_ids:
+            if nomination_id not in _read_ahead_waiting:
+                _read_ahead_waiting.add(nomination_id)
+                _read_ahead_queue.put((store, nomination_id))
+
+
+def read_ahead_held(store: Store) -> int:
+    """Queue every nomination holding a page with no current reading. Returns how many."""
+    if not read_ahead_enabled():
+        return 0
+    waiting = store.nominations_needing_readings(reading_version())
+    read_ahead(store, waiting)
+    return len(waiting)
 
 # What /api/research/{document_id} needs to work a finding out again once a lookup
 # on this laptop has finished: the reading and the page text, held in memory per
@@ -701,6 +887,10 @@ def _printed_text(data: bytes) -> str:
     address is still built from the identifier. Never raises: a provenance card is
     an aid, and failing to render one must not fail the upload behind it.
     """
+    # A photograph has no text layer. Handed to the PDF reader it only logs "No /Root
+    # object!", on every open of the nomination that holds it.
+    if not data.startswith(MAGIC_BYTES["pdf"]):
+        return ""
     try:
         text, _ = read_pdf_text(data)
     except Exception:  # noqa: BLE001 - any read failure just means no printed link
@@ -1903,12 +2093,14 @@ def _assembled_evidence(
 ) -> list[dict[str, Any]]:
     """Assemble fresh, complete extractions for all held evidence documents.
 
-    Runs on a GET, so it writes nothing: not the evidence rows, whose document type
-    and issuer are what Stage A made of the page when it was attached and what the
-    learning corpus is written from at decision time, and not the extraction cache
-    (``_reader_view``). Where the fresh reading fails - a scan, with the model off
-    on this path - the reading stored with the draft stands, and only the dossier
-    and the pictures are added to it.
+    Runs on a GET, so it changes nothing a decision rests on: not the evidence rows'
+    document type and issuer, which are what Stage A made of the page when it was
+    attached and what the learning corpus is written from at decision time, and not
+    the extraction cache (``_reader_view``). The one thing it may write is its own
+    reading of a page, kept in that page's row so the page is not read again
+    (``_held_view``). Where the fresh reading fails - a scan, with the model off on
+    this path - the reading stored with the draft stands, and only the dossier and
+    the pictures are added to it.
     """
     held_evidence = store.list_evidence(nomination_id)
     if not held_evidence:
@@ -1925,7 +2117,7 @@ def _assembled_evidence(
         held = store.read_evidence(nomination_id, held_item.document_id)
         if held is None:
             continue
-        view = _reader_view(held.body, held.label)
+        view = _held_view(store, nomination_id, held)
         extraction = view.extraction
 
         existing = evidence_by_id.get(held.document_id, {})
@@ -2483,6 +2675,10 @@ def act_on_nomination(
         route_nomination(store, nomination_id)
     if request.action is Action.SUBMIT or session.role is Role.COMMITTEE:
         rebalance_routing(store)
+    # Its pages are read now, in the background, so the reviewer's first open finds
+    # each reading already kept rather than waiting for it.
+    if request.action is Action.SUBMIT:
+        read_ahead(store, [nomination_id])
     updated = store.get(nomination_id) or updated
 
     return {
@@ -2891,8 +3087,8 @@ def list_evidence(session: WorkflowSession, nomination_id: str) -> dict[str, Any
         }
         held_obj = store.read_evidence(nomination_id, item.document_id)
         if held_obj is not None:
-            # Read-only and model-free, like the nomination read (see _reader_view).
-            view = _reader_view(held_obj.body, held_obj.label)
+            # Model-free, like the nomination read (see _reader_view and _held_view).
+            view = _held_view(store, nomination_id, held_obj)
             doc_entry["document_type"] = view.extraction.document_type.value
             doc_entry["fields"] = [dict(row) for row in view.fields]
             doc_entry["visual_assets"] = view.visual_assets

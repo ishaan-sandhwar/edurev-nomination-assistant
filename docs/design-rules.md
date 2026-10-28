@@ -531,6 +531,12 @@ details** (date of birth, gender, category, parent's name and mobile, address, p
 reference) and the **photo and signature crops**. Keeping these was decided on 2026-09-22.
 Pinned by `tests/test_retention.py`, so changing it is a decision rather than an accident.
 
+While a page is held, the reviewer's reading of it is kept in the page's own row
+(`evidence.reading`, since 2026-10-28), so a page is read once instead of on the first open
+after every server start - which had cost a reviewer 1-5 s per PDF and 25 s per scan. It is
+made on the server from the page's bytes, never taken from a browser, is read again when the
+reading rules change, and is deleted with the row. Pinned by `tests/test_read_endpoints.py`.
+
 One caveat belongs beside it: permission from the University is not the same thing as
 compliance with India's Digital Personal Data Protection Act, 2023. A production deployment
 needs a stated retention period and a lawful purpose for these fields.

@@ -19,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
@@ -96,6 +96,21 @@ def document_id(data: bytes) -> str:
     return content_hash(data)[:DOCUMENT_ID_LENGTH]
 
 
+def reading_version() -> str:
+    """Which reading a page gets now: this schema, with or without the model reader."""
+    return f"{SCHEMA_DIGEST}-m" if model_read.enabled() else SCHEMA_DIGEST
+
+
+def extraction_to_json(extraction: Extraction) -> dict[str, Any]:
+    """An extraction as plain JSON, for a store that keeps it beside its page."""
+    return _to_json(extraction)
+
+
+def extraction_from_json(payload: dict[str, Any]) -> Extraction:
+    """An extraction kept by ``extraction_to_json``, with the route it was read by."""
+    return replace(_from_json(payload), route=ExtractionRoute(payload["route"]))
+
+
 class ExtractionCache:
     """Content-addressed store of extraction results."""
 
@@ -112,8 +127,7 @@ class ExtractionCache:
         for the other: switching the reader on must re-read a page the rules left
         short, not hand back the short reading.
         """
-        reader = "-m" if model_read.enabled() else ""
-        return self.directory / f"{digest}-{SCHEMA_DIGEST}{reader}.json"
+        return self.directory / f"{digest}-{reading_version()}.json"
 
     def get(self, data: bytes) -> Extraction | None:
         """Return the stored result for this exact file, or None."""

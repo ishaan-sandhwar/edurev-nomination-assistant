@@ -101,6 +101,17 @@ def rate_limits_off(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_reading_ahead(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No background thread reads a test's pages behind its back.
+
+    A real server reads a nomination's pages as soon as it is sent. In the suite that
+    thread would still be writing to a store a later test has swapped out.
+    tests/test_read_endpoints.py turns it on where the point is that it reads ahead.
+    """
+    monkeypatch.setenv("PORTAL_READ_AHEAD", "0")
+
+
+@pytest.fixture(autouse=True)
 def no_mooc_list(monkeypatch: pytest.MonkeyPatch) -> None:
     """The University's MOOC list is a gitignored file on the developer's machine.
 

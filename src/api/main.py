@@ -68,6 +68,7 @@ from src.mapping.corpus import CourseCorpus, load_corpus
 from src.mapping.retrieval import EmbeddingRetriever, Retriever, TfidfRetriever
 from src.schemas import Category
 from src.workflow import security_log
+from src.workflow.store import get_store
 
 # The app object is built at import time, so the environment is read first.
 load_env()
@@ -164,6 +165,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         started = time.perf_counter()
         if local_polish.warm():
             logger.info("Note rewriter ready in %.1fs.", time.perf_counter() - started)
+
+    # Pages held with no reading kept under the current reading rules - uploaded
+    # before a rules change, or before readings were kept at all - are read in the
+    # background now rather than on a reviewer's first click (portal.read_ahead).
+    queued = portal.read_ahead_held(get_store())
+    if queued:
+        logger.info("Reading ahead the pages of %d nomination(s).", queued)
 
     yield
 

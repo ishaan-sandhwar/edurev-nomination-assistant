@@ -197,6 +197,13 @@ CREATE TABLE IF NOT EXISTS evidence (
     -- moment the page and the decision are both in hand.
     document_type TEXT NOT NULL DEFAULT '',
     issuer        TEXT NOT NULL DEFAULT '',
+    -- A reviewer's reading of the page (src/api/portal.py, _held_view), kept so the
+    -- page is read once instead of on the first open after every server start - a
+    -- scan's OCR alone measured 25 s. Made on this server from the page's own bytes,
+    -- never taken from a browser, and deleted with the row. ``reading_version`` names
+    -- the reading rules it was made under; under any other rules it is read again.
+    reading         TEXT NOT NULL DEFAULT '',
+    reading_version TEXT NOT NULL DEFAULT '',
     added_at      TEXT NOT NULL,
     PRIMARY KEY (nomination_id, document_id)
 );
@@ -603,7 +610,7 @@ class Store:
             connection.execute(
                 "ALTER TABLE evidence ADD COLUMN credential_id TEXT NOT NULL DEFAULT ''"
             )
-        for column in ("document_type", "issuer"):
+        for column in ("document_type", "issuer", "reading", "reading_version"):
             if column not in in_evidence:
                 logger.info("Adding the %s column to an existing evidence table.", column)
                 connection.execute(
@@ -1453,7 +1460,9 @@ class Store:
                     credential_id = excluded.credential_id,
                     document_type = excluded.document_type,
                     issuer        = excluded.issuer,
-                    added_at      = excluded.added_at
+                    added_at      = excluded.added_at,
+                    reading         = '',
+                    reading_version = ''
                 """,
                 (
                     nomination_id,
@@ -1470,8 +1479,10 @@ class Store:
 
     def read_evidence(self, nomination_id: str, document_id: str) -> EvidenceFile | None:
         """One held document, or None once it has been purged."""
+        # Named columns, not *: a kept reading is tens of kilobytes the page never needs.
         row = self._connection.execute(
-            "SELECT * FROM evidence WHERE nomination_id = ? AND document_id = ?",
+            "SELECT document_id, media_type, label, body, added_at, credential_id"
+            " FROM evidence WHERE nomination_id = ? AND document_id = ?",
             (nomination_id, document_id),
         ).fetchone()
         if row is None:
@@ -1507,6 +1518,34 @@ class Store:
             )
             for row in rows
         ]
+
+    def kept_reading(self, nomination_id: str, document_id: str, version: str) -> str:
+        """The reading kept with one held page if it was made under ``version``, else ""."""
+        row = self._connection.execute(
+            "SELECT reading FROM evidence"
+            " WHERE nomination_id = ? AND document_id = ? AND reading_version = ?",
+            (nomination_id, document_id, version),
+        ).fetchone()
+        return row["reading"] if row else ""
+
+    def keep_reading(
+        self, nomination_id: str, document_id: str, version: str, reading: str
+    ) -> None:
+        """Keep a reading with its page. A page purged in the meantime stays purged."""
+        with self._connection as connection:
+            connection.execute(
+                "UPDATE evidence SET reading = ?, reading_version = ?"
+                " WHERE nomination_id = ? AND document_id = ?",
+                (reading, version, nomination_id, document_id),
+            )
+
+    def nominations_needing_readings(self, version: str) -> list[str]:
+        """Nominations holding a page with no reading kept under ``version``."""
+        rows = self._connection.execute(
+            "SELECT DISTINCT nomination_id FROM evidence WHERE reading_version != ?",
+            (version,),
+        ).fetchall()
+        return [row["nomination_id"] for row in rows]
 
     def purge_evidence(self, nomination_id: str) -> int:
         """Delete every document held against one nomination. Returns how many.

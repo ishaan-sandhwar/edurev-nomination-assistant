@@ -100,6 +100,7 @@ stated, and says so.
 | Open another student's nomination | 404, the same as one that does not exist; a run of them is logged. |
 | Call a reviewer's or the admin's route | 403, logged with the role and handle. |
 | Add a page after the Committee passed it | 409. Pages attach to drafts only; a returned nomination is reopened first. |
+| Plant a reading of a page for reviewers to see | No route takes one. The reading kept with a page is made by the server from the page's own bytes, read again if the rules change or the row is damaged, and deleted with the page. |
 | Two decisions at the same moment | Compare-and-set on the stage: one lands, the other is told the nomination changed. |
 | Thousands of drafts or pages | 40 open drafts per student, 20 pages per nomination, 200 MB per student. |
 | A photo pointing at an outside server (tracking pixel) or an SVG | 422. Only a JPEG data URI, re-encoded on save. |

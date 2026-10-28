@@ -1694,6 +1694,23 @@
 
       <div class="log">
         <div class="log__entry">
+          <div class="log__date">28 Oct 2026 (later)</div>
+          <p class="log__what">
+            <b>Opening a nomination no longer waits for its pages to be read again.</b> Every
+            time the server started, the first open of each nomination read its pages from
+            scratch on this laptop: 1 to 5 seconds for a PDF, and 25 seconds for a scanned photo,
+            because reading a scan means recognising its text. A server being developed restarts
+            whenever a file is saved, so the wait came back again and again. Each page&rsquo;s reading
+            is now kept with the page, in the same row, so a page is read once; the reading goes
+            when the page goes, at the decision. A nomination&rsquo;s pages are read in the
+            background the moment it is sent, and at start for any page that has no reading yet,
+            so even the first open is quick. Two people opening the same page at once now share one
+            reading instead of making two. Measured on a copy of the portal&rsquo;s data: an open
+            took 0.05 to 0.2 seconds once a page had been read, against up to 25 seconds before. A
+            photo is no longer handed to the PDF reader, which only filled the log with errors.
+          </p>
+        </div>
+        <div class="log__entry">
           <div class="log__date">28 Oct 2026</div>
           <p class="log__what">
             <b>A hold whose time is up is told to the student once, not on every page.</b> Once
