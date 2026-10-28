@@ -91,6 +91,7 @@ import { Overlay } from "../components/Overlay";
 import { SendCheck } from "../components/SendCheck";
 import { StudentStartHub } from "../components/StudentStartHub";
 import { documentTypeLabel } from "../plain";
+import { endedHoldsNotShown, rememberShown } from "../endedHolds";
 
 const RPL = "recognition_of_prior_learning";
 const GRADE_UP = "grade_upgradation";
@@ -257,6 +258,9 @@ export function StudentPortal({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [mine, setMine] = useState<NominationSummary[]>([]);
+  /* Holds whose deadline has passed, being said once in a box (see endedHolds.ts).
+     Empty once the student closes it. */
+  const [endedHolds, setEndedHolds] = useState<NominationSummary[]>([]);
   const [open, setOpen] = useState<NominationDetail | null>(null);
   /* Set when a submission was stopped because a document in the packet already
      backs an accepted nomination. Holds what the server said and which
@@ -340,11 +344,21 @@ export function StudentPortal({
   const refreshMine = useCallback(async () => {
     try {
       const fresh = (await listNominations()).nominations;
+      // A deadline passing changes nothing a reviewer wrote, so `ended` is part of
+      // the key: without it a student watching the page keeps an out-of-date nudge.
       setMine((prior) =>
-        changed(prior, fresh, (item) => `${item.id}:${item.stage}:${item.updated_at}`)
+        changed(prior, fresh, (item) => `${item.id}:${item.stage}:${item.updated_at}:${item.hold?.ended ?? ""}`)
           ? fresh
           : prior,
       );
+
+      // Remembered as shown when it is found, not when the box is closed: a student
+      // who signs out without closing it has still been told.
+      const ended = endedHoldsNotShown(fresh);
+      if (ended.length > 0) {
+        rememberShown(ended);
+        setEndedHolds((prior) => [...prior, ...ended.filter((item) => !prior.some((shown) => shown.id === item.id))]);
+      }
 
       // Seed the form from the most recent nomination that carries an identity,
       // so returning to the portal does not mean typing it all again.
@@ -1147,25 +1161,23 @@ export function StudentPortal({
 
       {/* The nudge. A reviewer put a nomination on hold because something is
           missing; the student is told what, and by when, wherever they are in the
-          portal - it is the one thing on it with a deadline. */}
+          portal - it is the one thing on it with a deadline. Once the deadline has
+          passed there is nothing left to add, so that is said once, in a box over
+          the page, rather than here on every page from then on. */}
       {mine
-        .filter((item) => item.stage === "on_hold" && item.hold)
+        .filter((item) => item.stage === "on_hold" && item.hold && !item.hold.ended)
         .map((item) => (
-          <div key={`nudge-${item.id}`} className={`nudge ${item.hold!.ended ? "nudge--ended" : ""}`} role="status">
+          <div key={`nudge-${item.id}`} className="nudge" role="status">
             <p className="nudge__title">
-              {item.hold!.ended
-                ? `The time to add to "${item.title}" ended on ${item.hold!.until_label}.`
-                : `Your Head of Department needs more before deciding "${item.title}".`}
+              {`Your Head of Department needs more before deciding "${item.title}".`}
             </p>
-            {!item.hold!.ended && <p className="nudge__asked">{item.hold!.asked}</p>}
+            <p className="nudge__asked">{item.hold!.asked}</p>
             <span className="nudge__when">
-              {item.hold!.ended
-                ? "Your Head of Department will decide what happens next."
-                : `Add it and send it back by ${item.hold!.until_label} - ${
-                    item.hold!.days_left < 1 ? "less than a day left" : `${Math.floor(item.hold!.days_left)} days left`
-                  }.`}
+              {`Add it and send it back by ${item.hold!.until_label} - ${
+                item.hold!.days_left < 1 ? "less than a day left" : `${Math.floor(item.hold!.days_left)} days left`
+              }.`}
             </span>
-            {!item.hold!.ended && open?.id !== item.id && (
+            {open?.id !== item.id && (
               <div className="actions">
                 <button
                   className="button button--primary"
@@ -1717,6 +1729,27 @@ export function StudentPortal({
         onSelectCategory={handleSelectCategory}
         read={startRead}
       />
+
+      {/* A hold whose deadline has passed, said once: at the first sign-in that
+          finds it. The nomination itself still says so under My nominations. */}
+      <Overlay
+        open={endedHolds.length > 0}
+        onClose={() => setEndedHolds([])}
+        title="The time to add has ended"
+        size="sm"
+        footer={
+          <button className="button button--primary" type="button" onClick={() => setEndedHolds([])}>
+            OK
+          </button>
+        }
+      >
+        {endedHolds.map((item) => (
+          <p className="lede" key={item.id}>
+            {`The time to add to "${item.title}" ended on ${item.hold?.until_label}.`}
+          </p>
+        ))}
+        <p className="lede">Your Head of Department will decide what happens next.</p>
+      </Overlay>
 
       {/* The student's own record: who they are, and the standing every rule
           reads. It opens from their name in the top bar, the way a profile does
