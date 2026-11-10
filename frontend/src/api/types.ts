@@ -599,6 +599,9 @@ export interface NominationSummary {
   /* What the Committee granted when it passed this on - the course and how much of
      it - with the line the Incharge reads. Null until then. */
   granted?: Grant | null;
+  /* Reviewers only: the CGPA the student stated, for the list. Null when none was
+     stated; absent on a student's own rows. */
+  stated_cgpa?: number | null;
 }
 
 /* How much of the course the Committee exempts (src/workflow/grant.py). */

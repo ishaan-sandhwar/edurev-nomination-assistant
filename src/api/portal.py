@@ -1398,7 +1398,17 @@ def _moves(record: Nomination, role: Role) -> list[str]:
 
 def _serialise(record: Nomination, role: Role) -> dict[str, Any]:
     """One nomination as the portal sees it, with the moves this role may make."""
+    # A reviewer's list shows the CGPA the student stated beside the name, as the
+    # Committee's own list in UMS does. It is the nomination's own figure, kept
+    # beside the payload so a list reads no payload (store._glance); a student's
+    # rows have no use for it and do not carry it.
+    stated = (
+        {"stated_cgpa": record.glance.get("cgpa")}
+        if role in (Role.COMMITTEE, Role.INCHARGE)
+        else {}
+    )
     return {
+        **stated,
         "id": record.id,
         "student_id": record.student_id,
         "stage": record.stage.value,

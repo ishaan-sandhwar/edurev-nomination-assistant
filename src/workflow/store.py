@@ -171,7 +171,11 @@ CREATE TABLE IF NOT EXISTS nominations (
     -- What the Standing Committee granted when it passed this on: the course and
     -- how much of it (src/workflow/grant.py). Cleared when the student sends it
     -- again, because a new round is decided afresh.
-    granted     TEXT NOT NULL DEFAULT '{}'
+    granted     TEXT NOT NULL DEFAULT '{}',
+    -- What a queue row shows of the payload, kept beside it so a list reads no
+    -- payload: today the CGPA the student stated (see ``_glance``). Rewritten
+    -- whenever the payload is.
+    glance      TEXT NOT NULL DEFAULT '{}'
 );
 
 -- Evidence held only while a nomination is live.
@@ -444,10 +448,13 @@ ROUTE_STATES = frozenset({"pool", "routing", "assigned", "waiting"})
 # Every column of a nomination but its prepared payload, which reads back as empty.
 # For lists that show no part of it: the payload is the eligibility, the packet and
 # every page's reading, tens of kilobytes a row, and a queue poll has no use for it.
+# The one figure a row does show is in ``glance``, written beside the payload:
+# reading it out of five hundred payloads took 19 ms a list against under 1 ms
+# (10 November 2026).
 LIST_COLUMNS = (
     "n.id, n.student_id, n.stage, n.category, n.title, '{}' AS payload, n.identity,"
     " n.reason, n.created_at, n.updated_at, n.assigned_to, n.route_state, n.routing,"
-    " n.hold_until, n.granted"
+    " n.hold_until, n.granted, n.glance"
 )
 
 # The answer when two people move the same nomination at the same moment, and the
@@ -481,6 +488,9 @@ class Nomination:
     # What the Committee granted when it passed this on (src/workflow/grant.py),
     # as Grant.to_json() keeps it. Empty until then.
     granted: dict[str, Any] = field(default_factory=dict)
+    # What a queue row shows of the payload (``_glance``): present on a row read
+    # for a list, where the payload itself is left out.
+    glance: dict[str, Any] = field(default_factory=dict)
 
     def hold_has_ended(self, now: datetime | None = None) -> bool:
         """Whether this nomination is on hold and its deadline has passed."""
@@ -595,12 +605,30 @@ class Store:
             ("routing", "'{}'"),
             ("hold_until", "''"),
             ("granted", "'{}'"),
+            ("glance", "'{}'"),
         ):
             if column not in present:
                 logger.info("Adding the %s column to an existing nominations table.", column)
                 connection.execute(
                     f"ALTER TABLE nominations ADD COLUMN {column} TEXT NOT NULL DEFAULT {default}"
                 )
+        if "glance" not in present:
+            # Once, for the nominations saved before the column existed: each row's
+            # figure is taken from its own payload, by the rule ``_glance`` keeps.
+            filled = 0
+            for row in connection.execute("SELECT id, payload FROM nominations").fetchall():
+                try:
+                    shown = _glance(json.loads(row["payload"] or "{}"))
+                except ValueError:
+                    continue
+                if shown:
+                    connection.execute(
+                        "UPDATE nominations SET glance = ? WHERE id = ?",
+                        (json.dumps(shown), row["id"]),
+                    )
+                    filled += 1
+            if filled:
+                logger.info("Kept the queue row's figure for %d existing nomination(s).", filled)
 
         in_evidence = {
             row["name"] for row in connection.execute("PRAGMA table_info(evidence)")
@@ -897,11 +925,12 @@ class Store:
             reason="",
             created_at=stamp,
             updated_at=stamp,
+            glance=_glance(payload),
         )
         self._connection.execute(
             "INSERT INTO nominations (id, student_id, stage, category, title, payload,"
-            " identity, reason, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " identity, reason, created_at, updated_at, glance)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 record.id,
                 record.student_id,
@@ -913,6 +942,7 @@ class Store:
                 "",
                 stamp,
                 stamp,
+                json.dumps(record.glance),
             ),
         )
         self._connection.commit()
@@ -943,10 +973,12 @@ class Store:
             # edit. A hold's deadline is checked in the same statement for the same
             # reason.
             changed = connection.execute(
-                "UPDATE nominations SET payload = ?, title = ?, identity = ?, updated_at = ?"
+                "UPDATE nominations SET payload = ?, glance = ?, title = ?, identity = ?,"
+                " updated_at = ?"
                 " WHERE id = ? AND stage = ? AND (stage != ? OR hold_until >= ?)",
                 (
                     json.dumps(payload),
+                    json.dumps(_glance(payload)),
                     title,
                     json.dumps(asdict(identity if identity is not None else record.identity)),
                     _now(),
@@ -2187,7 +2219,28 @@ def _to_nomination(row: sqlite3.Row) -> Nomination:
         routing=json.loads(row["routing"] or "{}"),
         hold_until=row["hold_until"] or "",
         granted=json.loads(row["granted"] or "{}"),
+        glance=json.loads(row["glance"] or "{}"),
     )
+
+
+# The highest a CGPA goes at this University; a figure outside 0 to this is not one.
+CGPA_SCALE = 10.0
+
+
+def _glance(payload: dict[str, Any]) -> dict[str, Any]:
+    """What a queue row shows of a prepared payload, small enough to keep beside it.
+
+    Today one figure: the CGPA the student stated, which the Committee's own list
+    in UMS shows beside each name. It is the payload's figure and nothing new - a
+    reviewer who can see the row can open the nomination and read the same number.
+    """
+    standing = payload.get("standing") if isinstance(payload, dict) else None
+    cgpa = standing.get("cgpa") if isinstance(standing, dict) else None
+    if isinstance(cgpa, bool) or not isinstance(cgpa, int | float):
+        return {}
+    if not 0 <= cgpa <= CGPA_SCALE:
+        return {}
+    return {"cgpa": round(float(cgpa), 2)}
 
 
 _store: Store | None = None
