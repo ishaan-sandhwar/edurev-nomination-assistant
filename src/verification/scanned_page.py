@@ -46,6 +46,7 @@ import numpy
 from PIL import Image
 
 from src.browser_loop import with_a_browser_loop
+from src.browser_slots import browser_slot
 from src.extraction.schema import Extraction
 from src.verification.capture import (
     MARK_COLOUR,
@@ -220,7 +221,7 @@ class PlaywrightScannerRenderer:
             return RenderedRecord("", "", error="the browser is not installed")
 
         try:
-            async with async_playwright() as driver:
+            async with browser_slot(), async_playwright() as driver:
                 # The headless shell, not full Chromium: its fake camera is the one
                 # proven against this page.
                 browser = await driver.chromium.launch(

@@ -10,8 +10,9 @@ by design rather than by accident:
 
 **Expensive.** A headless Chromium costs a second or two and a few hundred
 megabytes. So results are cached by issuer and identifier exactly as ``live.py``
-caches its own, one browser serves a whole packet, and the whole module is off
-unless ``VERIFICATION_BROWSER_CHECK`` is set.
+caches its own, a form is driven only inside one of the server's browser slots
+(``src/browser_slots.py``), and the whole module is off unless
+``VERIFICATION_BROWSER_CHECK`` is set.
 
 **Fragile, and safely so.** A recipe below is a CSS selector on somebody else's
 site. They change it without telling anyone, and the recipe silently stops
@@ -46,6 +47,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from src.browser_slots import BrowserBusy, browser_slot_sync
 from src.verification.issuers import Issuer, domain_of, is_registered_domain
 from src.verification.schema import CheckOutcome
 
@@ -308,7 +310,11 @@ def check_form(
     outcome, detail = _off_the_event_loop(
         _drive, recipe, issuer, identifier, candidate_name, names_the_holder
     )
-    _write_cache(issuer.key, identifier, outcome)
+    # A form that could not be reached - the site down, or every browser slot
+    # taken while a class uploads together - has said nothing, so it is not
+    # remembered: the next look tries again instead of repeating a bad moment.
+    if outcome is not CheckOutcome.UNREACHABLE:
+        _write_cache(issuer.key, identifier, outcome)
     return outcome, detail
 
 
@@ -353,7 +359,7 @@ def _drive(
     )
 
     try:
-        with _page(issuer) as page:
+        with browser_slot_sync(), _page(issuer) as page:
             page.goto(recipe.url, timeout=PAGE_TIMEOUT_MS, wait_until="domcontentloaded")
 
             field = page.locator(recipe.identifier_field).first
@@ -380,6 +386,14 @@ def _drive(
 
             region = page.locator(recipe.result_region).first if recipe.result_region else None
             text = region.inner_text() if region is not None else page.inner_text("body")
+    except BrowserBusy:
+        logger.info("Form check for %s not started: every browser slot was taken.", issuer.key)
+        return (
+            CheckOutcome.UNREACHABLE,
+            f"{issuer.name}'s verification form was not opened just now, because this "
+            "server was already running as many checks as it runs at once. That says "
+            "nothing about the document; checking again tries the form again.",
+        )
     except Exception as error:  # noqa: BLE001 - every browser failure reads alike
         logger.warning("Form check failed for %s: %s", issuer.key, type(error).__name__)
         return (

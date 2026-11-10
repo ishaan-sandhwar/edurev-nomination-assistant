@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from src.browser_loop import with_a_browser_loop
+from src.browser_slots import browser_slot
 from src.discovery.recipe import DiscoveredRecipe, RecipeKind
 from src.discovery.safety import host_of, on_domain, registrable_domain
 from src.discovery.synthesize import OTHER_WAY_IN, QUOTABLE, REVEAL_WORDS, has_identifier_field
@@ -308,7 +309,7 @@ class PlaywrightPortalBrowser:
             if feed is None:
                 return RunRead(final_url="", text="", error="the QR code could not be redrawn")
             try:
-                async with async_playwright() as driver:
+                async with browser_slot(), async_playwright() as driver:
                     browser = await driver.chromium.launch(
                         headless=True,
                         args=[
@@ -386,7 +387,7 @@ class PlaywrightPortalBrowser:
 
         domain = registrable_domain(host_of(url))
         try:
-            async with async_playwright() as driver:
+            async with browser_slot(), async_playwright() as driver:
                 browser = await driver.chromium.launch(headless=True)
                 try:
                     page = await self._guarded_page(browser, domain)
@@ -445,7 +446,7 @@ class PlaywrightPortalBrowser:
         start = recipe.start_url(certificate_id)
         domain = registrable_domain(host_of(recipe.portal_url))
         try:
-            async with async_playwright() as driver:
+            async with browser_slot(), async_playwright() as driver:
                 browser = await driver.chromium.launch(headless=True)
                 try:
                     page = await self._guarded_page(browser, domain)

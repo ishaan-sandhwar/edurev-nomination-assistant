@@ -51,6 +51,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from src.browser_loop import with_a_browser_loop
+from src.browser_slots import browser_slot
 from src.extraction.schema import Extraction
 from src.verification.issuers import ISSUERS, Issuer, domain_of, is_registered_domain
 from src.verification.router import _page_names_the_holder as names_the_holder
@@ -247,7 +248,7 @@ class PlaywrightRecordRenderer:
             return RenderedRecord("", "", error="the browser is not installed")
 
         try:
-            async with async_playwright() as driver:
+            async with browser_slot(), async_playwright() as driver:
                 browser = await _launch(driver)
                 try:
                     context = await browser.new_context(

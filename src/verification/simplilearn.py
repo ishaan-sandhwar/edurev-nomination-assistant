@@ -44,6 +44,7 @@ from enum import Enum
 from typing import Any, Protocol
 
 from src.browser_loop import with_a_browser_loop
+from src.browser_slots import browser_slot
 from src.discovery.safety import host_of, on_domain, registrable_domain
 from src.discovery.sandbox import control_identifier
 from src.extraction.schema import DocumentType, Extraction
@@ -124,7 +125,7 @@ class PlaywrightRenderer:
             return RenderedPage(url, "", "", error="the browser is not installed")
 
         try:
-            async with async_playwright() as driver:
+            async with browser_slot(), async_playwright() as driver:
                 browser = await driver.chromium.launch(headless=True)
                 try:
                     page = await browser.new_page()
