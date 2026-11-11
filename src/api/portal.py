@@ -88,6 +88,7 @@ from src.api.serialize import (
     to_json,
     verification_to_json,
 )
+from src.browser_slots import on_behalf_of
 from src.committee import note_style
 from src.committee.draft import draft_claim
 from src.committee.draft import to_json as draft_to_json
@@ -1008,7 +1009,24 @@ async def _read_upload(
 
     Shared by /api/extract and by a link given for a page a draft already holds, so a
     reading is made the same way whichever door the file came in by.
+
+    Every browser the reading starts is counted as this student's: the browsers are
+    few, and one account sending files in a loop takes its turn for them with
+    everybody else instead of keeping them all (src/browser_slots.py).
     """
+    with on_behalf_of(session.subject_id):
+        return await _read_one_file(session, data, filename, link, background, verify)
+
+
+async def _read_one_file(
+    session: Session,
+    data: bytes,
+    filename: str,
+    link: str,
+    background: BackgroundTasks,
+    verify: bool,
+) -> dict[str, Any]:
+    """The reading itself: the file parsed and read, then each verification route in turn."""
     given = (link.strip(),) if link.strip() else ()
 
     def read_the_page() -> tuple[Extraction, str, Any, DocumentVerification, tuple[str, str]]:

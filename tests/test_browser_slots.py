@@ -10,6 +10,14 @@ certificates together started one Chromium per student at the same moment.
 long is told the browser is busy and leaves the line; one whose caller goes away
 leaves it without being counted as refused.
 
+``TestPeopleTakeTurns`` - one account sending files in a loop does not keep the
+browsers: a free slot goes to whoever was given one longest ago. With one slot as
+with four; nobody's slot is left idle; nothing about a person outlives their checks.
+
+``TestWhoseCheckItIs`` - the mark that says whose check a browser is for reaches
+the place the browser starts: from an upload, across the thread a browser job or a
+search form runs on, and into a search that runs after the request has ended.
+
 ``TestTheSlotComesBack`` - after a failure, and after a job that overruns.
 
 ``TestThreadsAndLoopsShareIt`` - the search forms wait on worker threads and the
@@ -37,9 +45,11 @@ import pytest
 from src import browser_slots
 from src.browser_slots import (
     BrowserBusy,
+    BrowserSlots,
     browser_slot,
     browser_slot_sync,
     configured_slots,
+    on_behalf_of,
 )
 
 
@@ -181,6 +191,293 @@ class TestTheLine:
 
         asyncio.run(scene())
         assert gate.snapshot()["turned_away"] == 0
+
+
+class _Line:
+    """A line of checks driven by hand: who joined, and the order they started in."""
+
+    def __init__(self, slots: int) -> None:
+        self.gate = BrowserSlots(slots)
+        self.waiting: dict[int, str] = {}
+        self.running: dict[str, int] = {}
+        self.order: list[str] = []
+
+    def join(self, person: str, *names: str) -> None:
+        """These checks arrive, in this order, for this person; whoever can start does."""
+        for name in names:
+            self.waiting[self.gate.join(person)] = name
+        self._let_them_start()
+
+    def finish(self, name: str) -> None:
+        """This check's browser closes, and whoever can start now does."""
+        self.gate.finish(self.running.pop(name))
+        self._let_them_start()
+
+    def give_up(self, name: str) -> None:
+        """This check's patience runs out while it is still in line."""
+        ticket = next(ticket for ticket, waiting in self.waiting.items() if waiting == name)
+        del self.waiting[ticket]
+        self.gate.leave(ticket, turned_away=True)
+
+    def _let_them_start(self) -> None:
+        """Everybody in line asks, as the waiting checks do, until nobody else can start."""
+        progress = True
+        while progress:
+            progress = False
+            for ticket in list(self.waiting):
+                if self.gate.try_start(ticket):
+                    name = self.waiting.pop(ticket)
+                    self.running[name] = ticket
+                    self.order.append(name)
+                    progress = True
+
+
+class TestPeopleTakeTurns:
+    """A free slot goes to whoever was given a browser longest ago."""
+
+    def test_one_account_sending_many_files_does_not_keep_the_browsers(self) -> None:
+        line = _Line(slots=2)
+        line.join("student-a", "a1", "a2", "a3", "a4", "a5", "a6")
+        assert line.order == ["a1", "a2"]
+
+        line.join("student-b", "b1")  # arrives behind four of the first student's files
+        line.finish("a1")
+        assert line.order[-1] == "b1", "the second student waited behind a loop of uploads"
+
+        line.finish("a2")
+        assert line.order[-1] == "a3"  # and the first student is not shut out in turn
+
+        line.join("student-c", "c1")
+        line.finish("b1")
+        assert line.order[-1] == "c1"
+
+    def test_it_holds_with_a_single_slot(self) -> None:
+        """One slot is where a share of the slots would mean nothing at all."""
+        line = _Line(slots=1)
+        line.join("student-a", "a1", "a2", "a3", "a4", "a5")
+        line.join("student-b", "b1")
+        line.finish("a1")
+        assert line.order == ["a1", "b1"]
+        line.finish("b1")
+        assert line.order == ["a1", "b1", "a2"]
+
+    def test_two_people_with_many_files_alternate(self) -> None:
+        line = _Line(slots=1)
+        line.join("student-a", "a1", "a2", "a3")
+        line.join("student-b", "b1", "b2", "b3")
+        for _ in range(5):
+            line.finish(line.order[-1])
+        assert line.order == ["a1", "b1", "a2", "b2", "a3", "b3"]
+
+    def test_three_people_each_get_a_turn_before_anyone_gets_a_second(self) -> None:
+        line = _Line(slots=1)
+        line.join("student-a", "a1", "a2")
+        line.join("student-b", "b1", "b2")
+        line.join("student-c", "c1", "c2")
+        for _ in range(5):
+            line.finish(line.order[-1])
+        assert line.order == ["a1", "b1", "c1", "a2", "b2", "c2"]
+
+    def test_somebody_alone_in_the_line_gets_every_slot(self) -> None:
+        """Taking turns must never leave a browser idle while work waits for it."""
+        line = _Line(slots=3)
+        line.join("student-a", "a1", "a2", "a3", "a4", "a5")
+        assert line.order == ["a1", "a2", "a3"]
+        assert line.gate.snapshot()["running"] == 3
+        line.finish("a2")
+        assert line.order[-1] == "a4"
+        assert line.gate.snapshot()["running"] == 3
+
+    def test_one_persons_own_files_keep_their_order(self) -> None:
+        line = _Line(slots=1)
+        line.join("student-a", "a1", "a2", "a3", "a4")
+        for _ in range(3):
+            line.finish(line.order[-1])
+        assert line.order == ["a1", "a2", "a3", "a4"]
+
+    def test_work_that_is_nobodys_is_not_held_back(self) -> None:
+        """The Internal Team trying a method is not made to wait behind a loop of uploads."""
+        line = _Line(slots=1)
+        line.join("student-a", "a1", "a2", "a3")
+        line.join("", "team1", "team2")
+        line.finish("a1")
+        line.finish("team1")
+        line.finish("team2")
+        assert line.order == ["a1", "team1", "team2", "a2"]
+
+    def test_never_more_running_than_slots_however_the_turns_fall(self) -> None:
+        line = _Line(slots=2)
+        for number in range(6):
+            line.join(f"student-{number % 3}", f"check-{number}")
+        while line.running:
+            assert line.gate.snapshot()["running"] <= 2
+            line.finish(next(iter(line.running)))
+        counts = line.gate.snapshot()
+        assert counts["served"] == 6 and counts["most_running"] == 2
+        assert sorted(line.order) == sorted(f"check-{number}" for number in range(6))
+
+    def test_nothing_about_a_person_is_kept_once_their_checks_are_done(self) -> None:
+        line = _Line(slots=1)
+        line.join("student-a", "a1", "a2")
+        line.join("student-b", "b1")
+        assert line.gate._last_turn == {"student-a": 1}
+
+        line.give_up("b1")  # left the line without a turn: no trace of them
+        line.finish("a1")
+        line.finish("a2")
+        assert line.gate._last_turn == {}
+        assert line.gate._waiting == {} and line.gate._running == {}
+
+    def test_the_counts_name_nobody(self) -> None:
+        """What the measurement script and a log line may print is numbers only."""
+        line = _Line(slots=1)
+        line.join("student-a", "a1", "a2")
+        counts = line.gate.snapshot()
+        assert all(isinstance(value, int) for value in counts.values())
+        assert "student-a" not in repr(counts)
+
+    def test_a_second_student_is_not_stuck_behind_a_loop_of_uploads(self) -> None:
+        """The same thing through the slots a route holds, on a running event loop."""
+        browser_slots.reset(1)
+        order: list[str] = []
+
+        async def one_check(person: str, name: str) -> None:
+            with on_behalf_of(person):
+                async with browser_slot(patience=10):
+                    order.append(name)
+                    await asyncio.sleep(0.05)
+
+        async def scene() -> None:
+            looping = [
+                asyncio.create_task(one_check("student-a", f"a{number}")) for number in range(6)
+            ]
+            await asyncio.sleep(0.01)  # the first file's browser is open; five more wait
+            other = asyncio.create_task(one_check("student-b", "b"))
+            await asyncio.gather(*looping, other)
+
+        asyncio.run(scene())
+        assert order[0] == "a0"
+        assert order[1] == "b", f"the second student started {order.index('b') + 1}th: {order}"
+        assert len(order) == 7
+
+
+class TestWhoseCheckItIs:
+    """The mark set where a file is read is still set where its browser starts."""
+
+    def test_the_mark_ends_with_the_block_that_set_it(self) -> None:
+        assert browser_slots._on_behalf_of.get() == ""
+        with on_behalf_of("student-a"):
+            assert browser_slots._on_behalf_of.get() == "student-a"
+            with on_behalf_of("student-b"):
+                assert browser_slots._on_behalf_of.get() == "student-b"
+            assert browser_slots._on_behalf_of.get() == "student-a"
+        assert browser_slots._on_behalf_of.get() == ""
+
+    def test_it_ends_when_the_reading_fails_too(self) -> None:
+        with pytest.raises(RuntimeError), on_behalf_of("student-a"):
+            raise RuntimeError("an unreadable file")
+        assert browser_slots._on_behalf_of.get() == ""
+
+    def test_a_check_joins_the_line_as_the_person_it_is_for(self, fresh_slots) -> None:
+        async def scene() -> list[str]:
+            with on_behalf_of("student-a"):
+                async with browser_slot():
+                    return list(fresh_slots._running.values())
+
+        assert asyncio.run(scene()) == ["student-a"]
+
+    def test_it_crosses_to_the_thread_a_browser_job_runs_on(
+        self, fresh_slots, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Under ``uvicorn --reload`` on Windows the browser runs on a thread of its own."""
+        from src.browser_loop import run_browser_work
+
+        monkeypatch.setattr("src.browser_loop.starts_subprocesses", lambda loop: False)
+
+        async def a_page_capture() -> tuple[list[str], str]:
+            async with browser_slot():
+                return list(fresh_slots._running.values()), threading.current_thread().name
+
+        async def scene() -> tuple[list[str], str]:
+            with on_behalf_of("student-a"):
+                return await run_browser_work(a_page_capture)
+
+        people, thread = asyncio.run(scene())
+        assert thread != threading.current_thread().name, "the work did not change thread"
+        assert people == ["student-a"]
+
+    def test_it_crosses_to_the_thread_a_search_form_runs_on(self, fresh_slots) -> None:
+        from src.verification import browser
+
+        def a_search_form() -> tuple[list[str], str]:
+            with browser_slot_sync():
+                return list(fresh_slots._running.values()), threading.current_thread().name
+
+        async def scene() -> tuple[list[str], str]:
+            with on_behalf_of("student-a"):
+                return browser._off_the_event_loop(a_search_form)
+
+        people, thread = asyncio.run(scene())
+        assert thread != threading.current_thread().name, "the form ran on the event loop's thread"
+        assert people == ["student-a"]
+
+    def test_an_upload_marks_every_route_with_the_student_who_sent_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Both doors: the routes awaited on the event loop and the one run on a worker thread."""
+        from fastapi.testclient import TestClient
+
+        from src.api import portal
+        from src.api.main import app
+        from tests.sealing import subject_of
+        from tests.test_evidence import unique_certificate
+        from tests.test_portal import sign_in
+
+        seen: dict[str, str] = {}
+
+        async def the_capture_stage(verification, read, earlier=None):
+            seen["awaited"] = browser_slots._on_behalf_of.get()
+            return verification
+
+        def the_form_stage(verification, read):
+            seen["worker thread"] = browser_slots._on_behalf_of.get()
+            return verification
+
+        monkeypatch.setattr(portal, "capture_issuer_page", the_capture_stage)
+        monkeypatch.setattr(portal, "route_check", the_form_stage)
+
+        client = TestClient(app)
+        student = sign_in(client, "student", "anon-slots-1")
+        response = client.post(
+            "/api/extract",
+            files={"file": ("certificate.pdf", unique_certificate("900000201"), "application/pdf")},
+            headers=student,
+        )
+        assert response.status_code == 200, response.text
+        handle = subject_of(client, student)
+        assert handle
+        assert seen == {"awaited": handle, "worker thread": handle}
+
+    def test_a_search_started_after_the_request_is_the_students_too(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A background run begins once the upload's own mark has ended."""
+        from src.discovery import use
+
+        seen: list[str] = []
+
+        async def a_run(*args, **kwargs):
+            seen.append(browser_slots._on_behalf_of.get())
+            return {"status": "nothing_found", "notes": []}
+
+        monkeypatch.setattr("src.discovery.graph.discover", a_run)
+        assert browser_slots._on_behalf_of.get() == ""
+        asyncio.run(
+            use.discover_in_background(
+                "Example Academy", "EX-1", "A Student", None, "anon-slots-2", "7a1c"
+            )
+        )
+        assert seen == ["anon-slots-2"]
 
 
 class TestTheSlotComesBack:

@@ -35,6 +35,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
+from src.browser_slots import on_behalf_of
 from src.discovery import store
 from src.discovery.page import PlaywrightPortalBrowser, PortalBrowser
 from src.discovery.safety import host_of, on_domain, registrable_domain
@@ -433,7 +434,12 @@ async def discover_for_document(
         printed = {"printed_url": printed_url} if printed_url else {}
         if qr_payload:
             printed["qr_payload"] = qr_payload
-        final = dict(await discover(issuer_name, certificate_id, candidate_name, qr_url, **printed))
+        # The browsers a run opens are this student's, as an upload's are: a run in
+        # the background starts after the request that marked itself has ended.
+        with on_behalf_of(student_id):
+            final = dict(
+                await discover(issuer_name, certificate_id, candidate_name, qr_url, **printed)
+            )
         logger.info("Discovery for an unknown issuer ended: %s", final.get("status"))
 
         # A picture for the reviewer only of the issuer's answer for THIS certificate's

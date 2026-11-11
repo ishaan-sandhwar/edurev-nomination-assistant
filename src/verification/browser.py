@@ -38,6 +38,7 @@ same page and read the same thing.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 import os
@@ -337,8 +338,12 @@ def _off_the_event_loop(work: Any, *args: Any) -> tuple[CheckOutcome, str]:
     except RuntimeError:
         return work(*args)  # no loop on this thread; run it here
 
+    # With a copy of this thread's context: the form is still the check of whoever's
+    # upload asked for it, which decides its place in the line for a browser
+    # (src/browser_slots.py). A thread started bare would begin with none.
+    context = contextvars.copy_context()
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="form-check") as pool:
-        return pool.submit(work, *args).result()
+        return pool.submit(context.run, work, *args).result()
 
 
 def _drive(

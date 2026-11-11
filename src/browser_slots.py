@@ -1,4 +1,4 @@
-"""How many headless browsers this server runs at once.
+"""How many headless browsers this server runs at once, and whose turn it is.
 
 Every browser route starts a Chromium of its own - the issuer's page pictured
 (``verification/capture.py``), a scanner page shown a QR code
@@ -12,16 +12,26 @@ Until 10 November 2026 nothing counted them. Uploads are read four at a time
 (``src/api/portal.py``, ``UPLOAD_SLOTS``), but the browser stage runs after that
 slot is given back, so a class uploading certificates together started one
 Chromium per student at the same moment. Measured on the development laptop
-(``scripts/measure_browser_slots.py``, 16 logical processors, 16 GB): each one
-holds a few hundred megabytes while its page is open, and past the number of
-processor cores every page loads slower than it would have alone - so the checks
-finish later *and* the portal beside them stalls.
+(``scripts/measure_browser_slots.py``, 16 logical processors, 4.7 GB free): one
+check holds about 0.45 GB that nothing else shares. Eight at once took 3.1 GB,
+kept the processors at 84% and lost a browser; twenty-four at once would have
+needed about 8 GB. With four slots the same twenty-four finish in 18.5 s inside
+1.7 GB, and each check takes 2.5 s instead of 4.6 s.
 
 So a browser is started only inside a slot:
 
 * at most ``VERIFICATION_BROWSER_SLOTS`` run at once (four unless set);
-* the rest wait in the order they arrived, on the event loop, holding no worker
-  thread - the same shape as an upload waiting for a reading slot;
+* the rest wait on the event loop, holding no worker thread - the same shape as
+  an upload waiting for a reading slot;
+* **people take turns.** Uploads are limited to thirty a minute for each network
+  address (``src/api/hardening.py``), which is more than four slots can serve, so
+  in a plain first-come line one account sending files in a loop would keep every
+  browser for itself and everybody behind it would give up. A check is made on
+  somebody's behalf (``on_behalf_of``, set where an upload is read), and a free
+  slot goes to the person in line who was given a browser longest ago - first of
+  all to one who has had none. Between two alike it goes to the earlier arrival,
+  so one person's own files keep their order, and somebody alone in the line
+  still gets every slot: none is left idle while work waits for it;
 * a check that has waited ``PATIENCE_SECONDS`` gives up with ``BrowserBusy``. Every
   browser route already treats a browser that could not be driven as "nothing
   learned": no tier is lowered, no record is reported missing, and the Verify
@@ -41,9 +51,9 @@ import logging
 import os
 import threading
 import time
-from collections import deque
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +73,15 @@ QUICK_PATIENCE_SECONDS = 3.0
 JOB_SECONDS = 120.0
 POLL_SECONDS = 0.1
 
+# Whose check this is: the student whose file is being read. Set where an upload is
+# read (src/api/portal.py) and where the issuer search runs for one
+# (src/discovery/use.py), and carried to wherever the browser is started - across
+# the thread a browser job may run on, which is handed a copy of the context
+# (src/browser_loop.py, verification/browser.py). Empty for work that is nobody's
+# in particular - the Internal Team trying a method - which counts as somebody who
+# has had no turn yet.
+_on_behalf_of: ContextVar[str] = ContextVar("browser_check_on_behalf_of", default="")
+
 
 class BrowserBusy(RuntimeError):
     """Every browser slot stayed taken for as long as this check could wait."""
@@ -81,8 +100,22 @@ def configured_slots() -> int:
     return max(1, min(MAX_SLOTS, wanted))
 
 
+@contextmanager
+def on_behalf_of(person: str) -> Iterator[None]:
+    """Mark the browser checks started inside the block as this person's.
+
+    ``person`` is the handle a session carries, never a name: it is compared with
+    other handles to share the slots out and is written nowhere.
+    """
+    token = _on_behalf_of.set(person or "")
+    try:
+        yield
+    finally:
+        _on_behalf_of.reset(token)
+
+
 class BrowserSlots:
-    """Counts the browsers running and keeps the ones waiting in arrival order.
+    """Counts the browsers running and decides which waiting check starts next.
 
     Plain threads-and-a-lock state, because the checks that share it do not share
     an event loop: under ``uvicorn --reload`` on Windows each browser job runs on
@@ -93,54 +126,91 @@ class BrowserSlots:
     def __init__(self, slots: int) -> None:
         self.slots = max(1, slots)
         self._lock = threading.Lock()
-        self._running = 0
-        self._waiting: deque[int] = deque()
         self._tickets = itertools.count(1)
+        # Waiting tickets in arrival order (a dict keeps it), each with its person.
+        self._waiting: dict[int, str] = {}
+        # Tickets whose browser is running, each with its person.
+        self._running: dict[int, str] = {}
+        # When each person was last given a browser, counted in browsers started.
+        # Kept only while something of theirs runs or waits, so it holds a handful
+        # of handles at most and none once the line is empty.
+        self._turns = itertools.count(1)
+        self._last_turn: dict[str, int] = {}
         self._served = 0
         self._turned_away = 0
         self._most_running = 0
         self._most_waiting = 0
 
-    def join(self) -> int:
+    def join(self, person: str = "") -> int:
         """Take a place at the back of the line and return its ticket."""
         with self._lock:
             ticket = next(self._tickets)
-            self._waiting.append(ticket)
+            self._waiting[ticket] = person
             self._most_waiting = max(self._most_waiting, len(self._waiting))
             return ticket
 
+    def _next_in_line(self) -> int | None:
+        """The ticket that starts when a slot is free: called with the lock held.
+
+        The one whose person was given a browser longest ago, and the earlier
+        arrival between two alike. A person with nothing running and nothing else
+        waiting has no turn on record, which reads as "longest ago of all".
+        """
+        chosen: int | None = None
+        chosen_turn = 0
+        for ticket, person in self._waiting.items():
+            turn = self._last_turn.get(person, 0)
+            if chosen is None or turn < chosen_turn:
+                chosen, chosen_turn = ticket, turn
+            if chosen_turn == 0:
+                break  # nobody is ahead of the first arrival that has had no turn
+        return chosen
+
+    def _forget_if_gone(self, person: str) -> None:
+        """Drop a person's turn once nothing of theirs runs or waits: lock held."""
+        if person not in self._last_turn:
+            return
+        if person in self._running.values() or person in self._waiting.values():
+            return
+        del self._last_turn[person]
+
     def try_start(self, ticket: int) -> bool:
-        """Start this ticket's browser if a slot is free and nobody arrived before it."""
+        """Start this ticket's browser if a slot is free and it is this ticket's turn."""
         with self._lock:
-            if self._running >= self.slots or not self._waiting or self._waiting[0] != ticket:
+            if len(self._running) >= self.slots or self._next_in_line() != ticket:
                 return False
-            self._waiting.popleft()
-            self._running += 1
-            self._most_running = max(self._most_running, self._running)
+            person = self._waiting.pop(ticket)
+            self._running[ticket] = person
+            if person:
+                self._last_turn[person] = next(self._turns)
+            self._most_running = max(self._most_running, len(self._running))
             return True
 
     def leave(self, ticket: int, *, turned_away: bool) -> None:
         """Step out of the line without having started: patience ran out, or the caller went."""
         with self._lock:
-            try:
-                self._waiting.remove(ticket)
-            except ValueError:
+            person = self._waiting.pop(ticket, None)
+            if person is None:
                 return
             if turned_away:
                 self._turned_away += 1
+            self._forget_if_gone(person)
 
-    def finish(self) -> None:
+    def finish(self, ticket: int) -> None:
         """Give a slot back once its browser has closed."""
         with self._lock:
-            self._running = max(0, self._running - 1)
+            person = self._running.pop(ticket, None)
+            if person is None:
+                return
             self._served += 1
+            self._forget_if_gone(person)
 
     def snapshot(self) -> dict[str, int]:
-        """The counts as they stand: for the health line, the measurement script and tests."""
+        """The counts as they stand: for the measurement script and tests. No person is in it."""
         with self._lock:
             return {
                 "slots": self.slots,
-                "running": self._running,
+                "running": len(self._running),
                 "waiting": len(self._waiting),
                 "served": self._served,
                 "turned_away": self._turned_away,
@@ -197,7 +267,7 @@ async def browser_slot(
     patience = PATIENCE_SECONDS if patience is None else patience
     job_seconds = JOB_SECONDS if job_seconds is None else job_seconds
     gate = browser_slots()
-    ticket = gate.join()
+    ticket = gate.join(_on_behalf_of.get())
     started = time.monotonic()
     try:
         while not gate.try_start(ticket):
@@ -224,7 +294,7 @@ async def browser_slot(
         async with asyncio.timeout(job_seconds):
             yield
     finally:
-        gate.finish()
+        gate.finish(ticket)
 
 
 @contextmanager
@@ -236,7 +306,7 @@ def browser_slot_sync(patience: float | None = None) -> Iterator[None]:
     """
     patience = QUICK_PATIENCE_SECONDS if patience is None else patience
     gate = browser_slots()
-    ticket = gate.join()
+    ticket = gate.join(_on_behalf_of.get())
     started = time.monotonic()
     try:
         while not gate.try_start(ticket):
@@ -254,7 +324,7 @@ def browser_slot_sync(patience: float | None = None) -> Iterator[None]:
     try:
         yield
     finally:
-        gate.finish()
+        gate.finish(ticket)
 
 
 __all__ = [
@@ -269,6 +339,7 @@ __all__ = [
     "browser_slot_sync",
     "browser_slots",
     "configured_slots",
+    "on_behalf_of",
     "reset",
     "snapshot",
 ]

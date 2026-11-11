@@ -38,6 +38,7 @@ browser from inside an async request.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import functools
 import logging
 import sys
@@ -73,8 +74,15 @@ async def run_browser_work(
         "%s cannot start a subprocess; running the browser on a thread of its own",
         type(loop).__name__,
     )
+    # A thread starts with an empty context, so it is handed a copy of this one:
+    # what the request set - whose check this browser is for, which decides its
+    # place in the line (src/browser_slots.py) - has to be the same on a reloading
+    # development server as on the deployed one, where no thread is made at all.
+    context = contextvars.copy_context()
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="browser-loop") as pool:
-        return await loop.run_in_executor(pool, _on_a_loop_of_its_own, work, args, kwargs)
+        return await loop.run_in_executor(
+            pool, context.run, _on_a_loop_of_its_own, work, args, kwargs
+        )
 
 
 def _on_a_loop_of_its_own(
