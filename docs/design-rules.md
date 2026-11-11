@@ -285,9 +285,10 @@ and a list of guesses beside their decision was of no use to them (the student's
 already dropped it on 26 September). Stage C still runs and is still measured for the report;
 nothing on a reviewer's screen shows its ranking.
 
-What the Committee decides is recorded instead: on "Pass to the Category Incharge" the member
-picks how much (whole course / every CA / some CAs, with which ones / not a course or CA
-benefit) and types the course (`src/workflow/grant.py`, `POST /api/nominations/{id}/actions`
+What the Committee decides is recorded instead: on "Recommend" - the Committee's pass to the
+Category Incharge, named since 10 November 2026 as the Committee's own screen in UMS names
+it - the member picks how much (whole course / every CA / some CAs, with which ones / not a
+course or CA benefit) and types the course (`src/workflow/grant.py`, `POST /api/nominations/{id}/actions`
 with `grant`, refused on every other move). It is kept on the nomination, said in the same
 move's history line, shown to the Incharge under the claim, cleared when the student sends the
 nomination again, and carried into the decision sheet's "Course" and "Exempted" columns for an
@@ -388,6 +389,38 @@ own words come back, tidied, with the reason - if it drops a number or a web add
 reviewer wrote, adds a number they did not write, or calls a document fake or genuine
 (rule 2). Quick reasons, and the packet's own missing documents as "add this" items, are one
 tap each.
+
+### The reviewers' desk: a list, then one nomination (10 November 2026)
+
+The Standing Committee already works from a list in UMS: one row a student, with the
+reference, registration number, name and CGPA, the days waited and a button to open it,
+then a box with **Recommend** and **Not recommend**. The author's ask was to make this
+portal easier and faster than that screen, not different from it. So a reviewer's page is
+two states of one page (`frontend/src/portals/Worklist.tsx`, `ReviewPortal.tsx`):
+
+- **The list**, the whole width. A row carries the reference, the student and registration
+  number, the CGPA the student stated (kept beside the payload in `nominations.glance`, so a
+  list still reads no payload), what is claimed, and how long it has waited. Three piles with
+  their counts - to decide, on hold, done - and all of them together; it opens on what waits
+  for this desk, oldest first. A hold past its deadline is this desk's again and says so.
+  One search box covers name, number, reference and claim, on this list only. An Incharge's
+  row carries what the Committee granted. A phone shows each row as a card.
+- **One nomination**, under a bar that stays in place as the page scrolls: the way back,
+  previous and next, History, and a button for each move this desk may make. A press opens
+  the confirmation already on that move, with the keyboard in the first thing it needs and
+  the confirm button always in view. Once it is confirmed, the next nomination that waits
+  opens by itself, and the last one returns to the list. Checked on a copy of the portal's
+  data: a hold is three presses and a few typed words, a recommendation three presses, and
+  neither goes back to the list.
+
+The Committee's moves are named as its own screen names them - Recommend, Not recommend,
+Hold, Return. The server's moves and what each does are unchanged (`approve`, `reject`,
+`hold`, `return`), each is still confirmed by the person who makes it (rule 6), and under
+the chosen move one line says where the nomination goes and what the student is told. A row
+says nothing about a document: where a file needs a second look is said on the open
+nomination, beside the file (rule 8). The list a reviewer sees is still the server's answer
+and the buttons are still drawn from the moves the server allows that account - the page
+filters and orders rows, and decides nothing about reach.
 
 ### The oversight desks: analytics, reports and the assistant (25 September 2026)
 
@@ -675,6 +708,41 @@ two students a minute at full quality; past that, an upload waits at most a minu
 reading slot and is then asked to try again, and the note and title fall back to the
 student's words and the plain template. Everything else stays answering. More GPU, or a
 model server that batches requests, is what raises it - not more web processes.
+
+### Capacity - browsers for the issuers' pages (measured 10 November 2026)
+
+Every browser route starts a Chromium of its own, so a page opened for one student's
+certificate shares no process, cookie or cache with a page opened for another's. Nothing
+counted them: the four upload slots cover reading a file, and the browser stage runs after
+that slot is given back, so a class uploading certificates together started one browser for
+each student at the same moment. `scripts/measure_browser_slots.py` starts N checks together
+against a page served from the same machine (no request leaves it), on the development
+laptop with 16 logical processors and 4.7-4.9 GB free:
+
+| Checks arriving together | Browsers at once | All answered in | One check, once it has a browser | Memory only the browsers hold | Processors |
+|---|---|---|---|---|---|
+| 8 | 8 - not counted, as it was | 5.1 s | 4.6 s | 3.1 GB | 84%; a second run lost one browser |
+| 8 | 4 | 6.3 s | 2.6 s | 1.9 GB | 53% |
+| 24 | 24 - not counted, as it was | not run: about 8.2 GB needed | - | - | - |
+| 24 | 6 | 15.2 s | 3.0 s | 2.3 GB | 87% |
+| 24 | 4 | 18.5 s | 2.5 s | 1.7 GB | 65% |
+| 24 | 3 | 22.4 s | 2.3 s | 1.3 GB | 54% |
+
+So a browser starts only inside a slot (`src/browser_slots.py`, `VERIFICATION_BROWSER_SLOTS`,
+four unless set, for each server process). The rest wait on the event loop holding no worker
+thread. One that waits a minute gives up, and a job is cut off after two minutes; every route
+already reads a browser that could not be driven as nothing learned - no tier lowered, no
+record reported missing - and the Verify button tries again (§2 rule 2). A search form that
+could not be reached is no longer remembered as that issuer's answer.
+
+**People take turns for the browsers.** Uploads are limited to thirty a minute for each
+network address, which is more than four browsers can serve, so in a first-come line one
+account sending files in a loop would keep every browser and everybody behind it would give
+up. Each check is counted as the student's whose file is being read - a handle held in memory
+while their checks run or wait, never written - and a free slot goes to the person in line who
+was given a browser longest ago, first of all to one who has had none. Somebody alone in the
+line still gets every slot, and one person's own files keep their order. The Internal Team
+trying a method counts as somebody who has had no turn.
 
 ---
 

@@ -145,10 +145,12 @@ Infosys nomination.]**
 >
 > Most points are already settled by the system — for this certificate, the issuer
 > confirmed it and the name matches the record. The committee ticks whatever the system
-> could not settle, writes a short note, and clicks "Pass to the Category Incharge".
-> The system asks for a confirmation. Nothing moves by itself.
+> could not settle and clicks "Recommend" - the word the Committee's own screen in UMS
+> uses - which sends it to the Category Incharge with what the Committee grants.
+> The system asks for a confirmation. Nothing moves by itself, and the next nomination
+> that waits opens on its own.
 
-**[Tick any point still open, write a note, Pass to the Category Incharge, confirm.]**
+**[Tick any point still open, press Recommend, pick what is granted, confirm.]**
 
 ## 9. The Category Incharge — 1 minute
 

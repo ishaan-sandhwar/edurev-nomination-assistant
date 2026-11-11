@@ -256,7 +256,7 @@ Sign in three times, in three browser profiles or windows, to walk the chain:
 | Sign in as | You get | You can |
 |---|---|---|
 | Student | Prepare, upload evidence, drafts | Save a draft, confirm and submit, reopen a returned one |
-| Head of Department (Standing Committee) | The submitted queue | Pass to the Category Incharge, or return with a reason |
+| Head of Department (Standing Committee) | The list of nominations sent to them | Recommend to the Category Incharge, hold for a missing document, return with a reason, or not recommend |
 | Category Incharge | Only what the Committee passed on, in the one category they hold | Accept, reject, or return with a reason; download the decision sheet |
 | Head of School | A page of their own; the oversight portal is built next | Nothing in the nomination workflow |
 | Internal Team | The benefit catalogue, verification methods, people and access | Add, update and remove benefits; approve discovered methods; add people, reset passwords, disable accounts |
