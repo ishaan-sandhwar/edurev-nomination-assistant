@@ -8,10 +8,11 @@
  *
  * The list floats over the queue rather than opening inside it, so nothing under
  * the button moves. It is fixed to the window and placed against the button when
- * it opens, when anything scrolls and when the window changes size: the queue
- * scrolls inside its own box, which would clip anything positioned inside it. It
- * stays in the page's order right after the button, so Tab walks into it and on
- * out of it, and leaving it closes it.
+ * it opens, when anything scrolls and when the window changes size: the table
+ * under it scrolls sideways inside its own box on a narrow screen, and a box
+ * that scrolls clips anything positioned inside it. It stays in the page's order
+ * right after the button, so Tab walks into it and on out of it, and leaving it
+ * closes it.
  */
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";

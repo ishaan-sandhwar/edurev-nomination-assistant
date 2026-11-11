@@ -155,7 +155,7 @@ export function Checks({
         <InfoButton
           title="About these ticks"
           text={[
-            "A tick records that you looked, with your name and the time. It decides nothing and grants nothing - only the Decide button moves this nomination.",
+            "A tick records that you looked, with your name and the time. It decides nothing and grants nothing - only a decision you confirm from the bar at the top moves this nomination.",
             automatic > 0
               ? `${automatic === 1 ? "One line" : `${automatic} lines`} have no box: they were checked against the record for you.`
               : "",

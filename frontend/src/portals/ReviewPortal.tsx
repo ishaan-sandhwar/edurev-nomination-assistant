@@ -9,10 +9,18 @@
  * one place — the transition table — rather than restated here where it could
  * drift.
  *
- * The queue itself is the server's answer too. A nomination the Committee
+ * The list itself is the server's answer too. A nomination the Committee
  * returned is not in an Incharge list because the query does not select it, and
  * neither is one in another Incharge category — not because this component
  * filters either out afterwards.
+ *
+ * Two states of one page (10 November 2026). With nothing open it is the list,
+ * the whole width of it: the Committee already works from a list in UMS, and a
+ * list beside an empty pane was a third of the screen doing the work of all of
+ * it. With a nomination open it is that nomination, under a bar that holds the
+ * way back, the step to the next one and the moves this desk may make. A
+ * decision moves on to the next nomination that waits, so a desk works down its
+ * list without returning to it.
  *
  * The Incharge desk is the last one, so it is the desk that has somewhere to send
  * the result: Examination updates a grade, Attendance applies a bonus, and
@@ -24,9 +32,7 @@
  * and design rules §2 rule 7 asks for remediation rather than discouragement.
  */
 
-import { ShareBar } from "../components/Charts";
-import { OUTCOME_SEGMENTS, outcomeCounts } from "../components/chartKit";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Overlay } from "../components/Overlay";
 import { CategoryFilter } from "../components/CategoryFilter";
 import type { CategoryCount } from "../components/CategoryFilter";
@@ -48,8 +54,7 @@ import type {
   NominationDetail,
   NominationSummary,
   PrepareResponse,
-  Role,
-  Stage,
+  WorkflowAction,
 } from "../api/types";
 import { DocumentPacket, RecordEvidence } from "../components/Panels";
 import { OTHER_DOCUMENT } from "../extraDocument";
@@ -59,22 +64,17 @@ import { Readings } from "./Readings";
 import { changed, useLatest, usePoll } from "../usePoll";
 import { IdentityPanel } from "./Identity";
 import { RecordMatchPanel } from "../components/RecordMatch";
-import { History, PassedBy, StageBadge, whenMoment } from "./Shared";
-import { STAGE_SIGN } from "../components/chartKit";
+import { History, PassedBy, StageBadge } from "./Shared";
 import { JourneyStepper } from "../components/JourneyStepper";
 import { HodProfileEditor } from "./HodProfile";
 import { AnalyticsPortal } from "./Analytics";
 import { Decision } from "./Decision";
-import type { RoutingSummary } from "../api/types";
+import { MOVE_LABEL, movesFor } from "./decisionKit";
+import type { ReviewRole } from "./decisionKit";
+import { Worklist } from "./Worklist";
+import { arrange, countPiles, matches, pileOf, timeLeft } from "./worklistKit";
+import type { WorklistView } from "./worklistKit";
 import { spokenCategory } from "../plain";
-
-/* A queue row's one-line answer to "why is this mine": the student is theirs, or
-   the claim is in a domain they cover. Nothing for a nomination in the pool. */
-function routeLabel(routing: RoutingSummary | null | undefined): string | null {
-  if (!routing || routing.state !== "assigned") return null;
-  if (routing.own_hod) return routing.kind === "admin" ? "Your student · document" : "Your student";
-  return routing.domain_label || null;
-}
 
 /* The categories a Committee member chose to work through first, kept for this
    browser tab only: a reload keeps them, a new tab or a new day starts on the
@@ -104,61 +104,20 @@ function storeCategories(subjectId: string, categories: string[]): void {
   }
 }
 
-/* The roles that actually reach this screen. `admin` maintains the benefit
-   catalogue, and the Head of School and the Coordinator of School have the
-   analytics of their own; none takes part in the nomination workflow - none holds
-   a transition in the server's table - so they are excluded from the type rather
-   than given a label they could never show. */
-type ReviewRole = Exclude<Role, "admin" | "hos" | "cos">;
-
-/* A held nomination's line in the queue: until when, or that the time is up and
-   the decision is back with this desk. */
-function holdLabel(hold: NominationSummary["hold"]): { text: string; tone: string } | null {
-  if (!hold) return null;
-  return hold.ended
-    ? { text: "Deadline passed - your decision", tone: "gap" }
-    : { text: `On hold until ${hold.until_label}`, tone: "unknown" };
-}
-
-/* Whole calendar days from a moment to today, by this browser's clock; null for a
-   timestamp that does not parse. */
-function daysSince(iso: string): number | null {
-  const then = new Date(iso);
-  if (Number.isNaN(then.getTime())) return null;
-  const now = new Date();
-  const dayOf = (moment: Date) =>
-    new Date(moment.getFullYear(), moment.getMonth(), moment.getDate()).getTime();
-  /* Rounded, so a day that the clocks changed in still counts as one. */
-  return Math.max(0, Math.round((dayOf(now) - dayOf(then)) / 86_400_000));
-}
-
-/* The word for a nomination this desk has finished with, before its date. */
-const MOVED_ON: Partial<Record<Stage, string>> = {
-  incharge_review: "Passed on",
-  accepted: "Accepted",
-  returned: "Returned",
-  rejected: "Rejected",
+/* How the bar draws each move: the one that moves it on is the screen's one
+   primary action, the one that ends it is marked as that, the rest are plain. */
+const MOVE_CLASS: Partial<Record<WorkflowAction, string>> = {
+  approve: "button--primary",
+  reject: "button--reject",
 };
 
-/* Where a queue row stands, in a few words: how long it has waited at this desk,
-   its hold, or when this desk finished with it. The server moves `updated_at`
-   only when the nomination moves (or a hold's deadline does) - never for a tick
-   or a forward - so for one waiting here it is the day it arrived. */
-function whereNow(item: NominationSummary, waitingHere: boolean): string {
-  const hold = holdLabel(item.hold);
-  if (hold) return hold.text;
-  if (waitingHere) {
-    const days = daysSince(item.updated_at);
-    if (days === null) return "";
-    if (days === 0) return "Arrived today";
-    return `Waiting ${days} ${days === 1 ? "day" : "days"}`;
-  }
-  const parsed = new Date(item.updated_at);
-  if (Number.isNaN(parsed.getTime())) return item.stage_label;
-  const day = parsed.toLocaleDateString(undefined, { day: "numeric", month: "short" });
-  const moved = MOVED_ON[item.stage];
-  return moved ? `${moved} ${day}` : `${item.stage_label}, ${day}`;
-}
+/* The box a decision is confirmed in is open on one move, or open to choose one
+   (a phone, where the bar has room for a single button). */
+type Deciding = WorkflowAction | "choose" | null;
+
+/* How long the line saying what the last move did stays up: long enough to read
+   the longest of them, a hold with its deadline, at an unhurried pace. */
+const OUTCOME_SHOWN_MS = 12_000;
 
 /* The ledger has already turned the profile into "observed" strings carrying
    their units. Reading them back beats recomputing a number a second way and
@@ -196,18 +155,28 @@ export function ReviewPortal({
      on the Committee is routed to, so nobody else sees the tab. */
   const [tab, setTab] = useState<"queue" | "analytics" | "profile">("queue");
   const [queue, setQueue] = useState<NominationSummary[]>([]);
+  /* False until the first list arrives: an empty desk is not announced while the
+     list is still on its way. */
+  const [loaded, setLoaded] = useState(false);
   const [note, setNote] = useState("");
   const [open, setOpen] = useState<NominationDetail | null>(null);
   const [sheetPending, setSheetPending] = useState(false);
-  const [sheetNote, setSheetNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<string | null>(null);
   /* An open nomination is one page: what to verify, the note and the documents,
      beside the pages to verify them against (6 October 2026, for both desks). What
-     was read, the history and the decision each open in a box from the header. */
-  const [deciding, setDeciding] = useState(false);
+     was read, the history and the decision each open in a box from the bar. */
+  const [deciding, setDeciding] = useState<Deciding>(null);
   const [showingHistory, setShowingHistory] = useState(false);
   const [showingReadings, setShowingReadings] = useState(false);
+  /* Which pile the list shows and what is typed in its search. Kept here, not in
+     the list, so both are as they were left when a nomination is closed. */
+  const [view, setView] = useState<WorklistView>("todo");
+  const [query, setQuery] = useState("");
+  /* The rows being worked through, in the order the list showed them when one was
+     opened. Previous and Next walk it, and a decision moves on along it - so the
+     order under a reviewer's hand does not change as rows leave the pile. */
+  const [walk, setWalk] = useState<string[]>([]);
   /* The categories this Committee member is working through, if they narrowed
      the queue to some (his ask, 15 October 2026: RPL first, or RPL and Grade
      Upgradation together). An Incharge holds one category, so has nothing to
@@ -221,63 +190,170 @@ export function ReviewPortal({
     storeCategories(subjectId, next);
   }
 
+  /* What the last move did is said once and then leaves the screen on its own. */
+  useEffect(() => {
+    if (!outcome) return;
+    const timer = window.setTimeout(() => setOutcome(null), OUTCOME_SHOWN_MS);
+    return () => window.clearTimeout(timer);
+  }, [outcome]);
+
   /* Read inside the poll without making the poll depend on it - see the same
      note in StudentPortal. */
   const openRef = useLatest(open);
 
-  const refresh = useCallback(async () => {
-    try {
-      const body = await listNominations();
-      /* Commit only a real change. A poll that finds the same queue must not
-         re-render it, or the list moves under the cursor of whoever is reading. */
-      setQueue((prior) =>
-        changed(prior, body.nominations, (item) => `${item.id}:${item.stage}:${item.updated_at}`)
-          ? body.nominations
-          : prior,
-      );
-      setNote(body.queue_note);
-      setError(null);
+  /* The list as the server has it now. `reopen` false is for the moment after a
+     decision, when what is open is about to be replaced by the next one. */
+  const refresh = useCallback(
+    async (reopen = true): Promise<NominationSummary[] | null> => {
+      try {
+        const body = await listNominations();
+        /* Commit only a real change. A poll that finds the same queue must not
+           re-render it, or the list moves under the cursor of whoever is reading.
+           A hold's deadline passing moves nothing on the server and still moves
+           the row to this desk's pile, so it counts. */
+        setQueue((prior) =>
+          changed(
+            prior,
+            body.nominations,
+            (item) => `${item.id}:${item.stage}:${item.updated_at}:${item.hold?.ended ? 1 : 0}`,
+          )
+            ? body.nominations
+            : prior,
+        );
+        setNote(body.queue_note);
+        setLoaded(true);
+        setError(null);
 
-      // A reviewer can be looking at a nomination someone else has just moved.
-      // Refreshing it also refreshes `available_actions`, so the buttons stop
-      // offering a decision that is no longer theirs to make.
-      const showing = openRef.current;
-      if (showing) {
-        const summary = body.nominations.find((item) => item.id === showing.id);
-        if (summary && summary.updated_at !== showing.updated_at) {
-          setOpen(await readNomination(showing.id));
+        // A reviewer can be looking at a nomination someone else has just moved.
+        // Refreshing it also refreshes `available_actions`, so the buttons stop
+        // offering a decision that is no longer theirs to make.
+        const showing = openRef.current;
+        if (reopen && showing) {
+          const summary = body.nominations.find((item) => item.id === showing.id);
+          if (summary && summary.updated_at !== showing.updated_at) {
+            setOpen(await readNomination(showing.id));
+          }
         }
+        return body.nominations;
+      } catch (cause) {
+        setError(cause instanceof ApiError ? cause.message : "Could not load your nominations.");
+        return null;
       }
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Could not load the queue.");
-    }
-  }, [openRef]);
+    },
+    [openRef],
+  );
 
-  usePoll(refresh);
+  usePoll(
+    useCallback(async () => {
+      await refresh();
+    }, [refresh]),
+  );
 
-  async function openOne(id: string): Promise<void> {
-    setOutcome(null);
-    setDeciding(false);
+  async function openOne(id: string, keepOutcome = false): Promise<void> {
+    if (!keepOutcome) setOutcome(null);
+    setDeciding(null);
     setShowingHistory(false);
     setShowingReadings(false);
     try {
       setOpen(await readNomination(id));
+      /* The list may have been scrolled; an opened nomination starts at its top. */
+      window.scrollTo({ top: 0 });
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "Could not open that.");
     }
   }
 
+  function closeOpen(): void {
+    setOpen(null);
+    setOutcome(null);
+    setDeciding(null);
+  }
+
+  /* A hold still inside its deadline is waiting for the student, not for this
+     desk; once the deadline passes it is this desk's to decide again
+     (worklistKit, pileOf). */
+  const waitingCount = queue.filter((item) => pileOf(item) === "todo").length;
+  /* Each category in the queue with how many of its rows it holds, in a fixed
+     order so a poll that changes a count never moves a tick under the cursor. A
+     chosen category stays listed at nought, so it can still be unticked. */
+  const categoryCounts = useMemo<CategoryCount[]>(() => {
+    const counts = new Map<string, number>(chosen.map((category) => [category, 0]));
+    for (const item of queue) counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+    return [...counts]
+      .map(([category, count]) => ({ category, count }))
+      .sort((first, second) =>
+        spokenCategory(first.category).localeCompare(spokenCategory(second.category)),
+      );
+  }, [queue, chosen]);
+  const narrowed = role === "committee" && chosen.length > 0;
+  /* What this desk is looking at: everything, or the categories it picked. The
+     tab above keeps counting the whole queue. */
+  const desk = useMemo(
+    () => (narrowed ? queue.filter((item) => chosen.includes(item.category)) : queue),
+    [queue, narrowed, chosen],
+  );
+  const counts = useMemo(() => countPiles(desk), [desk]);
+  /* The rows the list draws: one pile in the order it is worked, then the search. */
+  const rows = useMemo(
+    () => arrange(desk, view).filter((item) => matches(item, query)),
+    [desk, view, query],
+  );
+  /* A row names its category only when the list holds more than one: never on
+     an Incharge's list, nor once the Committee has narrowed to one. */
+  const mixedCategories = new Set(rows.map((item) => item.category)).size > 1;
+  /* What this Incharge has already settled, which is what the sheet carries. The
+     count is taken from the queue rather than fetched, so the button says the
+     same number the list shows. */
+  const settled = queue.filter(
+    (item) => item.stage === "accepted" || item.stage === "rejected",
+  );
+
+  function openFromList(id: string): void {
+    setWalk(rows.map((item) => item.id));
+    void openOne(id);
+  }
+
+  /* Where the open nomination is along the rows being worked through, and the
+     nearest one each way that this desk can still see. */
+  const at = open ? walk.indexOf(open.id) : -1;
+  function neighbour(by: 1 | -1): string | null {
+    const visible = new Set(queue.map((item) => item.id));
+    for (let index = at + by; at >= 0 && index >= 0 && index < walk.length; index += by) {
+      if (visible.has(walk[index])) return walk[index];
+    }
+    return null;
+  }
+  const previous = neighbour(-1);
+  const following = neighbour(1);
+
+  /* After a decision: the next nomination that waits for this desk, along the
+     rows being worked through - the ones after this one first, then any passed
+     over, then anything that arrived since. With none left, back to the list. */
   async function moved(message: string): Promise<void> {
     if (!open) return;
-    setOutcome(message);
+    const decided = open.id;
     setError(null);
-    await refresh();
-    try {
-      setOpen(await readNomination(open.id));
-    } catch {
-      /* Moved out of this desk's sight, which is the point of some moves. */
+    const list = (await refresh(false)) ?? queue;
+    const waiting = new Set(
+      (narrowed ? list.filter((item) => chosen.includes(item.category)) : list)
+        .filter((item) => pileOf(item) === "todo" && item.id !== decided)
+        .map((item) => item.id),
+    );
+    const here = walk.indexOf(decided);
+    const next =
+      walk.slice(here + 1).find((id) => waiting.has(id)) ??
+      walk.slice(0, Math.max(here, 0)).find((id) => waiting.has(id)) ??
+      arrange(list, "todo").find((item) => waiting.has(item.id))?.id;
+
+    if (!next) {
+      setOutcome(`${message} Nothing else is waiting for you.`);
       setOpen(null);
+      setWalk([]);
+      return;
     }
+    setOutcome(`${message} The next one is open - ${waiting.size} left to decide.`);
+    if (!walk.includes(next)) setWalk((prior) => [...prior, next]);
+    await openOne(next, true);
   }
 
   async function takeSheet(): Promise<void> {
@@ -296,7 +372,7 @@ export function ReviewPortal({
       anchor.click();
       anchor.remove();
       URL.revokeObjectURL(sheet.url);
-      setSheetNote(
+      setOutcome(
         sheet.count === 0
           ? "Nothing is settled in this category yet, so the sheet is empty apart from its headings."
           : `${sheet.count} settled ${sheet.count === 1 ? "nomination" : "nominations"} downloaded as ${sheet.filename}.`,
@@ -310,46 +386,14 @@ export function ReviewPortal({
     }
   }
 
-  /* A hold still inside its deadline is waiting for the student, not for this
-     desk; once the deadline passes it is this desk's to decide again. */
-  const waiting = queue.filter(
-    (item) =>
-      item.available_actions.length > 0 && !(item.stage === "on_hold" && !item.hold?.ended),
-  );
-  /* Each category in the queue with how many of its rows it holds, in a fixed
-     order so a poll that changes a count never moves a tick under the cursor. A
-     chosen category stays listed at nought, so it can still be unticked. */
-  const categoryCounts = useMemo<CategoryCount[]>(() => {
-    const counts = new Map<string, number>(chosen.map((category) => [category, 0]));
-    for (const item of queue) counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
-    return [...counts]
-      .map(([category, count]) => ({ category, count }))
-      .sort((first, second) =>
-        spokenCategory(first.category).localeCompare(spokenCategory(second.category)),
-      );
-  }, [queue, chosen]);
-  const narrowed = role === "committee" && chosen.length > 0;
-  /* What the list shows, and of that what waits for this desk. The tab above
-     keeps counting the whole queue. */
-  const shown = narrowed ? queue.filter((item) => chosen.includes(item.category)) : queue;
-  const shownWaiting = narrowed
-    ? waiting.filter((item) => chosen.includes(item.category))
-    : waiting;
-  const waitingIds = new Set(waiting.map((item) => item.id));
-  /* A row names its category only when the list holds more than one: never on
-     an Incharge's queue, nor once the Committee has narrowed to one. */
-  const mixedCategories = new Set(shown.map((item) => item.category)).size > 1;
-  /* What this Incharge has already settled, which is what the sheet carries. The
-     count is taken from the queue rather than fetched, so the button says the
-     same number the list above it shows. */
-  const settled = queue.filter(
-    (item) => item.stage === "accepted" || item.stage === "rejected",
-  );
   /* A stored payload is whatever was saved with the nomination, so each panel is
      checked for the shape it actually reads rather than for the key existing. An
      empty object is truthy, and DocumentPacket reads `.supplied.length`. */
   const payload = open?.payload as Partial<PrepareResponse> | undefined;
   const hasPacket = Array.isArray(payload?.packet?.supplied);
+  const moves = open ? movesFor(open.available_actions, role) : [];
+  /* How long an open hold still has, counted in days as the list counts it. */
+  const held = open?.hold && !open.hold.ended ? timeLeft(open.hold.until) : "";
 
   const showTabs = role === "committee" && isHod;
 
@@ -362,7 +406,7 @@ export function ReviewPortal({
             onClick={() => setTab("queue")}
             type="button"
           >
-            Queue {waiting.length > 0 && <span className="tab__count">{waiting.length}</span>}
+            Queue {waitingCount > 0 && <span className="tab__count">{waitingCount}</span>}
           </button>
           <button
             className={`tab ${tab === "analytics" ? "tab--on" : ""}`}
@@ -387,341 +431,360 @@ export function ReviewPortal({
         <HodProfileEditor api={ownProfileApi} />
       ) : (
       <>
-      {error && <p className="notice notice--gap">{error}</p>}
-      {outcome && <p className="notice notice--met">{outcome}</p>}
-
-      <div className={`review ${open ? "review--open" : ""} ${showTabs ? "review--tabbed" : ""}`}>
-        <aside className="panel review__queue" aria-label="Queue">
-          <header className="panel__head">
-            <h2 className="panel__title">Queue</h2>
-            <span className="chip chip--unknown">{shownWaiting.length} awaiting you</span>
-          </header>
-          {role === "committee" && (queue.length > 0 || chosen.length > 0) && (
-            <CategoryFilter counts={categoryCounts} chosen={chosen} onChange={choose} />
-          )}
-          {note && (
-            <details className="review__about">
-              <summary>Which nominations are here</summary>
-              <p className="fineprint">{note}</p>
-            </details>
-          )}
-
-          {/* Only the last desk has anywhere to send a result. The Examination
-              department updates a grade and the Attendance department applies a
-              bonus; neither reads this portal, so the Incharge is the one who
-              needs the decisions as a file. Nothing here decides anything - it
-              writes down what people already decided (design rules §2, rule 1). */}
-          {role === "incharge" && (
-            <div className="handover">
-              <button
-                className="button"
-                type="button"
-                onClick={takeSheet}
-                disabled={sheetPending}
-              >
-                {sheetPending ? "Building…" : `Download decisions (${settled.length})`}
-              </button>
-              <InfoButton
-                title="Download decisions"
-                text="Every accepted and rejected nomination in this category, as an Excel file for the Examination and Attendance departments. Returned work is not in it: it is back with the student and is not a decision."
-              />
-              {sheetNote && <p className="fineprint">{sheetNote}</p>}
-            </div>
-          )}
-
-          {shown.length > 1 && (
-            <ShareBar
-              label="Where the nominations in your queue stand"
-              segments={OUTCOME_SEGMENTS}
-              values={outcomeCounts(shown.map((item) => item.stage))}
-              showEmpty={false}
-              compact
-            />
-          )}
-          {queue.length === 0 && <p className="readout__empty">Nothing here yet.</p>}
-          {queue.length > 0 && shown.length === 0 && (
-            <p className="readout__empty">
-              Nothing in the categories you picked.{" "}
-              <button type="button" className="linkish" onClick={() => choose([])}>
-                Show all
-              </button>
-            </p>
-          )}
-          <ul className="queue">
-            {shown.map((item) => (
-              <li key={item.id}>
+      {/* Over an open nomination, and staying there as it scrolls: the way back,
+          the step to the next one, and every move this desk may make - each a
+          press away from wherever the reading stopped. */}
+      {open && (
+        <div className={`deskbar ${showTabs ? "deskbar--tabbed" : ""}`}>
+          <div className="deskbar__nav">
+            <button className="deskbar__back" type="button" onClick={closeOpen}>
+              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                <path
+                  d="M12.5 4.5L7 10l5.5 5.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              {/* One of the two is drawn: the short one where the bar has a
+                  phone's width to share with the moves. */}
+              <span className="deskbar__back-long">All nominations</span>
+              <span className="deskbar__back-short">List</span>
+            </button>
+            {at >= 0 && walk.length > 1 && (
+              <div className="deskbar__step" role="group" aria-label="Move between nominations">
                 <button
-                  className={`queue__row queue__row--claim ${open?.id === item.id ? "queue__row--on" : ""}`}
+                  className="deskbar__arrow"
                   type="button"
-                  onClick={() => openOne(item.id)}
-                  title={[
-                    item.identity?.is_supplied ? item.identity.display_name : "",
-                    item.title,
-                    item.stage_label,
-                    role === "committee" ? routeLabel(item.routing) : "",
-                    whenMoment(item.updated_at),
+                  onClick={() => previous && void openOne(previous)}
+                  disabled={!previous}
+                  aria-label="Previous nomination"
+                  title="Previous nomination"
+                >
+                  <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                    <path
+                      d="M12 5l-5 5 5 5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+                <span className="deskbar__place">
+                  {at + 1} of {walk.length}
+                </span>
+                <button
+                  className="deskbar__arrow"
+                  type="button"
+                  onClick={() => following && void openOne(following)}
+                  disabled={!following}
+                  aria-label="Next nomination"
+                  title="Next nomination"
+                >
+                  <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                    <path
+                      d="M8 5l5 5-5 5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="deskbar__moves">
+            <button
+              className="button button--quiet"
+              type="button"
+              onClick={() => setShowingHistory(true)}
+              aria-haspopup="dialog"
+            >
+              History
+            </button>
+            {moves.map((action) => (
+              <button
+                key={action}
+                className={`button deskbar__move ${MOVE_CLASS[action] ?? ""}`}
+                type="button"
+                onClick={() => setDeciding(action)}
+                aria-haspopup="dialog"
+              >
+                {MOVE_LABEL[action][role]}
+              </button>
+            ))}
+            {/* A phone has room for one button; the moves are chosen in the box. */}
+            {moves.length > 0 && (
+              <button
+                className="button button--primary deskbar__decide"
+                type="button"
+                onClick={() => setDeciding("choose")}
+                aria-haspopup="dialog"
+              >
+                Decide
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {error && <p className="notice notice--gap">{error}</p>}
+      {/* What the last move did, said over the page rather than in it: a line that
+          asks nothing of the reader must not push the next nomination down. */}
+      {outcome && (
+        <div className="desk-toast" role="status">
+          <span>{outcome}</span>
+          <button
+            className="desk-toast__close"
+            type="button"
+            onClick={() => setOutcome(null)}
+            aria-label="Dismiss"
+          >
+            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+              <path d="M5 5l10 10M15 5L5 15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+      )}
+
+      {!open && (
+        <Worklist
+          role={role}
+          rows={rows}
+          counts={counts}
+          loaded={loaded}
+          view={view}
+          onView={setView}
+          query={query}
+          onQuery={setQuery}
+          mixedCategories={mixedCategories}
+          about={note}
+          narrowed={narrowed}
+          onShowEveryCategory={() => choose([])}
+          onOpen={openFromList}
+          filter={
+            role === "committee" && (queue.length > 0 || chosen.length > 0) ? (
+              <CategoryFilter counts={categoryCounts} chosen={chosen} onChange={choose} />
+            ) : undefined
+          }
+          /* Only the last desk has anywhere to send a result. The Examination
+             department updates a grade and the Attendance department applies a
+             bonus; neither reads this portal, so the Incharge is the one who
+             needs the decisions as a file. Nothing here decides anything - it
+             writes down what people already decided (design rules §2, rule 1). */
+          tools={
+            role === "incharge" ? (
+              <span className="worklist__sheet">
+                <button
+                  className="button"
+                  type="button"
+                  onClick={takeSheet}
+                  disabled={sheetPending}
+                >
+                  {sheetPending ? "Building…" : `Download decisions (${settled.length})`}
+                </button>
+                <InfoButton
+                  title="Download decisions"
+                  text="Every accepted and rejected nomination in this category, as an Excel file for the Examination and Attendance departments. Returned work is not in it: it is back with the student and is not a decision."
+                />
+              </span>
+            ) : undefined
+          }
+        />
+      )}
+
+      {open && (
+        <div className="review__work">
+          <section className="panel review__head">
+            <div className="review__heading">
+              <h2 className="review__name">
+                {open.identity?.is_supplied ? open.identity.display_name : open.title}
+              </h2>
+              {open.identity?.is_supplied && <p className="review__claim">{open.title}</p>}
+              <p className="review__meta">
+                <span>{open.identity?.registration_number || "Student"}</span>
+                <span>{spokenCategory(open.category)}</span>
+                <span>Reference {open.id}</span>
+              </p>
+              {/* What the Committee granted on passing it on: the Incharge acts on
+                  this line, and the decision sheet carries it. */}
+              {open.granted && (
+                <p className="review__granted">
+                  🎓 Granted by the Committee: <b>{open.granted.text}</b>
+                </p>
+              )}
+            </div>
+            <div className="review__actions">
+              {/* A hold past its deadline no longer waits for the student, whatever
+                  the stage is called: the badge says what the list row says. */}
+              <StageBadge
+                stage={open.stage}
+                label={open.hold?.ended ? "On hold - deadline passed" : open.stage_label}
+              />
+            </div>
+
+            {open.passed_by && <PassedBy pass={open.passed_by} />}
+
+            {/* Why this reached this Head of Department: the domain and the words
+                that placed it there, or that the student is theirs. A routing
+                reason is about who reads first, never about the claim. */}
+            {/* Not when it is simply with the student's own Head of Department:
+                that says nothing they do not know (his ask, 5 October 2026). */}
+            {role === "committee" &&
+              open.routing?.reason &&
+              open.routing.kind !== "own" &&
+              open.routing.kind !== "admin" && (
+              <div className="route-why">
+                <p className="route-why__line">
+                  <strong>Why you:</strong> {open.routing.reason}
+                </p>
+                <InfoButton
+                  title="Why this reached you"
+                  label="Why this reached you"
+                  text={[
+                    open.routing.reason,
+                    open.routing.statement
+                      ? `It fits your own note: ${open.routing.statement.summary}`
+                      : "",
                   ]
                     .filter(Boolean)
-                    .join(" · ")}
-                >
-                  {/* What is claimed, not who claims it (his ask, 15 October 2026, for
-                      both desks): the name is on the nomination once opened, checked
-                      against every page, and in the hover title here. Under the claim,
-                      how long it has waited. The stage stays a sign with its word for
-                      screen readers, so it is never colour alone. */}
-                  <span className="queue__sign" aria-hidden="true">
-                    {STAGE_SIGN[item.stage]}
-                  </span>
-                  <span className="queue__claim">
-                    {item.title || spokenCategory(item.category)}
-                    <span className="visually-hidden"> - {item.stage_label}</span>
-                  </span>
-                  <span className="queue__when">
-                    {[
-                      whereNow(item, waitingIds.has(item.id)),
-                      mixedCategories ? spokenCategory(item.category) : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </aside>
-
-        <div className="review__work">
-          {/* Before anything is selected this is most of the screen, so it says
-              what the job is here - and the last line, which the whole design
-              rests on. */}
-          {!open && (
-            <section className="panel review__empty">
-              <h2 className="panel__title">Pick a nomination from the queue</h2>
-              <p className="lede">
-                Opening one shows what the student claimed, the documents they attached
-                and what was read out of each, their note to you, and the points to
-                confirm before it moves on.
-              </p>
-              <p className="fineprint">
-                Nothing moves on its own. Every decision here is one you make and
-                confirm, and it is recorded with your name against it.
-              </p>
-            </section>
-          )}
-
-          {open && (
-            <>
-              <button className="review__back" type="button" onClick={() => setOpen(null)}>
-                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-                  <path
-                    d="M12.5 4.5L7 10l5.5 5.5"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-                Queue
-              </button>
-
-              <section className="panel review__head">
-                <div className="review__heading">
-                  <h2 className="review__name">
-                    {open.identity?.is_supplied ? open.identity.display_name : open.title}
-                  </h2>
-                  {open.identity?.is_supplied && <p className="review__claim">{open.title}</p>}
-                  <p className="review__meta">
-                    <span>{open.identity?.registration_number || "Student"}</span>
-                    <span>{spokenCategory(open.category)}</span>
-                  </p>
-                  {/* What the Committee granted on passing it on: the Incharge acts on
-                      this line, and the decision sheet carries it. */}
-                  {open.granted && (
-                    <p className="review__granted">
-                      🎓 Granted by the Committee: <b>{open.granted.text}</b>
-                    </p>
-                  )}
-                </div>
-                <div className="review__actions">
-                  <StageBadge stage={open.stage} label={open.stage_label} />
-                  <button
-                    className="button"
-                    type="button"
-                    onClick={() => setShowingHistory(true)}
-                    aria-haspopup="dialog"
-                  >
-                    History
-                  </button>
-                  {open.available_actions.length > 0 && (
-                    <button
-                      className="button button--primary"
-                      type="button"
-                      onClick={() => setDeciding(true)}
-                      aria-haspopup="dialog"
-                    >
-                      Decide
-                    </button>
-                  )}
-                </div>
-
-                {open.passed_by && <PassedBy pass={open.passed_by} />}
-
-                {/* Why this reached this Head of Department: the domain and the words
-                    that placed it there, or that the student is theirs. A routing
-                    reason is about who reads first, never about the claim. */}
-                {/* Not when it is simply with the student's own Head of Department:
-                    that says nothing they do not know (his ask, 5 October 2026). */}
-                {role === "committee" &&
-                  open.routing?.reason &&
-                  open.routing.kind !== "own" &&
-                  open.routing.kind !== "admin" && (
-                  <div className="route-why">
-                    <p className="route-why__line">
-                      <strong>Why you:</strong> {open.routing.reason}
-                    </p>
-                    <InfoButton
-                      title="Why this reached you"
-                      label="Why this reached you"
-                      text={[
-                        open.routing.reason,
-                        open.routing.statement
-                          ? `It fits your own note: ${open.routing.statement.summary}`
-                          : "",
-                      ]
-                        .filter(Boolean)
-                        .join("\n")}
-                    />
-                  </div>
-                )}
-
-                {/* `reason` is the note on the latest move, whatever the move was -
-                    an approval note included, which the strip above already shows.
-                    So it is labelled by the stage it left the nomination in. */}
-                {open.reason && (open.stage === "returned" || open.stage === "rejected") && (
-                  <p className="notice notice--unknown">
-                    <strong>{open.stage === "returned" ? "Returned for:" : "Rejected because:"}</strong>{" "}
-                    {open.reason}
-                  </p>
-                )}
-
-                {/* A hold keeps the nomination here while the student adds what was
-                    asked. Past the deadline nothing moves on its own: the decision
-                    comes back to this desk. */}
-                {open.stage === "on_hold" && open.hold && (
-                  <div className={`notice ${open.hold.ended ? "notice--gap" : "notice--unknown"}`}>
-                    <strong>
-                      {open.hold.ended
-                        ? `The deadline passed on ${open.hold.until_label}. Decide: give more time, return or reject.`
-                        : `On hold until ${open.hold.until_label} (${open.hold.days_left} days left).`}
-                    </strong>
-                    <p className="fineprint">Asked for: {open.hold.asked}</p>
-                  </div>
-                )}
-
-                {/* What must not wait to be found - a file whose own label says an
-                    AI tool made it, a blank picture - at the top of the page. */}
-                <DocumentAlerts readings={payload?.evidence ?? []} />
-
-                {/* The Head of Department holding it keeps it or sends it on to one who
-                    covers its subject (the supervising faculty, 5 October 2026). */}
-                {role === "committee" &&
-                  open.stage === "committee_review" &&
-                  open.routing?.assigned_to === subjectId && (
-                    <SendOn key={open.id} nominationId={open.id} onSent={moved} />
-                  )}
-              </section>
-
-              {/* One page (6 October 2026): what to verify and the student's note on
-                  the left; who they are, the pages to verify it against and the
-                  packet on the right. Scrolling between a figure and its source is
-                  the friction this screen exists to remove, so they sit side by side. */}
-              <div className="grid">
-                <div className="stack">
-                  <ChecksButton
-                    nominationId={open.id}
-                    points={open.verification_points ?? []}
-                    checks={open.checks ?? {}}
-                    editable={open.available_actions.length > 0}
-                    role={role}
-                    onChanged={(checks) => setOpen({ ...open, checks })}
-                  />
-                  {/* Documents the issuer's site could check and nobody did, with
-                      what the student said about each - right under the worklist,
-                      because the issuer link beside each is the next click. */}
-                  <NotCheckedPanel
-                    readings={payload?.evidence ?? []}
-                    given={payload?.not_checked}
-                  />
-                  {/* The student's own words about the claim, then their note. The
-                      description was never saved before 8 October 2026, so an older
-                      nomination shows the note alone. */}
-                  <ClaimDescription text={payload?.description} />
-                  <StudentNote note={payload?.note} />
-                </div>
-                <div className="stack">
-                  {/* Who the student is, right above their documents (his ask,
-                      6 October 2026): the face, name and number to hold the pages
-                      against. */}
-                  <IdentityPanel
-                    identity={open.identity}
-                    cgpa={statedFigure(payload, "CGPA")}
-                    attendance={statedFigure(payload, "Attendance")}
-                    photo={payload?.evidence?.find((e) => e.visual_assets?.candidate_photo)?.visual_assets?.candidate_photo}
-                    recordMatch={open.record_match}
-                  />
-                  {/* Directly under the stated figures, because it is the answer
-                      to the question that panel raises: the student stated these,
-                      and this is how they compare to the record. */}
-                  {/* Nothing to compare when the student gave no name or number:
-                      the panel above already says what to do. */}
-                  {open.identity?.is_supplied && <RecordMatchPanel match={open.record_match} />}
-                  {/* Keyed on the nomination so switching records remounts the
-                      viewer rather than leaving the previous certificate on
-                      screen while the next one loads. */}
-                  <EvidenceViewer
-                    key={open.id}
-                    nominationId={open.id}
-                    readings={payload?.evidence ?? []}
-                    studentIdentity={open.identity}
-                    onWhatWasRead={() => setShowingReadings(true)}
-                  />
-                  {/* No tick handler: the packet is read-only here. What the
-                      student attached is theirs, and a reviewer's to confirm. */}
-                  {hasPacket && (
-                    <DocumentPacket
-                      packet={payload!.packet!}
-                      added={(payload?.evidence ?? [])
-                        .filter((item) => item.attached_for === OTHER_DOCUMENT)
-                        .map((item) => ({ label: item.student_label ?? "" }))}
-                    />
-                  )}
-                  {/* What is not a file, and so is not in the meter above. */}
-                  {hasPacket && (
-                    <RecordEvidence
-                      stated={payload!.packet!.stated_on_record}
-                      pending={payload!.packet!.pending}
-                    />
-                  )}
-                  {!hasPacket && (
-                    <section className="panel">
-                      <p className="readout__empty">
-                        This nomination was saved without a prepared evaluation. The
-                        decision is still yours to make; there is simply nothing for
-                        the system to show you about it.
-                      </p>
-                    </section>
-                  )}
-                </div>
+                    .join("\n")}
+                />
               </div>
-            </>
-          )}
+            )}
+
+            {/* `reason` is the note on the latest move, whatever the move was -
+                an approval note included, which the strip above already shows.
+                So it is labelled by the stage it left the nomination in. */}
+            {open.reason && (open.stage === "returned" || open.stage === "rejected") && (
+              <p className="notice notice--unknown">
+                <strong>{open.stage === "returned" ? "Returned for:" : "Rejected because:"}</strong>{" "}
+                {open.reason}
+              </p>
+            )}
+
+            {/* A hold keeps the nomination here while the student adds what was
+                asked. Past the deadline nothing moves on its own: the decision
+                comes back to this desk. */}
+            {open.stage === "on_hold" && open.hold && (
+              <div className={`notice ${open.hold.ended ? "notice--gap" : "notice--unknown"}`}>
+                <strong>
+                  {open.hold.ended
+                    ? `The deadline passed on ${open.hold.until_label}. It is yours to decide again.`
+                    : `On hold until ${open.hold.until_label}${held ? ` (${held})` : ""}.`}
+                </strong>
+                <p className="fineprint">Asked for: {open.hold.asked}</p>
+              </div>
+            )}
+
+            {/* What must not wait to be found - a file whose own label says an
+                AI tool made it, a blank picture - at the top of the page. */}
+            <DocumentAlerts readings={payload?.evidence ?? []} />
+
+            {/* The Head of Department holding it keeps it or sends it on to one who
+                covers its subject (the supervising faculty, 5 October 2026). */}
+            {role === "committee" &&
+              open.stage === "committee_review" &&
+              open.routing?.assigned_to === subjectId && (
+                <SendOn key={open.id} nominationId={open.id} onSent={moved} />
+              )}
+          </section>
+
+          {/* One page (6 October 2026): what to verify and the student's note on
+              the left; who they are, the pages to verify it against and the
+              packet on the right. Scrolling between a figure and its source is
+              the friction this screen exists to remove, so they sit side by side. */}
+          <div className="grid">
+            <div className="stack">
+              <ChecksButton
+                nominationId={open.id}
+                points={open.verification_points ?? []}
+                checks={open.checks ?? {}}
+                editable={open.available_actions.length > 0}
+                role={role}
+                onChanged={(checks) => setOpen({ ...open, checks })}
+              />
+              {/* Documents the issuer's site could check and nobody did, with
+                  what the student said about each - right under the worklist,
+                  because the issuer link beside each is the next click. */}
+              <NotCheckedPanel
+                readings={payload?.evidence ?? []}
+                given={payload?.not_checked}
+              />
+              {/* The student's own words about the claim, then their note. The
+                  description was never saved before 8 October 2026, so an older
+                  nomination shows the note alone. */}
+              <ClaimDescription text={payload?.description} />
+              <StudentNote note={payload?.note} />
+            </div>
+            <div className="stack">
+              {/* Who the student is, right above their documents (his ask,
+                  6 October 2026): the face, name and number to hold the pages
+                  against. */}
+              <IdentityPanel
+                identity={open.identity}
+                cgpa={statedFigure(payload, "CGPA")}
+                attendance={statedFigure(payload, "Attendance")}
+                photo={payload?.evidence?.find((e) => e.visual_assets?.candidate_photo)?.visual_assets?.candidate_photo}
+                recordMatch={open.record_match}
+              />
+              {/* Directly under the stated figures, because it is the answer
+                  to the question that panel raises: the student stated these,
+                  and this is how they compare to the record. */}
+              {/* Nothing to compare when the student gave no name or number:
+                  the panel above already says what to do. */}
+              {open.identity?.is_supplied && <RecordMatchPanel match={open.record_match} />}
+              {/* Keyed on the nomination so switching records remounts the
+                  viewer rather than leaving the previous certificate on
+                  screen while the next one loads. */}
+              <EvidenceViewer
+                key={open.id}
+                nominationId={open.id}
+                readings={payload?.evidence ?? []}
+                studentIdentity={open.identity}
+                onWhatWasRead={() => setShowingReadings(true)}
+              />
+              {/* No tick handler: the packet is read-only here. What the
+                  student attached is theirs, and a reviewer's to confirm. */}
+              {hasPacket && (
+                <DocumentPacket
+                  packet={payload!.packet!}
+                  added={(payload?.evidence ?? [])
+                    .filter((item) => item.attached_for === OTHER_DOCUMENT)
+                    .map((item) => ({ label: item.student_label ?? "" }))}
+                />
+              )}
+              {/* What is not a file, and so is not in the meter above. */}
+              {hasPacket && (
+                <RecordEvidence
+                  stated={payload!.packet!.stated_on_record}
+                  pending={payload!.packet!.pending}
+                />
+              )}
+              {!hasPacket && (
+                <section className="panel">
+                  <p className="readout__empty">
+                    This nomination was saved without a prepared evaluation. The
+                    decision is still yours to make; there is simply nothing for
+                    the system to show you about it.
+                  </p>
+                </section>
+              )}
+            </div>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Everything read off the pages, what each issuer's own page showed and
           whether a page already backs another nomination - in a box from the
-          header, because it is looked into, not worked through. */}
+          documents, because it is looked into, not worked through. */}
       {open && (
         <Overlay
           open={showingReadings}
@@ -756,8 +819,8 @@ export function ReviewPortal({
         </Overlay>
       )}
 
-      {/* Where it has been and who moved it, in a box from the button beside
-          Decide - looked up now and then, so it no longer takes a tab. */}
+      {/* Where it has been and who moved it, in a box from the bar - looked up
+          now and then, so it no longer takes a tab. */}
       {open && (
         <Overlay
           open={showingHistory}
@@ -771,24 +834,29 @@ export function ReviewPortal({
         </Overlay>
       )}
 
-      {/* The decision, in a box of its own: choose the move, say why, confirm.
-          Opened from the nomination's header, so the pages stay one click away
-          and nothing is decided by scrolling past it. */}
+      {/* The decision, in a box of its own, already on the move that was pressed:
+          say what it needs, confirm. Opened from the bar, so the pages stay one
+          click away and nothing is decided by scrolling past it. */}
       {open && (
         <Overlay
-          open={deciding}
-          onClose={() => setDeciding(false)}
+          open={deciding !== null}
+          onClose={() => setDeciding(null)}
           kind="drawer"
           size="md"
           title="Your decision"
-          subtitle={open.title}
+          subtitle={
+            open.identity?.is_supplied
+              ? `${open.identity.display_name} · ${open.title}`
+              : open.title
+          }
         >
           <Decision
-            key={`${open.id}:${open.stage}:${open.updated_at}`}
+            key={`${open.id}:${open.stage}:${open.updated_at}:${deciding}`}
             open={open}
             role={role}
+            initialMove={deciding === "choose" ? null : deciding}
             onMoved={async (message) => {
-              setDeciding(false);
+              setDeciding(null);
               await moved(message);
             }}
             onError={(message) => setError(message)}

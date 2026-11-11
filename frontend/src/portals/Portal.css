@@ -858,10 +858,9 @@
   color: var(--ink-faint);
 }
 
+/* Drawn in a box of its own, under that box's heading: it needs no rule or gap
+   above it, and on a short screen that strip is a row of the form. */
 .decision {
-  border-top: 1px solid var(--rule-soft);
-  padding-top: calc(var(--step) * 3);
-  margin-top: calc(var(--step) * 3);
   display: flex;
   flex-direction: column;
   gap: calc(var(--step) * 3);
@@ -910,6 +909,15 @@
   border-color: var(--unknown);
   background: var(--unknown-wash);
   box-shadow: inset 0 0 0 1px var(--unknown);
+}
+
+/* What the chosen move does, in one line under the choice: where the nomination
+   goes and what the student is told. Said before anything is typed. */
+.decision__effect {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
 }
 
 .decision__quick {
@@ -1027,6 +1035,29 @@
 
 .decision__date {
   max-width: 260px;
+}
+
+/* The confirm row stays at the foot of the box while what is above it scrolls. On
+   a short screen a hold's ready-made reasons and its date put it below the fold,
+   and the one press that records a decision must not need a scroll to find. Edge
+   to edge of the box, so what scrolls beneath it does not show at its sides. */
+.decision__confirm {
+  position: sticky;
+  /* A row sticks inside the box's padding, not at its edge: without this the
+     field under it shows through a strip as deep as that padding. */
+  bottom: calc(var(--overlay-pad, 0px) * -1);
+  z-index: 1;
+  margin: 0 calc(var(--overlay-pad, 0px) * -1);
+  padding: 10px var(--overlay-pad, 0px);
+  background: var(--surface);
+  border-top: 1px solid var(--rule);
+}
+
+/* Side by side on a phone: stacked, the row would take a fifth of the sheet. */
+@media (max-width: 30rem) {
+  .decision__confirm .button {
+    flex: 1 1 auto;
+  }
 }
 
 /* What the Committee grants: how much of the course, which CAs, which course. */
@@ -1363,13 +1394,6 @@
   text-decoration-color: var(--rule);
 }
 
-/* A second line under a queue title, for the claim when the name leads. */
-.queue__sub {
-  font-size: 0.8rem;
-  color: var(--ink-soft);
-  overflow-wrap: anywhere;
-}
-
 @media (min-width: 34rem) {
   .idform {
     flex-direction: row;
@@ -1393,37 +1417,7 @@
   }
 }
 
-/* What the last desk hands on. Separated from the queue above it by a rule
-   because it is a different act: the list is work to do, this is work finished
-   and going somewhere else. */
-.handover {
-  margin: calc(var(--step) * 3) 0;
-  padding-top: calc(var(--step) * 3);
-  border-top: 1px solid var(--rule);
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--step) * 2);
-  align-items: center;
-}
-
-.handover .fineprint {
-  flex-basis: 100%;
-  margin: 0;
-}
-
-/* The category an Incharge is holding. Reads as a continuation of the role chip
-   beside it rather than as a second, competing label, so it borrows the same
-   quiet treatment and is separated only by a thin rule. */
 /* ------------------------------------------------- who passed it, who acted */
-
-/* On a queue row: which Committee member passed it on. A third line, quieter
-   than the claim above it. */
-.queue__passed {
-  font-size: 0.74rem;
-  font-weight: 600;
-  color: var(--met);
-  overflow-wrap: anywhere;
-}
 
 /* The strip at the top of an open nomination, for the Category Incharge. Reads
    like the signature block of a paper file: who, what they hold, when, and what
@@ -1484,17 +1478,8 @@
   color: var(--ink-soft);
 }
 
-/* Why a routed nomination is on this Head of Department's desk: a chip on the
-   queue row, and one line on the open nomination (src/routing). */
-.queue__route {
-  justify-self: start;
-  font-size: 0.75rem;
-  padding: 0 calc(var(--step) * 2);
-  border-radius: var(--radius-full);
-  background: var(--brand-wash);
-  color: var(--brand-deep);
-  border: 1px solid var(--brand);
-}
+/* Why a routed nomination is on this Head of Department's desk: one line on the
+   open nomination (src/routing). */
 
 .route-why {
   margin: calc(var(--step) * 2) 0;
@@ -1620,62 +1605,73 @@
 
 /* ------------------------------------------------------- the reviewer's desk */
 
-/* The queue on the left, pinned and scrolling on its own; what is open fills the
-   rest. On a phone it is one or the other, with a way back to the queue. */
-.review {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 20px;
-  align-items: start;
-  min-width: 0;
-}
-
+/* The desk is its list (Worklist.css) or one open nomination, never both: the
+   list is the whole width while it is being chosen from, and the nomination is
+   the whole width while it is being read. */
 .review__work {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   min-width: 0;
 }
 
-@media (min-width: 60rem) {
-  .review {
-    grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
-  }
-
-  .review__queue {
-    position: sticky;
-    top: calc(var(--topbar-height) + 12px);
-    max-height: calc(100dvh - var(--topbar-height) - 24px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
-  .review--tabbed .review__queue {
-    top: calc(var(--topbar-height) + 50px);
-    max-height: calc(100dvh - var(--topbar-height) - 62px);
-  }
-
-  .review__back {
-    display: none !important;
-  }
-}
-
-@media (max-width: 59.99rem) {
-  .review--open .review__queue {
-    display: none;
-  }
-}
-
-.review__back {
-  display: inline-flex;
-  align-self: flex-start;
+/* The bar over an open nomination. It stays under the top bar as the page
+   scrolls, so the way back, the next nomination and every move this desk may
+   make are one press from wherever the reading stopped. Edge to edge like the
+   strip of tabs, so pages scrolling beneath it do not show at its sides. */
+.deskbar {
+  position: sticky;
+  top: var(--topbar-height);
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 12px 0 8px;
-  font: inherit;
-  font-size: 0.9rem;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin: 0 calc(var(--page-pad) * -1);
+  padding: 7px var(--page-pad);
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+}
+
+/* Under a Head of Department's strip of tabs, which is pinned above it. */
+.deskbar--tabbed {
+  top: calc(var(--topbar-height) + 39px);
+}
+
+/* The portal spaces its children 12px apart; the bar sits flush under the tabs. */
+.tabs + .deskbar {
+  margin-top: -12px;
+}
+
+.deskbar__nav,
+.deskbar__moves,
+.deskbar__step {
+  display: flex;
+  align-items: center;
+}
+
+.deskbar__nav {
+  gap: 12px;
+  min-width: 0;
+}
+
+.deskbar__moves {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.deskbar__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 12px 0 6px;
+  font-size: 0.92rem;
   font-weight: 500;
+  white-space: nowrap;
   color: var(--ink-soft);
   background: var(--surface);
   border: 1px solid var(--rule-strong);
@@ -1683,26 +1679,141 @@
   cursor: pointer;
 }
 
-.review__about {
-  margin: -4px 0 12px;
+.deskbar__back:hover {
+  color: var(--ink);
+  border-color: var(--ink-faint);
 }
 
-.review__about summary {
-  font-size: 0.82rem;
+.deskbar__step {
+  gap: 2px;
+}
+
+.deskbar__arrow {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
   color: var(--ink-soft);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-full);
   cursor: pointer;
 }
 
-.review__about p {
-  margin-top: 6px;
+.deskbar__arrow:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface-3);
 }
 
-.review__empty {
-  max-width: 44rem;
+.deskbar__arrow:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.deskbar__place {
+  min-width: 4.2rem;
+  font-size: 0.85rem;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+
+/* One button on a phone, where four would be two rows of a bar that never
+   leaves the screen; the moves are chosen in the box it opens. */
+.deskbar__decide,
+.deskbar__back-short {
+  display: none;
+}
+
+/* A phone: the bar is one row. It never leaves the screen, so it takes the
+   height of one button - the way back says "List", and where this nomination is
+   along the list is left to the arrows, which go grey at either end. */
+@media (max-width: 47.99rem) {
+  .deskbar {
+    gap: 6px 8px;
+  }
+
+  .deskbar__nav {
+    gap: 6px;
+  }
+
+  .deskbar__moves {
+    gap: 6px;
+  }
+
+  .deskbar__move,
+  .deskbar__back-long,
+  .deskbar__place {
+    display: none;
+  }
+
+  .deskbar__decide,
+  .deskbar__back-short {
+    display: inline-block;
+  }
+
+  .deskbar__back,
+  .deskbar__arrow {
+    min-height: 40px;
+  }
+
+  .deskbar__arrow {
+    width: 40px;
+  }
+}
+
+/* What the last move did. Over the page, at its foot, and gone after a few
+   seconds: it confirms and asks nothing, so it takes no room from the nomination
+   that has just opened beneath it. */
+.desk-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  z-index: 45;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: max-content;
+  max-width: min(46rem, calc(100vw - 32px));
+  padding: 10px 10px 10px 16px;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--inverse-ink);
+  background: var(--inverse);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  transform: translateX(-50%);
+  animation: desk-toast-in 220ms var(--ease);
+}
+
+@keyframes desk-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+
+.desk-toast__close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: var(--inverse-soft);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+
+.desk-toast__close:hover {
+  color: var(--inverse-ink);
+  background: color-mix(in srgb, var(--inverse-ink) 16%, transparent);
 }
 
 /* The open nomination's header: who and what on the left, where it stands and
-   the one action on the right. */
+   the stage it is at on the right. */
 .review__head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1773,7 +1884,7 @@
   }
 }
 
-/* Queue rows: the name and claim on their own lines, the chips flowing together. */
+/* Queue rows: the title on its own line, the chips flowing together. */
 .queue__row {
   flex-direction: row;
   flex-wrap: wrap;
@@ -1781,20 +1892,8 @@
 }
 
 .queue__title,
-.queue__sub,
-.queue__passed,
-.queue__route,
 .queue__meta {
   flex-basis: 100%;
-}
-
-.queue__sub {
-  font-size: 0.85rem;
-  color: var(--ink-soft);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 .queue__meta {
@@ -1826,7 +1925,7 @@
   .field__input,
   .queue__row,
   .decision__move,
-  .review__back {
+  .deskbar .button {
     min-height: 44px;
   }
 }
@@ -1856,48 +1955,6 @@
 .history__more {
   margin: 0 0 6px;
   font-size: 0.85rem;
-}
-
-/* A reviewer's queue row: the stage's sign beside what is claimed, two lines at
-   most, and under the claim how long it has waited - with its category when the
-   list holds more than one. */
-.queue__row.queue__row--claim {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  column-gap: 8px;
-  row-gap: 2px;
-}
-
-.queue__sign {
-  flex: none;
-  font-size: 0.95rem;
-  line-height: 1.35;
-}
-
-.queue__row--claim .queue__sign {
-  grid-row: span 2;
-}
-
-.queue__claim {
-  min-width: 0;
-  font-weight: 600;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.queue__when {
-  min-width: 0;
-  font-size: 0.75rem;
-  line-height: 1.4;
-  color: var(--ink-faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* A stage badge's sign, a step apart from its word. */

@@ -12,6 +12,10 @@
  *   - a hold with a deadline for what is incomplete, which keeps the nomination on
  *     this desk while the student adds what was asked.
  *
+ * It opens on the move the reviewer pressed in the bar over the nomination, so
+ * the choice is already made and the box asks only for what that move needs
+ * (10 November 2026). The other moves stay one press away at its top.
+ *
  * Nothing moves until the reviewer presses the confirm button, which names the
  * move (design rules §2, rule 6). The written message is a suggestion in the box,
  * editable, and "Undo" puts their own words back.
@@ -19,38 +23,20 @@
 
 import { useMemo, useState } from "react";
 import { ApiError, actOnNomination, writeReviewNote } from "../api/client";
-import type { Exemption, NominationDetail, Role, WorkflowAction } from "../api/types";
-import { SIGN } from "../components/chartKit";
+import type { Exemption, NominationDetail, WorkflowAction } from "../api/types";
+import { MOVE_EFFECT, MOVE_LABEL, MOVE_SIGN, movesFor } from "./decisionKit";
+import type { ReviewRole } from "./decisionKit";
 import { NoteStyle } from "./NoteStyle";
-
-type ReviewRole = Exclude<Role, "admin" | "hos" | "cos">;
 
 const MAX_HOLD_DAYS = 30;
 const DEFAULT_HOLD_DAYS = 7;
-
-const MOVE_LABEL: Record<string, Record<ReviewRole, string>> = {
-  approve: { student: "Submit", committee: "Pass to the Category Incharge", incharge: "Accept" },
-  hold: { student: "", committee: "Put on hold (incomplete)", incharge: "" },
-  extend: { student: "", committee: "Give more time", incharge: "" },
-  return: { student: "", committee: "Return to the student", incharge: "Return to the student" },
-  reject: { student: "", committee: "Reject", incharge: "Reject" },
-};
-
-/* The sign each move leaves the nomination with - the one its badge then wears. */
-const MOVE_SIGN: Record<string, string> = {
-  approve: SIGN.accepted,
-  hold: SIGN.hold,
-  extend: SIGN.hold,
-  return: SIGN.returned,
-  reject: SIGN.rejected,
-};
 
 const FIELD_LABEL: Record<string, string> = {
   approve: "Message to the student (optional)",
   hold: "What the student should add",
   extend: "Note on the new deadline (optional)",
   return: "What the student should change",
-  reject: "Why it cannot be accepted",
+  reject: "Why it is not accepted",
 };
 
 const QUICK: Record<string, string[]> = {
@@ -106,21 +92,32 @@ function extensionDates(holdUntil: string | undefined): { first: string; start: 
 export function Decision({
   open,
   role,
+  initialMove = null,
   onMoved,
   onError,
 }: {
   open: NominationDetail;
   role: ReviewRole;
+  /* The move pressed in the bar over the nomination, already chosen when the box
+     opens. Null where the box was opened to choose one. */
+  initialMove?: WorkflowAction | null;
   onMoved: (outcome: string) => void;
   onError: (message: string) => void;
 }) {
-  const moves = open.available_actions.filter((action) => MOVE_LABEL[action]?.[role]);
-  const [move, setMove] = useState<WorkflowAction | null>(null);
+  /* In the order the bar lists them, so a move is in the same place in both. */
+  const moves = movesFor(open.available_actions, role);
+  const [move, setMove] = useState<WorkflowAction | null>(
+    initialMove && moves.includes(initialMove) ? initialMove : null,
+  );
   const [text, setText] = useState("");
   const [original, setOriginal] = useState<string | null>(null);
   const [writeNote, setWriteNote] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
-  const [until, setUntil] = useState(dateAfter(DEFAULT_HOLD_DAYS));
+  const [until, setUntil] = useState(() =>
+    initialMove === "extend"
+      ? extensionDates(open.hold?.until).start
+      : dateAfter(DEFAULT_HOLD_DAYS),
+  );
   const [sending, setSending] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
   const [exemption, setExemption] = useState<Exemption | "">("");
@@ -156,6 +153,15 @@ export function Decision({
     (!needsText || text.trim().length > 0) &&
     (!needsDate || until !== "") &&
     (!needsGrant || grantComplete);
+
+  /* Where the keyboard starts when the box opens on a move: what that move needs
+     first. A dialog gives its first `autofocus` element the focus as it opens, and
+     React's own autoFocus runs before the dialog is open, so the attribute is set
+     by hand. Only for the move the box opened on - choosing another inside the box
+     must not pull the focus from where the reviewer is. */
+  const startsHere = (wanted: boolean) => (element: HTMLElement | null) => {
+    if (element && wanted && move === initialMove) element.setAttribute("autofocus", "");
+  };
 
   function choose(next: WorkflowAction): void {
     setMove(next);
@@ -255,13 +261,16 @@ export function Decision({
 
       {move && (
         <>
+          <p className="decision__effect">{MOVE_EFFECT[move][role]}</p>
+
           {needsGrant && (
             <fieldset className="decision__grant">
               <legend className="field__label">What is granted</legend>
               <div className="decision__grant-how" role="radiogroup" aria-label="How much of the course">
-                {EXEMPTION_CHOICES.map(([value, label]) => (
+                {EXEMPTION_CHOICES.map(([value, label], index) => (
                   <label key={value} className={`choice ${exemption === value ? "choice--on" : ""}`}>
                     <input
+                      ref={startsHere(index === 0)}
                       type="radio"
                       name="exemption"
                       value={value}
@@ -314,8 +323,9 @@ export function Decision({
           <label className="field">
             <span className="field__label">{FIELD_LABEL[move]}</span>
             <textarea
+              ref={startsHere(needsText)}
               className="field__input field__input--area"
-              rows={4}
+              rows={needsGrant ? 3 : 4}
               maxLength={2000}
               value={text}
               placeholder={
@@ -392,8 +402,9 @@ export function Decision({
             </label>
           )}
 
-          <div className="actions">
+          <div className="actions decision__confirm">
             <button
+              ref={startsHere(!needsText && !needsGrant)}
               className={`button ${move === "reject" ? "button--reject" : move === "return" || move === "hold" ? "button--warn" : "button--primary"}`}
               type="button"
               onClick={confirm}
@@ -407,9 +418,8 @@ export function Decision({
           </div>
           <NoteStyle open={styleOpen} onClose={() => setStyleOpen(false)} />
           <p className="fineprint">
-            {move === "hold"
-              ? "It stays in your queue. The student is shown what to add and the deadline; if they send it back in time it returns here, and after the deadline you decide."
-              : "Recorded against this nomination with your account and the time, and the next desk sees your name and designation. This system only writes it down, and writes it nowhere but here."}
+            Recorded with your name and the time. This portal only writes it down, and
+            writes it nowhere but here.
           </p>
         </>
       )}

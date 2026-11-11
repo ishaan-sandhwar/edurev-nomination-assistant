@@ -74,10 +74,12 @@ html:has(dialog.overlay[open]) {
 }
 
 .overlay__body {
+  /* Named so a row inside can reach the box's edges (the decision's confirm row). */
+  --overlay-pad: 20px;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 20px 20px;
+  padding: 16px var(--overlay-pad) 20px;
   overscroll-behavior: contain;
 }
 
