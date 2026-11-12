@@ -17,7 +17,7 @@ import ctypes
 import logging
 import re
 
-from src.extraction.pdfium_guard import PDFIUM
+from src.extraction.pdfium_guard import PDFIUM, open_document
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,6 @@ def read_link_annotations(data: bytes, kind: str) -> tuple[str, ...]:
     if kind != "pdf":
         return ()
     try:
-        import pypdfium2
         import pypdfium2.raw as pdfium
     except ImportError:  # pragma: no cover - a declared dependency
         return ()
@@ -46,7 +45,7 @@ def read_link_annotations(data: bytes, kind: str) -> tuple[str, ...]:
     # One thread inside PDFium at a time (src/extraction/pdfium_guard.py).
     with PDFIUM:
         try:
-            document = pypdfium2.PdfDocument(data)
+            document = open_document(data)
         except Exception as error:  # noqa: BLE001 - an unreadable PDF has no links to read
             logger.info("No link annotations read: %s", type(error).__name__)
             return ()

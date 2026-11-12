@@ -21,6 +21,7 @@ import numpy
 from PIL import Image
 
 from src.extraction.security import PDF_IMAGE_FORMATS, open_image
+from src.extraction.unpacking import one_document, picture_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +104,7 @@ def extract_visual_assets(pdf_bytes: bytes) -> dict[str, str]:
 
     assets: dict[str, str] = {}
     try:
-        with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+        with one_document(), pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
             if not pdf.pages:
                 return {}
             page = pdf.pages[0]
@@ -119,8 +120,10 @@ def extract_visual_assets(pdf_bytes: bytes) -> dict[str, str]:
                 if width <= 10 or height <= 10:
                     continue
 
+                # One picture at a time, under the picture ceiling, and not kept
+                # on the stream once it has been looked at (unpacking.picture_bytes).
                 try:
-                    data = stream.get_data()
+                    data = picture_bytes(stream)
                 except Exception:
                     continue
 

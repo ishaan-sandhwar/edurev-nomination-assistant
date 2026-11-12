@@ -45,6 +45,7 @@ from src.extraction.security import (
     scan_active_content,
     validate_upload,
 )
+from src.extraction.unpacking import one_document
 from src.extraction.visual import looks_blank
 from src.schemas import Achievement, Flag, FlagKind
 
@@ -572,7 +573,9 @@ def read_pdf_text(data: bytes) -> tuple[str, int]:
         return "", 0
 
     try:
-        with pdfplumber.open(io.BytesIO(data)) as document:
+        # Whatever the reader unpacks on the way counts against one allowance for
+        # the whole file (src/extraction/unpacking.py).
+        with one_document(), pdfplumber.open(io.BytesIO(data)) as document:
             # Read no further than the cap. A certificate is a page or two; a
             # 10 MB file of two thousand blank pages is minutes of parsing, and
             # every upload slot spent on it is one nobody else has.
@@ -600,7 +603,7 @@ def pdf_made_with(data: bytes) -> str:
     try:
         import pdfplumber
 
-        with pdfplumber.open(io.BytesIO(data)) as document:
+        with one_document(), pdfplumber.open(io.BytesIO(data)) as document:
             info = document.metadata or {}
     except Exception:  # noqa: BLE001 - a maker that cannot be read is simply not named
         return ""

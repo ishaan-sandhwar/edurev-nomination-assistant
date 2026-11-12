@@ -33,7 +33,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
-from src.extraction.pdfium_guard import PDFIUM
+from src.extraction.pdfium_guard import PDFIUM, open_document
 from src.extraction.security import open_image
 
 logger = logging.getLogger(__name__)
@@ -108,12 +108,10 @@ def _render(data: bytes, kind: str):
         return None
 
     try:
-        import pypdfium2
-
         # One thread inside PDFium at a time (src/extraction/pdfium_guard.py); astype
         # copies the pixels out before the document closes.
         with PDFIUM:
-            document = pypdfium2.PdfDocument(data)
+            document = open_document(data)
             try:
                 if len(document) == 0:
                     return None

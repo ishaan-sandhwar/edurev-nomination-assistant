@@ -51,7 +51,7 @@ import re
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from src.extraction.pdfium_guard import PDFIUM
+from src.extraction.pdfium_guard import PDFIUM, open_document
 from src.extraction.security import open_image
 
 logger = logging.getLogger(__name__)
@@ -111,12 +111,10 @@ def _render(data: bytes, kind: str) -> list:
     images = []
     try:
         if kind == "pdf":
-            import pypdfium2
-
             # One thread inside PDFium at a time; the pictures are copies, so the
             # decoding below runs outside it (src/extraction/pdfium_guard.py).
             with PDFIUM:
-                document = pypdfium2.PdfDocument(data)
+                document = open_document(data)
                 try:
                     for index in range(min(len(document), MAX_PAGES)):
                         bitmap = document[index].render(scale=RENDER_SCALE)

@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 import re
 
-from src.extraction.pdfium_guard import PDFIUM
+from src.extraction.pdfium_guard import PDFIUM, open_document
 from src.extraction.security import open_image
 
 logger = logging.getLogger(__name__)
@@ -112,7 +112,7 @@ def read_scanned_pdf(data: bytes) -> tuple[str, float, int]:
 
     try:
         import numpy
-        import pypdfium2
+        import pypdfium2  # noqa: F401 - looked for here so its absence is said plainly
     except ImportError:
         logger.warning("pypdfium2 is not installed; a scanned PDF cannot be rendered.")
         return "", 0.0, 0
@@ -122,7 +122,7 @@ def read_scanned_pdf(data: bytes) -> tuple[str, float, int]:
     frames = []
     with PDFIUM:
         try:
-            document = pypdfium2.PdfDocument(data)
+            document = open_document(data)
         except Exception as error:
             logger.warning("Could not render the PDF for OCR: %s", error)
             return "", 0.0, 0
@@ -187,10 +187,8 @@ def read_enlarged(data: bytes, kind: str) -> tuple[str, float] | None:
 
     try:
         if kind == "pdf":
-            import pypdfium2
-
             with PDFIUM:
-                document = pypdfium2.PdfDocument(data)
+                document = open_document(data)
                 try:
                     if len(document) == 0:
                         return None

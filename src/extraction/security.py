@@ -121,6 +121,17 @@ def validate_upload(data: bytes, declared_name: str = "") -> UploadVerdict:
             ),
         )
 
+    # The same attack through a PDF: a stream of ten megabytes that unpacks to ten
+    # gigabytes. Every stream is unpacked once here under a ceiling, before either
+    # PDF reader is handed the file (src/extraction/unpacking.py). Imported here and
+    # not above because a photograph is refused or accepted without a PDF parser.
+    if kind == "pdf":
+        from src.extraction.unpacking import measure
+
+        refusal = measure(data).refusal
+        if refusal:
+            return UploadVerdict(accepted=False, reason=refusal)
+
     # The extension disagreeing with the content is worth saying plainly, but the
     # content wins - that is the entire point of checking signatures.
     suffix = Path(declared_name).suffix.lower().lstrip(".")
