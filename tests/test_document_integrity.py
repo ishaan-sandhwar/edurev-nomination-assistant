@@ -167,6 +167,19 @@ class TestAnOversizedImageIsRefused:
         assert len(bomb) < 100
         assert validate_upload(bomb, "scan.png").accepted is False
 
+    def test_another_formats_extension_does_not_skip_the_limit(self) -> None:
+        """Named .jpg or .pdf, the same bytes are the same picture and the same refusal."""
+        for name in ("scan.jpg", "scan.pdf", "scan.jpeg", "scan"):
+            verdict = validate_upload(png_header(40_000, 40_000), name)
+            assert verdict.accepted is False, name
+            assert "megapixel" in verdict.reason
+
+    def test_a_misnamed_ordinary_scan_is_still_read_with_a_note(self) -> None:
+        verdict = validate_upload(png_header(2480, 3508), "a4.jpg")
+        assert verdict.accepted is True
+        assert verdict.detected_kind == "png"
+        assert "Named .jpg" in verdict.reason
+
     def test_an_ordinary_scan_is_accepted(self) -> None:
         assert validate_upload(png_header(2480, 3508), "a4.png").accepted is True
 

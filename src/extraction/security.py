@@ -104,19 +104,12 @@ def validate_upload(data: bytes, declared_name: str = "") -> UploadVerdict:
             reason="Only PDF, JPG and PNG files can be read. This file is neither.",
         )
 
-    # The extension disagreeing with the content is worth saying plainly, but the
-    # content wins - that is the entire point of checking signatures.
-    suffix = Path(declared_name).suffix.lower().lstrip(".")
-    if suffix and suffix not in {kind, "jpeg" if kind == "jpg" else kind}:
-        return UploadVerdict(
-            accepted=True,
-            detected_kind=kind,
-            reason=f"Named .{suffix} but the contents are {kind.upper()}. Read as {kind.upper()}.",
-        )
-
     # A header may declare an image far larger than its compressed size suggests.
     # Refused here, before a decoder is handed the bytes, because expanding it is
-    # the whole of the attack: a small file, a very large allocation.
+    # the whole of the attack: a small file, a very large allocation. Checked
+    # before the file's name is looked at: until 13 November 2026 a picture named
+    # with another format's extension was accepted two lines earlier and never
+    # reached this.
     pixels = declared_pixels(data, kind)
     if pixels is not None and pixels > MAX_IMAGE_PIXELS:
         return UploadVerdict(
@@ -126,6 +119,16 @@ def validate_upload(data: bytes, declared_name: str = "") -> UploadVerdict:
                 f"the {MAX_IMAGE_PIXELS // 1_000_000} megapixel limit. Send a normal "
                 "photograph or scan of the page."
             ),
+        )
+
+    # The extension disagreeing with the content is worth saying plainly, but the
+    # content wins - that is the entire point of checking signatures.
+    suffix = Path(declared_name).suffix.lower().lstrip(".")
+    if suffix and suffix not in {kind, "jpeg" if kind == "jpg" else kind}:
+        return UploadVerdict(
+            accepted=True,
+            detected_kind=kind,
+            reason=f"Named .{suffix} but the contents are {kind.upper()}. Read as {kind.upper()}.",
         )
 
     return UploadVerdict(accepted=True, detected_kind=kind)
