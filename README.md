@@ -381,6 +381,8 @@ src/
   extraction/
     schema.py             the fixed field set, closed by construction
     security.py           magic bytes, injection defence, bounds, PII redaction
+    unpacking.py          what a PDF may unpack to, measured before any reader opens it
+    pdfium_guard.py       the one place PDFium is given a file, one caller at a time
     cache.py              content-addressed; stores results, never documents
     registry.py           known provider layouts, read by pattern for nothing
     ocr.py                scans read locally; never leaves the machine
@@ -610,6 +612,13 @@ containing text addressed to its reader has **every value held for confirmation*
 just flagged, because a pattern looking for "stipend" will read the number straight out
 of the sentence telling the system what to set the stipend to. That case is in
 `tests/test_extraction.py::TestPromptInjection`.
+
+A fourth is about what a file costs to read rather than what it says. A PDF's streams are
+**unpacked once under a ceiling before either PDF reader opens the file**, because ten
+megabytes of zeros are ten gigabytes once unpacked and neither reader stops that on its own;
+a file past a limit is refused in a sentence that says what to send instead. The limits, the
+real files they were set against and what they do not cover are in design rules §5, and the
+cases are in `tests/test_unpacking.py`.
 
 ## Stage A1: what each page of the packet is
 

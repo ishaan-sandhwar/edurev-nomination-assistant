@@ -173,8 +173,12 @@ What a student could try against routing itself, and what happens (`tests/test_r
 | `javascript:` in a note link, a research source, an issuer page | Not clickable: every data-built link goes through `safeHref` (http/https only). |
 | An HTML file uploaded and served back | Only PDF/JPG/PNG by signature; served with a fixed type, `nosniff` and `sandbox` CSP. |
 | A picture crafted for a bug in one of Pillow's decoders | Pillow is never left to pick a decoder: every decode of outside bytes goes through `security.open_image` with a named list - JPEG or PNG for an upload, JPEG only for a picture inside a PDF - and anything else is unreadable (`tests/test_image_formats.py`). |
-| Decompression bomb | Declared pixels checked before decoding; Pillow capped. |
-| Thousands of pages | Text read from the first 40 pages only. |
+| A picture a few bytes long that declares a thousand megapixels | Declared pixels are read from the header and the file is refused before any decoder has it; Pillow capped behind that. Until 13 November 2026 the check was skipped when the file's extension disagreed with its contents - the PNG refused as `scan.png` was accepted as `scan.jpg`. The size is now read before the name is looked at. |
+| A small PDF that unpacks to gigabytes (ten megabytes of zeros are ten gigabytes) | Neither reader stopped it: pdfminer inflates with no ceiling, and PDFium keeps every chunk it inflates and ends the process - the server - when memory runs out. Every stream of a PDF is now unpacked once under a ceiling **before anything opens the file** (`src/extraction/unpacking.py`): 64 MB a stream, 16 MB for everything that is not a picture, 256 MB a file. Past a limit the upload is refused in one sentence that says what to send instead, and names neither the document nor its sender. The streams are found two ways, since each has a blind side: the raw bytes swept for Flate wherever a stream begins, and the file's own listing followed through filter chains, filters named by reference and encryption. The largest stream in the 11 real PDFs on the development machine is 24.9 MB (a full-page picture); the largest total that is not a picture is 1.38 MB. |
+| The same, aimed past the check: a stream no table lists, packed twice, wrapped in ASCII85, or labelled a picture while a page draws from it | Each is a test (`tests/test_unpacking.py`). PDFium is opened in one place (`pdfium_guard.open_document`), which asks for the measurement again, so a page that reached the store some other way is still not drawn unmeasured. A file that cannot be measured - a password, an LZW stream - is accepted and its text read, and it is never given to PDFium. |
+| A page of a few kilobytes that spells millions of characters, or forms that draw forms | No compression needed: each character becomes an object of about 2 KB. pdfminer's objects are counted as they are built - 150,000 a page, 600,000 a reading - and so are the bytes it parses, a form counted every time it is drawn (32 MB). Past a count the page has no text layer and is read by OCR like a scan. The densest real page builds 5,292. |
+| A 500-byte PDF declaring two thousand million columns | pdfminer's PNG predictor allocates that many zeros before it reads a row. Refused in the replacement decoder before anything is allocated. |
+| Thousands of pages | Text read from the first 40 pages only, one page held in memory at a time. |
 | One slow file stalling everyone | Parsing runs in worker threads behind 4 upload slots; the event loop keeps serving, and an upload waiting for a slot waits there, holding no worker thread. |
 | Several PDFs at once, to crash the server | PDFium is not thread-safe, and parallel readers corrupted its heap and ended the process (25 October 2026). Every PDFium call takes one lock (`pdfium_guard.py`); eight threads at once in a child process is the test. |
 | QR code or link to `127.0.0.1`, the router, cloud metadata | Only the issuer's registered domains are fetched, and every redirect hop is checked **before** it is requested. Research fetches public https addresses only, each hop re-screened, 2 MB cap. Browser captures block every request off the issuer's domain. The discovery agent's domain prober screens each address the same way and follows no redirect. |
@@ -265,6 +269,13 @@ python scripts/serve.py --tls --red-team                 # https://<laptop-ip>:8
   viewer, which needs a plugin frame; the sandbox header that the direct route sends does
   not travel with a blob. PDF scripts run, if at all, inside the viewer's own sandbox, and a
   PDF with scripts, launch actions or embedded files is flagged at upload.
+* **How long a hostile PDF takes PDFium to draw is not bounded.** What a file unpacks to is
+  measured and limited before PDFium sees it; the work a page asks for once it is being drawn
+  - forms that draw forms, a picture codec's own arithmetic - is not. PDFium runs one document
+  at a time behind a lock, so such a file holds up other people's OCR and QR reading, and at
+  the worst it ends the server process, which has to be started again. It does not reach
+  anyone's data. The answer is PDFium in a process of its own with a memory limit and a clock,
+  which is a production requirement and is not built (design rules §5).
 * **The research fetcher** screens DNS answers, then connects; a DNS answer that changes
   between the two (rebinding) is not caught there.
 * **Dependencies**, audited 25 October 2026. `pip-audit` found 50 advisories in 6 packages:

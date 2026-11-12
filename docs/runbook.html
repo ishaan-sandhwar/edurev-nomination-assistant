@@ -1713,6 +1713,32 @@
 
       <div class="log">
         <div class="log__entry">
+          <div class="log__date">13 Nov 2026</div>
+          <p class="log__what">
+            <b>A small PDF can no longer take the server&rsquo;s memory.</b> A PDF keeps its
+            contents compressed, and ten megabytes of zeros are ten gigabytes once unpacked
+            &mdash; from a file inside the upload limit. Neither of the two PDF readers stopped
+            that, and the one that draws pages for OCR and QR codes ends the whole server when
+            memory runs out. Every PDF is now measured before anything opens it: each part is
+            unpacked once under a ceiling (64 MB a part, 16 MB for everything that is not a
+            picture, 256 MB a file). A file past a limit is refused with one sentence &mdash;
+            <i>&ldquo;This PDF holds far more data than a file of its size normally does, so it
+            was not opened. Save the page again as an ordinary PDF, or send a photo or scan of
+            it.&rdquo;</i> &mdash; which says nothing about the document or the student. The same
+            goes for a page of a few kilobytes that spells millions of characters: the reader
+            now counts what it builds (150,000 objects a page) and stops; such a page is read by
+            OCR instead. Nothing changes for real documents: the largest part in the eleven
+            real PDFs on this laptop is a certificate&rsquo;s full-page picture at 24.9 MB, the
+            densest page builds 5,292 objects, and reading all eleven took 7.59 seconds with
+            the limits against 7.87 without. Measuring a file takes 5 to 140 milliseconds.
+            Also fixed: a picture declaring far too many megapixels was refused as
+            <code>scan.png</code> but accepted as <code>scan.jpg</code>; the size is now read
+            before the name. <b>Not covered, and said so:</b> how long a hostile page takes to
+            draw &mdash; that needs the page-drawing library in a process of its own, which is
+            listed as a production requirement. <b>2,580 tests.</b>
+          </p>
+        </div>
+        <div class="log__entry">
           <div class="log__date">11 Nov 2026</div>
           <p class="log__what">
             <b>The reviewers&rsquo; page is a list first, like the Committee&rsquo;s own screen in

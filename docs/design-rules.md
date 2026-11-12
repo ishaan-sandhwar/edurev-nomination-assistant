@@ -551,6 +551,56 @@ flagged for the reviewer when they stand in the file's uncompressed structure (o
 inside a compressed object stream is not seen). **Production requirements, not built:** parsing in a separate sandboxed
 process, and a malware scan before processing.
 
+### What a file may cost to read (13 November 2026)
+
+The size cap bounds what is sent, not what it becomes. A PDF keeps its bytes compressed: ten
+megabytes of zeros are ten gigabytes once unpacked, and sixteen kilobytes of file can spell
+sixteen million characters. Neither reader stopped either. pdfminer, under pdfplumber,
+inflated with no ceiling and turned each character into an object of about 2 KB, at 25
+microseconds each. PDFium, which draws a page for OCR, QR codes and links, keeps every chunk of
+a stream it inflates until the stream ends, and when it runs out of memory the process - the
+server - ends with no traceback. Read in pdfminer.six 20260107, and in PDFium at chromium/7999,
+the revision pypdfium2 5.13 ships.
+
+So a PDF is **measured before anything opens it** (`src/extraction/unpacking.py`). Every stream
+is unpacked once under a ceiling, and found two ways: the raw bytes are swept for Flate wherever
+a stream begins, and the file's own listing is followed through chains of filters, filters named
+by reference, and encryption. A file past a limit is refused at the door in one sentence that
+says what to send instead. It is a refusal of the file's format, as the megapixel limit on a
+photograph is: nothing is said about the document or its sender (§2 rules 2 and 8), and the log
+line carries the file's hash and no name.
+
+| Limit | Value | Largest in the 11 PDFs on the development machine |
+|---|---|---|
+| One stream, unpacked | 64 MB | 24.9 MB - a certificate's whole page as one picture, in a 0.21 MB file |
+| Everything that is not a picture, together | 16 MB | 1.38 MB |
+| The whole file | 256 MB | 25.1 MB |
+| Objects pdfminer builds from one page | 150,000 | 5,292 |
+| Objects in one reading of up to 40 pages | 600,000 | 43,261 |
+| Bytes parsed in one reading, a form counted each time it is drawn | 32 MB | 1.06 MB |
+
+The second row matters most. It is what a reader turns into objects, and PDFium measured 52 MB
+of memory for each megabyte of small text operators, so 16 MB is about 0.8 GB at the very worst.
+A stream that calls itself a picture but is what a page names as its contents is counted in that
+row, not as a picture.
+
+pdfminer's own unpacking is replaced by one with these ceilings at every step, and the objects
+it builds and the bytes it parses are counted as it goes; a page past a count has no text layer
+and goes on to OCR like a scan. On the 246 streams of those files the replacement gives the same
+bytes as pdfminer's own, and reading all eleven took 7.59 s with the limits against 7.87 s
+without. Measuring a file costs 5 to 140 ms and is remembered by its hash. A test pins the
+pdfminer source the replacement was written against, so an upgrade fails there first.
+
+PDFium is opened in one place (`pdfium_guard.open_document`) and only on a file that passed. A
+file whose streams could not be listed - it needs a password, it carries an LZW stream, the text
+reader cannot get past its damage - is still accepted and its text still read. It is not drawn,
+so it gets no OCR and no QR reading, and a person reads it.
+
+**What this does not bound** is how long a hostile page takes PDFium to draw. Forms that draw
+forms, or a picture codec with arithmetic of its own, ask for work that no size limit sees.
+**Production requirement, not built:** PDFium in a process of its own with a memory limit and a
+clock, so that the worst a file can do is end that process and not the server.
+
 ### Data protection
 
 TLS in transit, encryption at rest. Institutional data anonymised: pseudonymous IDs, CGPA and
@@ -614,7 +664,7 @@ session and what is not claimed are in [`security.md`](security.md). In short:
 basic RBAC, the hardening above, and local-only models, so no document or note leaves the
 machine to be read.
 **Documented as production requirements:** encryption at rest, malware scanning, retention
-automation, full RBAC matrix.
+automation, full RBAC matrix, and PDFium in a process of its own.
 
 ---
 
