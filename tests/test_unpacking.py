@@ -26,6 +26,7 @@ import pypdfium2
 import pytest
 from fastapi.testclient import TestClient
 from pdfminer import ascii85, lzw, pdftypes, runlength, utils
+from pdfminer.layout import LTContainer
 from pdfminer.lzw import lzwdecode
 from pdfminer.pdfdocument import PDFDocument
 from pdfminer.pdfparser import PDFParser
@@ -95,6 +96,45 @@ def certificate_with(
             *extra,
         ]
     )
+
+
+def document_of(pages: list[bytes], forms: dict[str, bytes] | None = None) -> bytes:
+    """A PDF with one page for each content stream, and forms any of them may draw.
+
+    Every page and every form is given the same resources: the one font, and each
+    form by its name, so a form can draw another.
+    """
+    forms = forms or {}
+    first_form = 4 + 2 * len(pages)
+    drawn = b" ".join(
+        f"/{name} {first_form + index} 0 R".encode("latin-1") for index, name in enumerate(forms)
+    )
+    resources = b"<< /Font << /F1 3 0 R >> /XObject << " + drawn + b" >> >>"
+    kids = b" ".join(f"{4 + 2 * index} 0 R".encode("latin-1") for index in range(len(pages)))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [" + kids + b"] /Count " + str(len(pages)).encode() + b" >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    for index, content in enumerate(pages):
+        objects.append(
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents "
+            + str(5 + 2 * index).encode() + b" 0 R /Resources " + resources + b" >>"
+        )
+        objects.append(stream_object(content))
+    for content in forms.values():
+        objects.append(
+            stream_object(
+                content,
+                b"/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources " + resources,
+            )
+        )
+    return _assemble(objects)
+
+
+def letters(count: int) -> bytes:
+    """A page's contents showing ``count`` letters, each with an operator of its own."""
+    return b"BT /F1 6 Tf 1 0 0 1 20 700 Tm " + b"(A)Tj " * count + b"ET"
 
 
 def zeros(size: int) -> bytes:
@@ -225,6 +265,7 @@ def client() -> TestClient:
 AUDITED = {
     "PDFStream.decode": "3679c846116c9d03",
     "PDFStream.get_data": "ebcc4d47cc76cbd0",
+    "LTContainer.add": "a6cbd377e50bc23c",
     "PDFStream.get_filters": "520b221ae16c0216",
     "decompress_corrupted": "6e9ad2f4db31c17e",
     "lzw": "4ae8c9d3ab506ed9",
@@ -239,14 +280,16 @@ class TestThePdfminerItWasWrittenAgainst:
     def test_the_installed_pdfminer_is_the_one_that_was_read(self) -> None:
         """A pdfminer upgrade that touches any of these fails here, loudly.
 
-        unpacking.py stands in for ``PDFStream.decode``. If pdfminer learns a new
-        filter, or changes what a branch does, the stand-in silently stops being
-        the same function. When this fails: read the new source beside
-        ``unpacking._unpacked``, bring it level, then update the hashes.
+        unpacking.py stands in for ``PDFStream.decode``, ``PDFStream.get_data`` and
+        ``LTContainer.add``. If pdfminer learns a new filter, or changes what a
+        branch does, a stand-in silently stops being the same function. When this
+        fails: read the new source beside the stand-in, bring it level, then
+        update the hashes.
         """
         now = {
             "PDFStream.decode": unpacking.PDFMINER_DECODE,
-            "PDFStream.get_data": pdftypes.PDFStream.get_data,
+            "PDFStream.get_data": unpacking.PDFMINER_GET_DATA,
+            "LTContainer.add": unpacking.PDFMINER_ADD,
             "PDFStream.get_filters": pdftypes.PDFStream.get_filters,
             "decompress_corrupted": pdftypes.decompress_corrupted,
             "lzw": lzw,
@@ -265,13 +308,19 @@ class TestThePdfminerItWasWrittenAgainst:
             "audit src/extraction/unpacking.py against it"
         )
 
-    def test_the_bounded_decoder_is_the_one_in_place(self) -> None:
+    def test_the_stand_ins_are_the_ones_in_place(self) -> None:
         assert PDFStream.decode is unpacking._decode
+        assert PDFStream.get_data is unpacking._get_data
+        assert LTContainer.add is unpacking._add
         assert unpacking.PDFMINER_DECODE is not unpacking._decode
+        assert unpacking.PDFMINER_GET_DATA is not unpacking._get_data
+        assert unpacking.PDFMINER_ADD is not unpacking._add
 
     def test_installing_twice_changes_nothing(self) -> None:
         unpacking.install()
         assert PDFStream.decode is unpacking._decode
+        assert PDFStream.get_data is unpacking._get_data
+        assert LTContainer.add is unpacking._add
 
 
 # --------------------------------------------------------------------------
@@ -818,6 +867,124 @@ class TestTheReadersUnderTheLimit:
             page_entries=b"/Resources << /Font << /F1 5 0 R >> /XObject << /Im1 6 0 R >> >>",
         )
         assert extract_visual_assets(data) == {}
+
+
+class TestWhatAReadingMayBuild:
+    """Unpacked bytes are counted once. What pdfminer makes of them is counted here.
+
+    A character on a page becomes an object of about two kilobytes, so a page of
+    a few kilobytes that spells a million of them is the same attack as a stream
+    that unpacks to gigabytes, with no compression involved at all.
+    """
+
+    def test_a_page_inside_the_limit_is_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
+        text, pages = read_pdf_text(document_of([letters(300)]))
+        assert text.count("A") == 300 and pages == 1
+
+    def test_a_page_of_more_objects_than_a_page_holds_has_no_text_layer(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
+        with caplog.at_level(logging.WARNING):
+            assert read_pdf_text(document_of([letters(2000)])) == ("", 0)
+        assert "more objects than a page holds" in caplog.text
+
+    def test_one_long_string_is_counted_by_the_character(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """One operator, two thousand characters: the count is of what is built."""
+        monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
+        one_string = b"BT /F1 6 Tf 1 0 0 1 20 700 Tm (" + b"A" * 2000 + b")Tj ET"
+        assert len(one_string) < 2100
+        assert read_pdf_text(document_of([one_string])) == ("", 0)
+
+    def test_lines_are_counted_as_letters_are(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
+        strokes = letters(10) + b" " + b"0 0 m 9 9 l S " * 2000
+        assert read_pdf_text(document_of([strokes])) == ("", 0)
+
+    def test_each_page_has_a_count_of_its_own(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Three hundred letters a page, a limit of five hundred a page: both pages are read."""
+        monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
+        text, pages = read_pdf_text(document_of([letters(300), letters(300)]))
+        assert text.count("A") == 600 and pages == 2
+
+    def test_a_reading_has_a_count_of_its_own(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(unpacking, "MAX_READING_OBJECTS", 500)
+        assert read_pdf_text(document_of([letters(300), letters(300)])) == ("", 0)
+
+    def test_a_form_drawn_over_and_over_is_counted_each_time(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
+        data = document_of([b"/Fm Do " * 2000], forms={"Fm": letters(1)})
+        assert read_pdf_text(data) == ("", 0)
+
+    def test_forms_that_draw_forms_are_stopped(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Five forms, each drawing the next ten times: a hundred thousand drawings
+        from a file of two kilobytes, and nothing on any of them."""
+        monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 2000)
+        forms = {f"F{level}": f"/F{level + 1} Do ".encode() * 10 for level in range(1, 5)}
+        forms["F5"] = b""
+        data = document_of([b"/F1 Do " * 10], forms=forms)
+        assert len(data) < 3 * KILOBYTE
+        with caplog.at_level(logging.WARNING):
+            assert read_pdf_text(data) == ("", 0)
+        assert "more objects than a page holds" in caplog.text
+
+    def test_a_form_parsed_over_and_over_is_counted_by_its_bytes(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Two kilobytes that draw nothing, drawn two hundred times: few objects, much parsing."""
+        monkeypatch.setattr(unpacking, "MAX_SERVED_BYTES", 50 * KILOBYTE)
+        data = document_of([b"/Fm Do " * 200], forms={"Fm": b"q Q " * 500})
+        with caplog.at_level(logging.WARNING):
+            assert read_pdf_text(data) == ("", 0)
+        assert "parsed over and over" in caplog.text
+
+    def test_the_same_file_under_the_real_limits_is_read(self) -> None:
+        data = document_of([letters(40) + b" /Fm Do " * 200], forms={"Fm": b"q Q " * 500})
+        text, pages = read_pdf_text(data)
+        assert text.count("A") == 40 and pages == 1
+
+    def test_the_picture_reader_is_held_to_the_same_page_count(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
+        assert extract_visual_assets(document_of([letters(2000)])) == {}
+
+    def test_a_page_is_let_go_once_it_is_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """One page of objects in memory at a time, not forty."""
+        import pdfplumber.page
+
+        closed: list[int] = []
+        real = pdfplumber.page.Page.close
+
+        def counted(page) -> None:
+            closed.append(page.page_number)
+            real(page)
+
+        monkeypatch.setattr(pdfplumber.page.Page, "close", counted)
+        read_pdf_text(document_of([letters(5), letters(5), letters(5)]))
+        assert closed[:3] == [1, 2, 3]
+
+    def test_outside_a_reading_nothing_is_counted(self) -> None:
+        """The stand-ins do what pdfminer's own two do when no reading is under way."""
+        ours = LTContainer((0, 0, 1, 1))
+        theirs = LTContainer((0, 0, 1, 1))
+        for item in ("a", "b", "c"):
+            ours.add(item)
+            unpacking.PDFMINER_ADD(theirs, item)
+        assert ours._objs == theirs._objs == ["a", "b", "c"]
+
+        packed = zlib.compress(b"page " * 100)
+        first = PDFStream({"Filter": LIT("FlateDecode")}, packed)
+        second = PDFStream({"Filter": LIT("FlateDecode")}, packed)
+        assert first.get_data() == unpacking.PDFMINER_GET_DATA(second) == b"page " * 100
+        assert first.get_data() is first.get_data()
 
 
 class TestThroughTheApi:

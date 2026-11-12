@@ -22,7 +22,10 @@ So there are three things here, and each is the only one of its kind:
 
 1. ``PDFStream.decode`` is replaced (``install``) by one that unpacks under a
    ceiling at every step. It is the floor: whatever calls pdfminer in this
-   process, no stream grows past the limit.
+   process, no stream grows past the limit. Beside it, what pdfminer builds from
+   the unpacked bytes is counted too (``Allowance``): sixteen kilobytes of file
+   can spell sixteen million characters, and each becomes an object of about two
+   kilobytes.
 2. ``measure`` unpacks every stream of an uploaded PDF once, under the same
    ceilings, before anything else reads it. ``security.validate_upload`` refuses
    the file on its answer, in a sentence the sender can act on.
@@ -59,6 +62,7 @@ from typing import Any
 
 from pdfminer import settings
 from pdfminer.ascii85 import ascii85decode, asciihexdecode
+from pdfminer.layout import LTContainer
 from pdfminer.lzw import CorruptDataError, LZWDecoder
 from pdfminer.pdfdocument import PDFDocument
 from pdfminer.pdfexceptions import PDFException, PDFNotImplementedError
@@ -134,6 +138,21 @@ MAX_OBJECTS = 100_000
 # to draw.
 MAX_CONTENT_PAGES = 40
 
+# The objects pdfminer may build from one page, and from one reading of a file:
+# every character, line, rectangle and picture on the page, and every form drawn.
+# Measured on 13 November 2026, a character costs 25 microseconds and about 2 KB
+# by the time pdfplumber has it as a dictionary, so a page stops at about four
+# seconds and 300 MB, and a reading at about fifteen seconds. In the PDFs on the
+# development machine the densest page builds 5,292 objects, and the longest
+# reading - thirty-seven pages - 43,261.
+MAX_PAGE_OBJECTS = 150_000
+MAX_READING_OBJECTS = 600_000
+
+# Bytes handed to pdfminer's parsers in one reading, counting a stream each time
+# it is asked for. A form drawn a thousand times is unpacked once and parsed a
+# thousand times; this is what counts the other nine hundred and ninety-nine.
+MAX_SERVED_BYTES = 2 * MAX_OTHER_BYTES
+
 # What the sender is told. One sentence for every limit: which of them a file
 # passed is of no use to its sender, and the log line carries it for whoever runs
 # the server.
@@ -150,6 +169,15 @@ class UnpacksTooLarge(Exception):
     Not a ``zlib.error`` and not a pdfminer exception, on purpose: pdfminer catches
     those in places and carries on with the next stream, and carrying on is exactly
     what a limit is there to prevent.
+    """
+
+
+class TooMuchToRead(Exception):
+    """One reading asked pdfminer to build, or to parse again, more than a page holds.
+
+    Raised inside pdfminer while it reads a page. pdfplumber wraps it in an
+    exception of its own, and the reading that asked for the page treats it as it
+    treats any page that cannot be parsed: no text layer.
     """
 
 
@@ -292,11 +320,23 @@ class Allowance:
 
     left: int
     slow_left: int
+    served_left: int
+    page_objects_left: int
+    objects_left: int
     spent: int = 0
     # Why the reading was stopped, once it has been. It stays set: pdfplumber
     # wraps whatever pdfminer raises in an exception of its own, so the caller
     # asks the allowance, not the exception.
     stopped: str = ""
+
+    def new_page(self) -> None:
+        """Start counting a page's objects afresh; the reading's own count goes on."""
+        self.page_objects_left = MAX_PAGE_OBJECTS
+
+    def stop(self, why: str) -> None:
+        """Remember why this reading was stopped, and let nothing further be unpacked."""
+        self.left = 0
+        self.stopped = self.stopped or why
 
 
 _ALLOWANCE: ContextVar[Allowance | None] = ContextVar("unpacking_allowance", default=None)
@@ -310,7 +350,13 @@ def one_document() -> Iterator[Allowance]:
     it, so is their sum. Every place this project opens a PDF with pdfplumber
     does so inside one.
     """
-    allowance = Allowance(left=MAX_OTHER_BYTES, slow_left=MAX_SLOW_BYTES)
+    allowance = Allowance(
+        left=MAX_OTHER_BYTES,
+        slow_left=MAX_SLOW_BYTES,
+        served_left=MAX_SERVED_BYTES,
+        page_objects_left=MAX_PAGE_OBJECTS,
+        objects_left=MAX_READING_OBJECTS,
+    )
     token = _ALLOWANCE.set(allowance)
     try:
         yield allowance
@@ -415,8 +461,7 @@ def _decode(stream: PDFStream) -> None:
         data = _unpacked(stream, room)
     except UnpacksTooLarge as error:
         if allowance is not None:
-            allowance.left = 0
-            allowance.stopped = allowance.stopped or str(error)
+            allowance.stop(str(error))
         raise
     if allowance is not None:
         allowance.left -= len(data)
@@ -437,14 +482,59 @@ def picture_bytes(stream: PDFStream) -> bytes:
     return _unpacked(stream, MAX_STREAM_BYTES)
 
 
-# pdfminer's own decoder, kept so a test can show the two agree on every stream
-# that stays inside the limits (tests/test_unpacking.py).
+def _get_data(stream: PDFStream) -> bytes:
+    """``PDFStream.get_data``, counting what is handed to a parser every time it is.
+
+    Unpacking is counted once, in ``_decode``. Parsing is not done once: a form is
+    parsed each time a page draws it, from bytes that were unpacked the first
+    time. Inside a reading, every hand-over counts against ``MAX_SERVED_BYTES``.
+    """
+    if stream.data is None:
+        stream.decode()
+        assert stream.data is not None
+    allowance = _ALLOWANCE.get()
+    if allowance is not None:
+        allowance.served_left -= len(stream.data)
+        if allowance.served_left < 0:
+            allowance.stop("the same streams are parsed over and over")
+            raise TooMuchToRead(allowance.stopped)
+    return stream.data
+
+
+def _add(container: LTContainer, item: Any) -> None:
+    """``LTContainer.add``, counting each object pdfminer builds from a page.
+
+    Everything a page shows arrives here: a character, a line, a picture, a form
+    as it is drawn. Inside a reading each one counts against the page and against
+    the reading; outside one nothing is counted, and what is left is the one line
+    this replaces.
+    """
+    allowance = _ALLOWANCE.get()
+    if allowance is not None:
+        allowance.page_objects_left -= 1
+        allowance.objects_left -= 1
+        if allowance.page_objects_left < 0 or allowance.objects_left < 0:
+            allowance.stop("a page builds more objects than a page holds")
+            raise TooMuchToRead(allowance.stopped)
+    container._objs.append(item)
+
+
+# pdfminer's own three, kept so a test can show the stand-ins agree with them
+# inside the limits, and can pin the source they were written against
+# (tests/test_unpacking.py).
 PDFMINER_DECODE = PDFStream.decode
+PDFMINER_GET_DATA = PDFStream.get_data
+PDFMINER_ADD = LTContainer.add
 
 
 def install() -> None:
-    """Put the bounded decoder in place of pdfminer's. Safe to call again."""
+    """Put the bounded decoder and the two counters in place of pdfminer's own.
+
+    Safe to call again.
+    """
     PDFStream.decode = _decode  # type: ignore[method-assign]
+    PDFStream.get_data = _get_data  # type: ignore[method-assign]
+    LTContainer.add = _add  # type: ignore[method-assign]
 
 
 install()
@@ -706,6 +796,7 @@ __all__ = [
     "REFUSAL",
     "Allowance",
     "Measure",
+    "TooMuchToRead",
     "UnpacksTooLarge",
     "forget_measures",
     "inflate",

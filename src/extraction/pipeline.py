@@ -575,14 +575,19 @@ def read_pdf_text(data: bytes) -> tuple[str, int]:
     try:
         # Whatever the reader unpacks on the way counts against one allowance for
         # the whole file (src/extraction/unpacking.py).
-        with one_document(), pdfplumber.open(io.BytesIO(data)) as document:
+        with one_document() as allowance, pdfplumber.open(io.BytesIO(data)) as document:
             # Read no further than the cap. A certificate is a page or two; a
             # 10 MB file of two thousand blank pages is minutes of parsing, and
             # every upload slot spent on it is one nobody else has.
             total = len(document.pages)
-            pages = [
-                mend_glyphs(page.extract_text() or "") for page in document.pages[:MAX_TEXT_PAGES]
-            ]
+            pages = []
+            for page in document.pages[:MAX_TEXT_PAGES]:
+                # Each page has its own count of objects, and gives its objects
+                # back once its text is out, so a reading holds one page at a time:
+                # a character is about 2 KB by the time it can be read as text.
+                allowance.new_page()
+                pages.append(mend_glyphs(page.extract_text() or ""))
+                page.close()
     except Exception as error:  # pdfplumber raises a variety of parser errors
         logger.warning("Could not parse the PDF: %s", error)
         return "", 0
