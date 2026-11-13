@@ -272,6 +272,35 @@ class TestWhatTheHelperDraws:
         assert qr.read_codes(make_pdf(NPTEL_CERTIFICATE_TEXT), "pdf") is not None
 
 
+class TestOneFileOneAnswer:
+    def test_a_wait_that_is_interrupted_ends_the_helper(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Once a file is sent its answer is coming, and it must not be taken for the next file's.
+
+        Nothing pairs an answer with its file but their order. So if the wait for
+        one is cut short by anything at all, the helper is ended with it.
+        """
+        page_pictures(make_scan(), 1, 1.0)
+        waiting = pdfium_guard._HELPER._answers
+        take = waiting.get
+        interrupted: list[bool] = []
+
+        def interrupted_once(*args: object, **kwargs: object) -> object:
+            if not interrupted:
+                interrupted.append(True)
+                raise OverflowError("timeout value is too large")
+            return take(*args, **kwargs)
+
+        monkeypatch.setattr(waiting, "get", interrupted_once)
+        with pytest.raises(OverflowError):
+            page_pictures(make_scan(), 1, 1.0)  # 612 by 792, drawn and never collected
+        assert pdfium_guard._HELPER._process is None
+
+        (half,) = page_pictures(make_scan(), 1, 0.5)
+        assert half.size == (306, 396)
+
+
 class TestTheCeilingsOnAnAnswer:
     """Checked in this process, where the helper's constants can be brought down."""
 

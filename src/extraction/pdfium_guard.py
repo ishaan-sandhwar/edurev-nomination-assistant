@@ -243,16 +243,27 @@ class _Helper:
         if process is None or process.poll() is not None:
             self.end()
             process = self._start()
+        # Nothing pairs an answer with its file but their order: one file goes in,
+        # one answer comes out. So from the first byte sent until that answer is
+        # taken, anything that cuts this short ends the helper with it. A helper
+        # left running would still send the answer, and the next file - somebody
+        # else's - would be given it.
         try:
             pdfium_helper.write_frame(process.stdin, ask, [data])
         except (OSError, ValueError) as error:
             self._stop("it had ended before the file was sent")
             raise HelperEnded("the PDF helper had ended") from error
+        except BaseException:
+            self._stop("the file could not be sent whole")
+            raise
         try:
             reply = self._answers.get(timeout=seconds)
         except queue.Empty:
             self._stop(f"no answer in {seconds:g} s")
             raise HelperStopped(f"no answer from the PDF helper in {seconds:g} s") from None
+        except BaseException:
+            self._stop("the wait for its answer was cut short")
+            raise
         if not isinstance(reply, tuple):
             code = self._stop("it ended while drawing")
             raise HelperEnded(f"the PDF helper ended while drawing (exit code {code})")
