@@ -548,8 +548,10 @@ per file, per nomination and per student. A PDF's text is read by a pure-Python 
 (pdfplumber) in a worker thread, from the first 40 pages only; nothing in the file is executed,
 and embedded JavaScript, launch actions and external references are never run or fetched -
 flagged for the reviewer when they stand in the file's uncompressed structure (one hidden
-inside a compressed object stream is not seen). **Production requirements, not built:** parsing in a separate sandboxed
-process, and a malware scan before processing.
+inside a compressed object stream is not seen). PDFium, the compiled library that draws a
+PDF's pages, runs in a process of its own under a memory limit and a clock (below).
+**Production requirements, not built:** that process with fewer rights than the server's own -
+it is a separate process, not a sandbox - and a malware scan before processing.
 
 ### What a file may cost to read (13 November 2026)
 
@@ -591,15 +593,66 @@ bytes as pdfminer's own, and reading all eleven took 7.59 s with the limits agai
 without. Measuring a file costs 5 to 140 ms and is remembered by its hash. A test pins the
 pdfminer source the replacement was written against, so an upgrade fails there first.
 
-PDFium is opened in one place (`pdfium_guard.open_document`) and only on a file that passed. A
-file whose streams could not be listed - it needs a password, it carries an LZW stream, the text
-reader cannot get past its damage - is still accepted and its text still read. It is not drawn,
-so it gets no OCR and no QR reading, and a person reads it.
+Reaching a count is itself the cost. The 2 KB file of forms that draw forms (below) takes
+pdfminer 9.5 s to reach the count of a page's objects, and one upload is read three times over
+- for its fields, for the address printed on it, for the pictures on its first page. Through
+the real server it held an upload slot for 28 s, and for 28 s more each time it was sent
+again. The same bytes are stopped at the same place every time, so a reading that was stopped
+is remembered by the file's hash (256 of them, while the server runs) and the next reading of
+those bytes is not begun: 6.9 s for the first upload now, 0.03 s for the same file again.
 
-**What this does not bound** is how long a hostile page takes PDFium to draw. Forms that draw
-forms, or a picture codec with arithmetic of its own, ask for work that no size limit sees.
-**Production requirement, not built:** PDFium in a process of its own with a memory limit and a
-clock, so that the worst a file can do is end that process and not the server.
+**What measuring cannot bound** is the work a page asks for once it is being drawn. A file of
+2 KB - five forms, each drawing the next ten times, a hundred thousand drawings in all - holds
+no stream larger than a few hundred bytes, and took PDFium to 588 MB in 0.45 s without
+finishing; ten times the forms is ten times the memory. Nothing can interrupt a library call
+from inside the process that made it.
+
+### PDFium in a process of its own (13 November 2026)
+
+So the server does not call PDFium. It starts a small program (`src/extraction/pdfium_helper.py`)
+that does, hands it one file at a time over a pipe, and waits for the answer
+(`src/extraction/pdfium_guard.py`, whose three functions are the only way to PDFium from
+anywhere in the project).
+
+| Rule | How |
+|---|---|
+| A clock | 20 s for one answer (`PDFIUM_HELPER_SECONDS`, an hour at most). Past it the helper is ended and started again for the next file. |
+| A memory limit it cannot lift | 1024 MB (`PDFIUM_HELPER_MEMORY_MB`), set from outside: on Windows a job object (`process_limits.py`), which also allows the job one process, shows no dialog when the process fails, and ends the helper when the server ends, however it ends. Elsewhere the helper lowers its own address-space limit and watches for its parent. |
+| A file that stops it is not given to it again | Remembered by hash (256 of them, while the server runs), so a held page that is read at every opening costs its 20 s once. A helper that merely ended is asked once more, fresh, before the file is held to be the cause - a process can be ended by something else. |
+| One file in, one answer out | Nothing pairs an answer with its file but their order. So from the first byte of a file sent until its answer is taken, anything that cuts the wait short ends the helper with it. Without that rule a wait that failed left the answer on its way, and the next file - another student's - was given it: shown with two blank test pages, where a page asked for at half scale came back as the page before it. |
+| Nothing it sends back is trusted | An answer is a JSON header and raw bytes, never a pickled object. Every length is checked before that much is read, every picture against the size it claims, every address filtered again, and an answer that does not check out ends the helper. Its own words about a failure are cut to one printable line of 300 characters before they reach the server's log. |
+| It knows nothing it does not need | Started in Python's isolated mode on its own file, which imports nothing of this project, with sixteen environment settings passed by name - not the server's key, not the mailbox password. |
+| It is started with the server | So the first upload does not wait for it, and one that cannot start is an error in the log at startup, with what it costs and the switch that does without it. A start that failed is not tried again for 60 s; until then a PDF is one with nothing to draw, at once, where four readers a file would each have waited a minute. |
+| A reading made without it is not kept | A reading is kept by the file's hash and handed back ever after. One made while PDFium gave no answer about the file - no helper, one stopped at the clock on a machine that was only busy, or the server itself short of memory for the pictures the helper sent - is given back and not kept, so the next reading of the file tries again. A file PDFium itself says it cannot open is an answer about the file, and is kept. |
+
+Every reader already treated a PDF that could not be drawn as one with nothing to draw - no
+tier lowered, nothing said about the document - so a stopped helper needed no new path (§2
+rule 2). A file whose streams could not be measured (a password, an LZW stream, damage the text
+reader cannot get past) is drawn in the helper like any other, because there it can be stopped;
+with the helper switched off (`PDFIUM_HELPER=0`, PDFium inside the server as before) it is not
+drawn at all.
+
+Measured on the development laptop: the helper starts in 0.39 s and adds 27 ms a document - the
+eleven real PDFs drawn for QR codes, OCR, links and the layout profile, 597 MB of pictures, took
+4.41 s through the helper against 4.12 s inside the server, with identical pixels. The most
+memory those files asked of it was 182 MB.
+
+Run through the real server on a copy of the database, with the helper's limit lowered to
+400 MB for the run: the 2 KB file was answered in 6.9 s as a file that could not be read on
+this machine, for a person to read. The helper was stopped at its limit and a new one read the
+next scan; the server's own memory rose by 118 MB and came to no harm; and its health check
+went on answering while the file was read, the slowest in 0.4 s. Ended from outside, with no
+shutdown of its own, the server took its helper with it every time, in under 2 s. With a helper
+that could not start, the server said so once as it started, answered a scan in 0.18 s without
+keeping that reading, and read the same scan by OCR once the helper was back.
+
+**What is left.** One helper serves the whole server, as one lock did before it, so a file
+that holds it for its 20 s holds up everybody else's OCR and QR reading for that long; several
+helpers with turns taken for them, as the browsers have (§6), is the next step. A file made to
+be slow for the text reader still costs its first reading - those 6.9 s of one upload slot -
+and uploads do not yet take turns by person. And a process of its own is not a sandbox: the
+helper runs as the same user as the server, so this contains a crash, a hang and a memory grab
+- not code that has taken PDFium over.
 
 ### Data protection
 
@@ -664,7 +717,7 @@ session and what is not claimed are in [`security.md`](security.md). In short:
 basic RBAC, the hardening above, and local-only models, so no document or note leaves the
 machine to be read.
 **Documented as production requirements:** encryption at rest, malware scanning, retention
-automation, full RBAC matrix, and PDFium in a process of its own.
+automation, full RBAC matrix, and the PDFium helper run with fewer rights than the server.
 
 ---
 

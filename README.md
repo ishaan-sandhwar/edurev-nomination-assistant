@@ -277,7 +277,7 @@ python demo_extraction.py data/raw       # ...or on real documents you supply
 python demo_mapping.py          # Stage C: the three mandatory baselines
 python demo_agent.py            # Stage E: one run, every step traced
 python demo_agent.py --benchmark         # planners compared on the same scenarios
-pytest                          # 766 tests
+pytest                          # 2,703 tests
 ```
 
 ### Training
@@ -382,7 +382,9 @@ src/
     schema.py             the fixed field set, closed by construction
     security.py           magic bytes, injection defence, bounds, PII redaction
     unpacking.py          what a PDF may unpack to, measured before any reader opens it
-    pdfium_guard.py       the one place PDFium is given a file, one caller at a time
+    pdfium_guard.py       the only way to PDFium: one file at a time, to a helper process
+    pdfium_helper.py      that process's program; draws pages, reads links, imports nothing here
+    process_limits.py     the helper's memory limit, set from outside it (a Windows job)
     cache.py              content-addressed; stores results, never documents
     registry.py           known provider layouts, read by pattern for nothing
     ocr.py                scans read locally; never leaves the machine
@@ -419,7 +421,7 @@ src/
     finetune.py           hard-negative mining and the contrastive fine-tune
     rerank.py             the cross-encoder second stage, over the top candidates
     evaluate.py           P@1, Recall@k, MRR, nDCG@k + the reportability gate
-tests/                    766 tests; fixtures/ holds the synthetic corpus and labels
+tests/                    2,703 tests; fixtures/ holds the synthetic corpus and labels
 docs/design-rules.md      the constraints this system is built to; code cites these
 docs/data_gaps.md         what the guide does not publish, and what has been requested
 demo_eligibility.py       Stage B worked scenarios
@@ -616,9 +618,12 @@ of the sentence telling the system what to set the stipend to. That case is in
 A fourth is about what a file costs to read rather than what it says. A PDF's streams are
 **unpacked once under a ceiling before either PDF reader opens the file**, because ten
 megabytes of zeros are ten gigabytes once unpacked and neither reader stops that on its own;
-a file past a limit is refused in a sentence that says what to send instead. The limits, the
-real files they were set against and what they do not cover are in design rules §5, and the
-cases are in `tests/test_unpacking.py`.
+a file past a limit is refused in a sentence that says what to send instead. And PDFium, which
+draws pages for OCR and QR codes, **runs in a process of its own under a clock and a memory
+limit**, because a page can ask it for work no measuring sees and nothing can stop it from
+inside the server. The limits, the real files they were set against and what they do not cover
+are in design rules §5, and the cases are in `tests/test_unpacking.py` and
+`tests/test_pdfium_helper.py`.
 
 ## Stage A1: what each page of the packet is
 

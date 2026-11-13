@@ -504,8 +504,8 @@
       there are good answers for all of them.
     </p>
     <div class="stamp">
-      <span><b>Updated</b> 26 September 2026</span>
-      <span><b>Tests</b> 2,084 passing, 1 skipped</span>
+      <span><b>Updated</b> 13 November 2026</span>
+      <span><b>Tests</b> 2,703 passing, 1 skipped</span>
       <span><b>Categories</b> 9 with criteria, 3 without</span>
       <span><b>Issuers</b> 21 of 21 routed, 1 checked by signature</span>
     </div>
@@ -1671,7 +1671,7 @@
         <div>
           <p class="qa__q">How much of this is tested?</p>
           <p class="qa__a">
-            2,084 tests. The interesting ones are not the happy paths — they are the ones that
+            2,703 tests. The interesting ones are not the happy paths — they are the ones that
             assert a hard rule holds: that no route writes to an institutional system, that
             nothing moves without confirmation, that a returned nomination cannot reach the
             Category Incharge, that one Incharge cannot see another's category, that a
@@ -1733,9 +1733,55 @@
             the limits against 7.87 without. Measuring a file takes 5 to 140 milliseconds.
             Also fixed: a picture declaring far too many megapixels was refused as
             <code>scan.png</code> but accepted as <code>scan.jpg</code>; the size is now read
-            before the name. <b>Not covered, and said so:</b> how long a hostile page takes to
-            draw &mdash; that needs the page-drawing library in a process of its own, which is
-            listed as a production requirement. <b>2,580 tests.</b>
+            before the name.
+          </p>
+          <p class="log__what">
+            <b>The library that draws PDF pages now runs in a program of its own.</b> Measuring
+            a file does not help against a page that asks for endless work: a PDF of 2 KB
+            whose forms draw forms &mdash; a hundred thousand drawings, nothing in it large
+            &mdash; took the page-drawing library (PDFium) to 588 MB in under half a second,
+            and it had not finished. Inside the server nothing can stop it, and when it runs
+            out of memory the server ends. So the server no longer calls it. A small helper
+            program does, one file at a time, with <b>20 seconds</b> for an answer and a
+            <b>memory limit of 1 GB</b> it cannot lift. Past either, the helper is ended and a
+            new one starts for the next file; the file is remembered and not tried again; and
+            the certificate is left as one that could not be drawn &mdash; never marked down.
+            What the helper sends back is checked before it is believed, and it is started
+            without the server&rsquo;s key or mailbox password. <b>Tried on the real server</b>
+            (a copy of the database, nothing sent out): that 2 KB file was answered in 6.9
+            seconds as &ldquo;could not be read on this machine, a person will read it&rdquo;;
+            the server&rsquo;s health check kept answering while it was read (slowest 0.4
+            seconds); the helper was replaced and the very next scan was read by the new one;
+            and when the server was ended from outside, its helper went with it every time.
+            For real documents nothing changes but 27 milliseconds a file: the same eleven
+            PDFs drawn for QR codes, OCR and links took 4.41 seconds through the helper
+            against 4.12 inside the server, with identical pictures, and needed 182 MB at
+            most.
+          </p>
+          <p class="log__what">
+            <b>Six things found and fixed while finishing it.</b> The helper is now started
+            with the server, and one that cannot start is said once, as an error, at startup
+            &mdash; before, the first sign was a certificate that quietly got no QR reading,
+            and every file after it waited up to four minutes. If the wait for the
+            helper&rsquo;s answer was interrupted, the answer stayed on its way and the
+            <i>next</i> file was given it &mdash; one student&rsquo;s page read as
+            another&rsquo;s; the helper is now ended whenever a wait is cut short. A scan read
+            while the helper was down, or while the server was short of memory, was
+            remembered as &ldquo;could not be read on this machine&rdquo; for good; such a
+            reading is no longer kept, and the next upload of the file is read properly. The
+            helper&rsquo;s own error text is cut to one short line before it reaches the log.
+            A clock set to a number no wait can hold (such as <code>inf</code>) is held to an
+            hour instead of breaking the wait. And the same 2 KB file showed that the
+            <i>other</i> PDF reader, the one that reads text, took 9.5 seconds to count to
+            its limit and did so three times for one upload &mdash; 28 seconds for every
+            sending; a file it was stopped on is now remembered, so the first upload takes
+            6.9 seconds and the same file again 0.03.
+            <code>PDFIUM_HELPER_SECONDS</code> and <code>PDFIUM_HELPER_MEMORY_MB</code> change
+            the two limits; <code>PDFIUM_HELPER=0</code> puts the library back inside the
+            server. <b>Still true, and said so:</b> there is one helper, so a hostile file can
+            hold up everybody&rsquo;s OCR and QR reading for its 20 seconds; a new slow file
+            each time still costs its first reading; and a separate program is not a sandbox.
+            <b>2,703 tests.</b>
           </p>
         </div>
         <div class="log__entry">
