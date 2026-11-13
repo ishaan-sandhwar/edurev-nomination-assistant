@@ -574,8 +574,9 @@ def read_pdf_text(data: bytes) -> tuple[str, int]:
 
     try:
         # Whatever the reader unpacks on the way counts against one allowance for
-        # the whole file (src/extraction/unpacking.py).
-        with one_document() as allowance, pdfplumber.open(io.BytesIO(data)) as document:
+        # the whole file, and a file a reading was stopped on is not parsed a second
+        # time (src/extraction/unpacking.py).
+        with one_document(data) as allowance, pdfplumber.open(io.BytesIO(data)) as document:
             # Read no further than the cap. A certificate is a page or two; a
             # 10 MB file of two thousand blank pages is minutes of parsing, and
             # every upload slot spent on it is one nobody else has.

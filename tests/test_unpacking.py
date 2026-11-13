@@ -981,7 +981,127 @@ class TestWhatAReadingMayBuild:
         assert first.get_data() is first.get_data()
 
 
+@pytest.fixture
+def opened(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Counts each time pdfplumber is given a file to open, and lets it."""
+    import pdfplumber
+
+    times: list[int] = []
+    really_open = pdfplumber.open
+
+    def counted(*args: object, **kwargs: object) -> object:
+        times.append(1)
+        return really_open(*args, **kwargs)
+
+    monkeypatch.setattr(pdfplumber, "open", counted)
+    return times
+
+
+class TestAFileAReadingWasStoppedOn:
+    """The same bytes are stopped at the same place, so they are parsed that far once.
+
+    Getting to the count is the cost. On 13 November 2026 the real server took
+    9.5 s to reach it on a file of 2 KB whose forms draw forms, and read the
+    upload three times over - for its fields, for the address printed on it, for
+    the pictures on its first page: 28 s of an upload slot for each sending.
+    """
+
+    def stopped(self, monkeypatch: pytest.MonkeyPatch) -> bytes:
+        """A page past a small limit, read once; then the limit is lifted again.
+
+        With the limit back, only the memory of that reading can stop the next.
+        """
+        dense = make_pages([letters(2000)])
+        monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
+        assert read_pdf_text(dense) == ("", 0)
+        monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 150_000)
+        return dense
+
+    def test_it_is_not_opened_a_second_time(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        opened: list[int],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        dense = self.stopped(monkeypatch)
+        assert len(opened) == 1
+        with caplog.at_level(logging.WARNING):
+            assert read_pdf_text(dense) == ("", 0)
+        assert len(opened) == 1
+        assert "more objects than a page holds, as an earlier reading of this file found" in (
+            caplog.text
+        )
+
+    def test_the_reader_of_its_pictures_does_not_open_it_either(
+        self, monkeypatch: pytest.MonkeyPatch, opened: list[int]
+    ) -> None:
+        dense = self.stopped(monkeypatch)
+        assert extract_visual_assets(dense) == {}
+        assert len(opened) == 1
+
+    def test_a_file_of_other_bytes_is_read_as_ever(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.stopped(monkeypatch)
+        text, pages = read_pdf_text(make_pages([letters(1999)]))
+        assert text.count("A") == 1999 and pages == 1
+
+    def test_a_reading_that_failed_some_other_way_is_tried_again(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Only a count that was passed is a fact about the bytes."""
+        import pdfplumber
+
+        page = make_pages([letters(300)])
+        really_open = pdfplumber.open
+        tries: list[int] = []
+
+        def fails_once(*args: object, **kwargs: object) -> object:
+            tries.append(1)
+            if len(tries) == 1:
+                raise OSError("something that passes")
+            return really_open(*args, **kwargs)
+
+        monkeypatch.setattr(pdfplumber, "open", fails_once)
+        assert read_pdf_text(page) == ("", 0)
+        text, _pages = read_pdf_text(page)
+        assert text.count("A") == 300
+
+    def test_a_reading_that_was_not_stopped_leaves_nothing_behind(self) -> None:
+        read_pdf_text(make_pages([letters(300)]))
+        read_pdf_text(b"%PDF-1.4\nnot a document at all")
+        assert not unpacking._STOPPED
+
+    def test_only_so_many_are_remembered(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(unpacking, "STOPPED_KEPT", 2)
+        monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
+        files = [make_pages([letters(2000 + extra)]) for extra in range(3)]
+        for data in files:
+            assert read_pdf_text(data) == ("", 0)
+        kept = list(unpacking._STOPPED)
+        assert kept == [hashlib.sha256(data).hexdigest() for data in files[1:]]
+
+    def test_measuring_a_file_is_not_a_reading_of_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The measure at the door has its own ceilings and remembers its own answers."""
+        dense = self.stopped(monkeypatch)
+        assert measure(dense).refusal == ""
+
+
 class TestThroughTheApi:
+    def test_an_upload_a_reading_is_stopped_on_is_parsed_once_and_not_three_times(
+        self, client: TestClient, opened: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
+        monkeypatch.setattr(ocr, "available", lambda: False)
+        headers = sign_in(client, "student", "anon-unpack-3")
+        response = client.post(
+            "/api/extract",
+            files={"file": ("cert.pdf", make_pages([letters(2600)]), "application/pdf")},
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        assert len(opened) == 1
+
     def test_an_upload_past_the_limit_comes_back_as_a_refusal(
         self, small_limits: None, client: TestClient, given: list[int]
     ) -> None:

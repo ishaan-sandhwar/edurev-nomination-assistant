@@ -342,15 +342,39 @@ class Allowance:
 
 _ALLOWANCE: ContextVar[Allowance | None] = ContextVar("unpacking_allowance", default=None)
 
+# The files a reading was stopped on and came to nothing, by SHA-256, with why.
+# The same bytes are stopped at the same place every time, and getting there is
+# the cost: on 13 November 2026 a file of 2 KB whose forms draw forms took 9.5 s
+# to reach the count of a page's objects, and one upload is read three times over
+# - for its fields, for the address printed on it, for the pictures on its first
+# page - so it held an upload slot for 28 s. The readings after the first, and
+# the same file sent again, are not begun.
+_STOPPED: OrderedDict[str, str] = OrderedDict()
+_STOPPED_LOCK = threading.Lock()
+STOPPED_KEPT = 256
+
 
 @contextmanager
-def one_document() -> Iterator[Allowance]:
+def one_document(data: bytes | None = None) -> Iterator[Allowance]:
     """Everything pdfminer unpacks inside this block counts against one allowance.
 
     Without it each stream is still held to ``MAX_OTHER_BYTES`` on its own; with
     it, so is their sum. Every place this project opens a PDF with pdfplumber
     does so inside one.
+
+    Given the file's bytes, a reading that is stopped and fails is remembered,
+    and the next reading of the same bytes is not begun: ``TooMuchToRead`` is
+    raised here, before anything is opened, and the reader that asked takes it
+    as it took the first - a file it could not parse. Only a reading that
+    failed is remembered: where pdfminer went on past a stream it could not
+    unpack, the reading it gave is the one every later reading gives too.
     """
+    digest = hashlib.sha256(data).hexdigest() if data is not None else ""
+    if digest:
+        with _STOPPED_LOCK:
+            before = _STOPPED.get(digest, "")
+        if before:
+            raise TooMuchToRead(f"{before}, as an earlier reading of this file found")
     allowance = Allowance(
         left=MAX_OTHER_BYTES,
         slow_left=MAX_SLOW_BYTES,
@@ -359,10 +383,19 @@ def one_document() -> Iterator[Allowance]:
         objects_left=MAX_READING_OBJECTS,
     )
     token = _ALLOWANCE.set(allowance)
+    failed = False
     try:
         yield allowance
+    except BaseException:
+        failed = True
+        raise
     finally:
         _ALLOWANCE.reset(token)
+        if digest and failed and allowance.stopped:
+            with _STOPPED_LOCK:
+                _STOPPED[digest] = allowance.stopped
+                while len(_STOPPED) > STOPPED_KEPT:
+                    _STOPPED.popitem(last=False)
 
 
 def _spend_slow(count: int) -> None:
@@ -786,9 +819,11 @@ def measure(data: bytes) -> Measure:
 
 
 def forget_measures() -> None:
-    """Drop every remembered measurement. For tests that change a limit."""
+    """Drop every remembered measurement and stopped reading. For tests that change a limit."""
     with _MEASURES_LOCK:
         _MEASURES.clear()
+    with _STOPPED_LOCK:
+        _STOPPED.clear()
 
 
 __all__ = [

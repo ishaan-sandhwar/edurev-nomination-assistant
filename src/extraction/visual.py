@@ -104,7 +104,7 @@ def extract_visual_assets(pdf_bytes: bytes) -> dict[str, str]:
 
     assets: dict[str, str] = {}
     try:
-        with one_document(), pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+        with one_document(pdf_bytes), pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
             if not pdf.pages:
                 return {}
             page = pdf.pages[0]
