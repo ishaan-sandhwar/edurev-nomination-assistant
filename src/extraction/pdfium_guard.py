@@ -44,6 +44,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
@@ -78,6 +79,10 @@ MOST_MEMORY_MB = 1024 * 1024
 # How long the helper may take to start: Python, PDFium and Pillow, from cold, on
 # a machine that may be busy with a class of uploads.
 START_SECONDS = 60.0
+# After a start that failed, how long before another is tried. Without it every
+# reader of every upload would wait out a start that is not going to happen -
+# four readers a file, a minute each - with the one lock held.
+RETRY_START_SECONDS = 60.0
 # The most bytes one answer may carry: the pictures of one request at the helper's
 # own ceilings, with room to spare (pdfium_helper.MAX_ANSWER_PIXELS).
 MAX_ANSWER_BYTES = 512 * 1024 * 1024
@@ -197,11 +202,29 @@ class _Helper:
         self._process: subprocess.Popen | None = None
         self._answers: queue.Queue = queue.Queue()
         self._job: int | None = None
+        self._not_before = 0.0
         self.started = 0
         self.stopped = 0
 
+    def _could_not_start(self, why: str) -> HelperUnavailable:
+        """Note a start that failed, say what it costs, and hold off the next attempt."""
+        self._not_before = time.monotonic() + RETRY_START_SECONDS
+        logger.error(
+            "The PDF helper cannot be started (%s). Until it can, PDFs are not drawn: no OCR, "
+            "no QR codes, no links read. %s=0 draws them inside the server instead.",
+            why,
+            HELPER_ENV,
+        )
+        return HelperUnavailable(f"the PDF helper could not be started: {why}")
+
+    def allow_start(self) -> None:
+        """Forget a start that failed, so that the next one is tried at once."""
+        self._not_before = 0.0
+
     def _start(self) -> subprocess.Popen:
         """Start the program, put it under its memory limit, and wait for it to say it is ready."""
+        if time.monotonic() < self._not_before:
+            raise HelperUnavailable("the PDF helper could not be started a moment ago")
         environment = {name: os.environ[name] for name in _PASSED_ON if name in os.environ}
         try:
             process = subprocess.Popen(  # noqa: S603 - the interpreter and a file of this project
@@ -213,36 +236,53 @@ class _Helper:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except OSError as error:
-            raise HelperUnavailable(f"the PDF helper could not be started: {error}") from error
+            raise self._could_not_start(str(error)) from error
 
-        self._job = process_limits.confine(process.pid, _memory_megabytes() * 1024 * 1024)
+        # Noted before anything else is done with it, so that whatever goes wrong
+        # from here the process is one ``end`` knows about, and never one left
+        # running with no limit on it and nobody waiting for it.
         self._process = process
-        self._answers = answers = queue.Queue()
-        threading.Thread(
-            target=_collect, args=(process.stdout, answers), daemon=True, name="pdfium-answers"
-        ).start()
-
         try:
-            first = answers.get(timeout=START_SECONDS)
-        except queue.Empty:
-            first = None
-        if not isinstance(first, tuple) or not first[0].get("ready"):
-            said = first[0] if isinstance(first, tuple) else {}
+            self._job = process_limits.confine(process.pid, _memory_megabytes() * 1024 * 1024)
+            self._answers = answers = queue.Queue()
+            threading.Thread(
+                target=_collect, args=(process.stdout, answers), daemon=True, name="pdfium-answers"
+            ).start()
+            try:
+                first = answers.get(timeout=START_SECONDS)
+            except queue.Empty:
+                first = _NO_WORD
+        except BaseException:
             self.end()
-            raise HelperUnavailable(
-                "the PDF helper did not start"
-                + (f": {said.get('error')}: {said.get('message')}" if said.get("error") else "")
-            )
-        self.started += 1
-        logger.info("The PDF helper is running (start number %d).", self.started)
-        return process
+            raise
 
-    def ask(self, ask: dict[str, Any], data: bytes, seconds: float) -> tuple[dict, list[bytes]]:
-        """One request and its answer, or ``HelperStopped`` when there is none in time."""
+        if isinstance(first, tuple) and first[0].get("ready") is True:
+            self.started += 1
+            logger.info("The PDF helper is running (start number %d).", self.started)
+            return process
+        code = self.end()
+        if first is _NO_WORD:
+            why = f"it did not say it was ready in {START_SECONDS:g} s"
+        elif first is None:
+            why = f"it ended before it was ready (exit code {code})"
+        else:
+            try:
+                why = _said(first[0])
+            except ValueError:
+                why = "the first thing it sent was not that it was ready"
+        raise self._could_not_start(why)
+
+    def running(self) -> subprocess.Popen:
+        """The program, started now if it is not running."""
         process = self._process
         if process is None or process.poll() is not None:
             self.end()
             process = self._start()
+        return process
+
+    def ask(self, ask: dict[str, Any], data: bytes, seconds: float) -> tuple[dict, list[bytes]]:
+        """One request and its answer, or ``HelperStopped`` when there is none in time."""
+        process = self.running()
         # Nothing pairs an answer with its file but their order: one file goes in,
         # one answer comes out. So from the first byte sent until that answer is
         # taken, anything that cuts this short ends the helper with it. A helper
@@ -318,6 +358,9 @@ def _collect(stream: Any, answers: queue.Queue) -> None:
             stream.close()
 
 
+# What ``_start`` holds when the helper sent nothing at all in the time it had.
+_NO_WORD = object()
+
 _HELPER = _Helper()
 atexit.register(_HELPER.end)
 
@@ -345,7 +388,29 @@ def stop_helper() -> None:
     """End the helper and forget which files it was stopped on. For tests and shutdown."""
     with PDFIUM:
         _HELPER.end()
+        _HELPER.allow_start()
         _STOPPED_ON.clear()
+
+
+def start_helper() -> bool:
+    """Start the helper now, and say whether PDFs can be drawn.
+
+    Called as the server starts, so that the first upload does not wait for the
+    helper, and so that a helper that cannot start is found out then - in the log
+    somebody is reading - and not by a certificate that quietly got no QR reading.
+    """
+    if not in_a_process():
+        logger.warning(
+            "%s is off: PDFium draws inside the server, with no clock and no memory limit.",
+            HELPER_ENV,
+        )
+        return True
+    with PDFIUM:
+        try:
+            _HELPER.running()
+        except HelperUnavailable:
+            return False  # said in the log by the start that failed
+    return True
 
 
 def helper_counts() -> dict[str, int]:
@@ -507,5 +572,6 @@ __all__ = [
     "in_a_process",
     "link_addresses",
     "page_pictures",
+    "start_helper",
     "stop_helper",
 ]

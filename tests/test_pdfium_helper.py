@@ -15,12 +15,14 @@ same limits the real one does.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import math
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -517,6 +519,159 @@ class TestAHelperThatNeverStarts:
         with pytest.raises(HelperUnavailable):
             page_pictures(make_scan(), 1, 1.0)
         assert links.read_link_annotations(make_scan(), "pdf") == ()
+
+    def test_a_start_that_failed_is_not_tried_again_for_a_while(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        tried: list[str] = []
+        missing = str(tmp_path / "no-such-python.exe")
+
+        def command() -> list[str]:
+            tried.append("a start")
+            return [missing, "-I", "helper.py"]
+
+        monkeypatch.setattr(pdfium_guard, "_command", command)
+        monkeypatch.setattr(pdfium_guard, "RETRY_START_SECONDS", 0.4)
+        with pytest.raises(HelperUnavailable, match="could not be started"):
+            page_pictures(make_scan(), 1, 1.0)
+        with pytest.raises(HelperUnavailable, match="a moment ago"):
+            page_pictures(make_scan(), 1, 1.0)
+        assert len(tried) == 1
+        time.sleep(0.5)
+        with pytest.raises(HelperUnavailable):
+            page_pictures(make_scan(), 1, 1.0)
+        assert len(tried) == 2
+
+    def test_the_next_file_does_not_wait_out_a_start_that_is_not_coming(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Four readers a file, each holding the one lock for as long as a start may take."""
+        script = tmp_path / "silent.py"
+        script.write_text("import time\ntime.sleep(600)\n", encoding="utf-8")
+        monkeypatch.setattr(pdfium_guard, "_command", lambda: [PYTHON, "-I", str(script)])
+        monkeypatch.setattr(pdfium_guard, "START_SECONDS", 1.5)
+        monkeypatch.setattr(ocr, "available", lambda: True)
+        with pytest.raises(HelperUnavailable, match=r"did not say it was ready in 1\.5 s"):
+            page_pictures(make_scan(), 1, 1.0)
+        began = time.perf_counter()
+        assert ocr.read_scanned_pdf(make_scan()) == ("", 0.0, 0)
+        assert links.read_link_annotations(make_scan(), "pdf") == ()
+        assert features._render(make_scan(), "pdf") is None
+        assert qr.read_codes(make_scan(), "pdf") == qr.Codes((), (), ())
+        assert time.perf_counter() - began < 1.0
+
+    def test_one_that_ends_as_it_starts_is_said_to_have_ended(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Said once, as an error, with what it costs and the switch that does without it."""
+        script = tmp_path / "leaves.py"
+        script.write_text("raise SystemExit(3)\n", encoding="utf-8")
+        monkeypatch.setattr(pdfium_guard, "_command", lambda: [PYTHON, "-I", str(script)])
+        with (
+            caplog.at_level("ERROR", logger=pdfium_guard.logger.name),
+            pytest.raises(HelperUnavailable, match=r"ended before it was ready \(exit code 3\)"),
+        ):
+            page_pictures(make_scan(), 1, 1.0)
+        with pytest.raises(HelperUnavailable, match="a moment ago"):
+            page_pictures(make_scan(), 1, 1.0)
+        (line,) = [record.getMessage() for record in caplog.records]
+        assert "exit code 3" in line and "no OCR" in line and "PDFIUM_HELPER=0" in line
+
+    def test_the_real_helper_without_its_libraries_says_which_is_missing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Started with no folder named for it, and with Python's own left out (-S)."""
+        monkeypatch.setattr(
+            pdfium_guard, "_command", lambda: [PYTHON, "-I", "-S", str(pdfium_guard.HELPER_FILE)]
+        )
+        with pytest.raises(HelperUnavailable, match="ModuleNotFoundError: No module named 'PIL'"):
+            page_pictures(make_scan(), 1, 1.0)
+        assert pdfium_guard._HELPER._process is None
+
+    def test_one_whose_first_word_is_not_that_it_is_ready_is_not_used(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        script = tmp_path / "other.py"
+        script.write_text(
+            "import sys, time\n"
+            "body = b'{\"ok\": true, \"sizes\": []}'\n"
+            "sys.stdout.buffer.write(len(body).to_bytes(4, 'big') + body)\n"
+            "sys.stdout.buffer.flush()\n"
+            "time.sleep(600)\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(pdfium_guard, "_command", lambda: [PYTHON, "-I", str(script)])
+        with pytest.raises(HelperUnavailable, match="first thing it sent was not"):
+            page_pictures(make_scan(), 1, 1.0)
+        assert pdfium_guard._HELPER._process is None
+
+
+class TestStartedWithTheServer:
+    def test_it_is_running_before_any_file_arrives(self) -> None:
+        before = helper_counts()["started"]
+        assert pdfium_guard.start_helper() is True
+        assert helper_counts()["started"] == before + 1
+        assert pdfium_guard._HELPER._process.poll() is None
+        assert pdfium_guard.start_helper() is True  # running already: not a second one
+        assert len(page_pictures(make_scan(), 1, 1.0)) == 1
+        assert helper_counts()["started"] == before + 1
+
+    def test_one_that_cannot_start_is_found_out_then_and_not_by_a_certificate(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        missing = str(tmp_path / "no-such-python.exe")
+        monkeypatch.setattr(pdfium_guard, "_command", lambda: [missing, "-I", "helper.py"])
+        with caplog.at_level("ERROR", logger=pdfium_guard.logger.name):
+            assert pdfium_guard.start_helper() is False
+        (line,) = [record.getMessage() for record in caplog.records]
+        assert "cannot be started" in line and "PDFIUM_HELPER=0" in line
+
+    def test_switched_off_nothing_is_started_and_what_that_means_is_said(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        monkeypatch.setenv("PDFIUM_HELPER", "0")
+        before = helper_counts()["started"]
+        with caplog.at_level("WARNING", logger=pdfium_guard.logger.name):
+            assert pdfium_guard.start_helper() is True
+        assert helper_counts()["started"] == before
+        assert "no clock and no memory limit" in caplog.text
+
+    def test_the_server_starts_it_as_it_starts_and_does_not_wait_for_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Off the event loop: a helper that is not coming takes a minute to give up on."""
+        from src.api import main
+
+        called = threading.Event()
+        let_go = threading.Event()
+        where: list[str] = []
+
+        def start_helper() -> bool:
+            where.append(threading.current_thread().name)
+            called.set()
+            let_go.wait(20)  # a start that takes its time
+            return True
+
+        monkeypatch.setattr(pdfium_guard, "start_helper", start_helper)
+        monkeypatch.setattr(main, "get_retriever", lambda: object())
+        monkeypatch.setenv("POLISH_WARM", "0")
+
+        async def through_startup() -> bool:
+            async with main.lifespan(main.app):
+                # The server is serving here, with the start still under way.
+                return called.wait(10) and not let_go.is_set()
+
+        try:
+            assert asyncio.run(through_startup())
+        finally:
+            let_go.set()
+        assert where == ["pdf-helper"]
 
 
 class TestRealPDFiumUnderTheLimits:

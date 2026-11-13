@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -63,6 +64,7 @@ from src.eligibility.constants import (
 )
 from src.eligibility.matrices import typed_grade_up
 from src.env import load as load_env
+from src.extraction import pdfium_guard
 from src.mapping import syllabus
 from src.mapping.corpus import CourseCorpus, load_corpus
 from src.mapping.retrieval import EmbeddingRetriever, Retriever, TfidfRetriever
@@ -172,6 +174,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     queued = portal.read_ahead_held(get_store())
     if queued:
         logger.info("Reading ahead the pages of %d nomination(s).", queued)
+
+    # PDFium draws pages in a helper process (src/extraction/pdfium_guard.py).
+    # Started now, so that the first upload does not wait for it and one that
+    # cannot start is in the log at startup; and off the event loop, because a
+    # helper that is not coming takes a minute to give up on.
+    threading.Thread(target=pdfium_guard.start_helper, daemon=True, name="pdf-helper").start()
 
     yield
 
