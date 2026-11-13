@@ -69,6 +69,12 @@ DEFAULT_MEMORY_MB = 1024
 # under two seconds here, and the same under a crowd takes several times that.
 SECONDS_ENV = "PDFIUM_HELPER_SECONDS"
 DEFAULT_SECONDS = 20.0
+# The longest clock and the largest limit either setting may ask for. Past these a
+# number stops meaning what was meant by it: a wait longer than seven weeks, or
+# "inf", is refused by the system as the wait begins - after the file has been
+# sent - and more bytes than an address holds wraps round to a small limit.
+MOST_SECONDS = 3600.0
+MOST_MEMORY_MB = 1024 * 1024
 # How long the helper may take to start: Python, PDFium and Pillow, from cold, on
 # a machine that may be busy with a class of uploads.
 START_SECONDS = 60.0
@@ -122,13 +128,25 @@ def in_a_process() -> bool:
     return os.environ.get(HELPER_ENV, "").strip().lower() not in {"0", "off", "inline", "no"}
 
 
-def _number(name: str, default: float) -> float:
-    """A positive number from the environment, or the default when it is not one."""
+def _number(name: str, default: float, most: float) -> float:
+    """A number above zero from the environment, no larger than ``most``; else the default."""
     try:
         value = float(os.environ.get(name, ""))
     except ValueError:
         return default
-    return value if value > 0 else default
+    if not value > 0:  # zero, below zero, or "nan"
+        return default
+    return min(value, most)  # "inf" and 1e30 are numbers too
+
+
+def _seconds() -> float:
+    """How long one answer from the helper may take."""
+    return _number(SECONDS_ENV, DEFAULT_SECONDS, MOST_SECONDS)
+
+
+def _memory_megabytes() -> int:
+    """How many megabytes the helper may commit: a whole number, and at least one."""
+    return max(1, int(_number(MEMORY_ENV, DEFAULT_MEMORY_MB, MOST_MEMORY_MB)))
 
 
 def _command() -> list[str]:
@@ -154,7 +172,7 @@ def _command() -> list[str]:
         "-I",
         str(HELPER_FILE),
         "--memory-mb",
-        str(int(_number(MEMORY_ENV, DEFAULT_MEMORY_MB))),
+        str(_memory_megabytes()),
     ]
     folders: list[str] = []
     for package in ("pypdfium2", "PIL"):
@@ -197,8 +215,7 @@ class _Helper:
         except OSError as error:
             raise HelperUnavailable(f"the PDF helper could not be started: {error}") from error
 
-        megabytes = int(_number(MEMORY_ENV, DEFAULT_MEMORY_MB))
-        self._job = process_limits.confine(process.pid, megabytes * 1024 * 1024)
+        self._job = process_limits.confine(process.pid, _memory_megabytes() * 1024 * 1024)
         self._process = process
         self._answers = answers = queue.Queue()
         threading.Thread(
@@ -347,7 +364,7 @@ def _ask(ask: dict[str, Any], data: bytes, read: Callable[[dict, list[bytes]], A
         return read(reply, parts)
 
     digest = hashlib.sha256(data).hexdigest()
-    seconds = _number(SECONDS_ENV, DEFAULT_SECONDS)
+    seconds = _seconds()
     with PDFIUM:
         if digest in _STOPPED_ON:
             raise HelperStopped("this file stopped the PDF helper before")

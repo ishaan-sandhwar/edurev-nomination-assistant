@@ -541,6 +541,63 @@ class TestWithTheHelperSwitchedOff:
         assert pdfium_guard.in_a_process()
 
 
+class TestTheTwoSettings:
+    """Whoever runs the server may write anything after the equals sign."""
+
+    @pytest.mark.parametrize(
+        ("written", "seconds"),
+        [
+            ("", 20.0),
+            ("soon", 20.0),
+            ("0", 20.0),
+            ("-3", 20.0),
+            ("nan", 20.0),
+            ("7.5", 7.5),
+            ("3600", 3600.0),
+            ("1e9", 3600.0),
+            ("inf", 3600.0),
+        ],
+    )
+    def test_the_clock_is_a_time_a_wait_can_last(
+        self, written: str, seconds: float, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PDFIUM_HELPER_SECONDS", written)
+        assert pdfium_guard._seconds() == seconds
+
+    @pytest.mark.parametrize(
+        ("written", "megabytes"),
+        [
+            ("", 1024),
+            ("plenty", 1024),
+            ("0", 1024),
+            ("-200", 1024),
+            ("nan", 1024),
+            ("300", 300),
+            ("300.9", 300),
+            ("0.2", 1),
+            ("1e30", 1024 * 1024),
+            ("inf", 1024 * 1024),
+        ],
+    )
+    def test_the_limit_is_a_whole_number_of_megabytes_an_address_can_hold(
+        self, written: str, megabytes: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PDFIUM_HELPER_MEMORY_MB", written)
+        assert pdfium_guard._memory_megabytes() == megabytes
+        command = pdfium_guard._command()
+        assert command[command.index("--memory-mb") + 1] == str(megabytes)
+        assert megabytes * MEGABYTE < 2**63
+
+    @pytest.mark.parametrize("written", ["inf", "1e9"])
+    def test_a_clock_longer_than_any_wait_still_draws(
+        self, written: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Before the ceiling, the wait itself raised - after the file had been sent."""
+        monkeypatch.setenv("PDFIUM_HELPER_SECONDS", written)
+        monkeypatch.setenv("PDFIUM_HELPER_MEMORY_MB", "inf")
+        assert len(page_pictures(make_scan(), 1, 1.0)) == 1
+
+
 # --------------------------------------------------------------------------
 # How it is started
 # --------------------------------------------------------------------------
