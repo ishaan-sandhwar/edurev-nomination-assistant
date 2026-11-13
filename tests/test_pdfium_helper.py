@@ -99,6 +99,11 @@ while True:
     elif b"%%GRAB" in data:
         held = bytearray(500 * 2**20)
         helper.write_frame(answers, {"ok": True, "held": len(held)})
+    elif b"%%WORDS" in data:
+        words = "no such page\\r\\n2026-11-13 ERROR a line the server never wrote \\x1b[31m"
+        helper.write_frame(answers, {"error": "PdfiumError", "message": words + "x" * 5000})
+    elif b"%%ODD" in data:
+        helper.write_frame(answers, {"error": ["not", "a", "name"], "message": "text"})
     else:
         reply, sent = helper.answer(ask, data)
         helper.write_frame(answers, {"ok": True, **reply}, sent)
@@ -412,6 +417,31 @@ class TestAHelperThatGoesWrong:
         with pytest.raises(HelperStopped, match="not what was asked for"):
             page_pictures(marked(b"SHAPE"), 1, 1.0)
         assert pdfium_guard._HELPER._process is None
+
+    def test_what_it_says_went_wrong_is_one_short_line_by_the_time_it_is_logged(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Its words were written while reading a stranger's file, and they go into the log."""
+        with pytest.raises(RuntimeError) as raised:
+            page_pictures(marked(b"WORDS"), 1, 1.0)
+        said = str(raised.value)
+        assert said.startswith("PdfiumError: no such page 2026-11-13 ERROR a line")
+        assert len(said) == pdfium_guard.MAX_SAID_CHARS
+        assert said.isprintable() and "\n" not in said and "\x1b" not in said
+        # One file's failure is that file's answer: the helper was not stopped for it.
+        assert pdfium_guard._HELPER._process is not None
+
+        monkeypatch.setattr(ocr, "available", lambda: True)
+        with caplog.at_level("WARNING", logger=ocr.logger.name):
+            assert ocr.read_scanned_pdf(marked(b"WORDS")) == ("", 0.0, 0)
+        (line,) = [record.getMessage() for record in caplog.records]
+        assert "\n" not in line and "\r" not in line and len(line) < 400
+
+    def test_an_error_that_is_not_a_name_and_a_message_is_not_believed(self) -> None:
+        with pytest.raises(HelperStopped, match="not what was asked for"):
+            page_pictures(marked(b"ODD"), 1, 1.0)
+        assert pdfium_guard._HELPER._process is None
+        assert len(page_pictures(make_scan(), 1, 1.0)) == 1
 
     def test_it_is_started_with_none_of_the_servers_secrets(
         self, monkeypatch: pytest.MonkeyPatch

@@ -75,6 +75,10 @@ START_SECONDS = 60.0
 # The most bytes one answer may carry: the pictures of one request at the helper's
 # own ceilings, with room to spare (pdfium_helper.MAX_ANSWER_PIXELS).
 MAX_ANSWER_BYTES = 512 * 1024 * 1024
+# The most of the helper's own words about a failure that is kept. Its real
+# messages are cut to this before they are sent (pdfium_helper.main); nothing but
+# the size of a header limits what something else in its place could send.
+MAX_SAID_CHARS = 300
 
 HELPER_FILE = Path(pdfium_helper.__file__).resolve()
 
@@ -359,15 +363,17 @@ def _ask(ask: dict[str, Any], data: bytes, read: Callable[[dict, list[bytes]], A
         except HelperStopped:
             _remember(digest)
             raise
-        if reply.get("error") in _BROKE_PDFIUM:
+        failed = reply.get("error")
+        if isinstance(failed, str) and failed in _BROKE_PDFIUM:
             # The helper ends itself after saying this; it is ended from here as
             # well, now, so that the next file cannot arrive while it is going.
-            _HELPER.distrust(f"PDFium failed on a file ({reply.get('error')})")
+            _HELPER.distrust(f"PDFium failed on a file ({failed})")
             _remember(digest)
-            raise HelperStopped(f"PDFium failed on this file ({reply.get('error')})")
-    if reply.get("error"):
-        raise RuntimeError(f"{reply.get('error')}: {reply.get('message', '')}")
+            raise HelperStopped(f"PDFium failed on this file ({failed})")
     try:
+        if failed:
+            # One file's failure is that file's answer, and the helper carries on.
+            raise RuntimeError(_said(reply))
         return read(reply, parts)
     except ValueError as error:
         with PDFIUM:
@@ -407,6 +413,21 @@ def link_addresses(data: bytes, pages: int, most: int) -> tuple[str, ...]:
         data,
         lambda reply, _parts: _addresses(reply, most),
     )
+
+
+def _said(reply: dict[str, Any]) -> str:
+    """What the helper says went wrong, as one short printable line.
+
+    The words were written by a program that was reading a stranger's file, and
+    they end up in the server's log. A line break among them would start a line
+    the server never wrote, so anything that is not a printable character becomes
+    a space. ``ValueError`` when what was sent is not a name and a message at all.
+    """
+    name, message = reply.get("error"), reply.get("message", "")
+    if not isinstance(name, str) or not isinstance(message, str):
+        raise ValueError("the PDF helper's answer is not an error it could have sent")
+    words = "".join(mark if mark.isprintable() else " " for mark in f"{name}: {message}")
+    return " ".join(words.split())[:MAX_SAID_CHARS]
 
 
 def _addresses(reply: dict[str, Any], most: int) -> tuple[str, ...]:
