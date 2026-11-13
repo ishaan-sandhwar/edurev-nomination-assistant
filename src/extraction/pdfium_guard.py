@@ -128,6 +128,13 @@ class HelperUnavailable(Exception):
     """The helper could not be started at all."""
 
 
+class NotDrawable(RuntimeError):
+    """PDFium's own answer about a file: it cannot open it, or cannot do with it what was asked.
+
+    The one failure that is a fact about the file, and the same fact tomorrow.
+    """
+
+
 def in_a_process() -> bool:
     """Whether PDFium runs in the helper (the default) or inside this process."""
     return os.environ.get(HELPER_ENV, "").strip().lower() not in {"0", "off", "inline", "no"}
@@ -417,12 +424,13 @@ def start_helper() -> bool:
 def helper_counts() -> dict[str, int]:
     """Counts kept in this process: the helper's starts, its stops on a file, and asks unanswered.
 
-    ``unanswered`` is every time a reader asked for a drawing and got no answer
-    about the file: the helper could not be started, or was stopped at the clock,
-    or the file was one it had been stopped on before. None of those is sure to
-    be the same tomorrow - a machine may only have been busy - so a reader that
-    keeps what it read compares this count before and after, and does not keep a
-    reading made across a change in it (src/extraction/pipeline.py).
+    ``unanswered`` is every time a reader asked the helper for a drawing and got
+    no answer about the file: the helper could not be started, or was stopped at
+    the clock, or the file was one it had been stopped on before, or something
+    failed on this side of it. None of those is sure to be the same tomorrow - a
+    machine may only have been busy - so a reader that keeps what it read
+    compares this count before and after, and does not keep a reading made
+    across a change in it (src/extraction/pipeline.py).
     """
     return {
         "started": _HELPER.started,
@@ -431,13 +439,28 @@ def helper_counts() -> dict[str, int]:
     }
 
 
+# Held only to add one to a count. Not ``PDFIUM``: that one may be held for a
+# whole clock by somebody else's file, and a reader that has just been told
+# "nothing to draw" should not then wait twenty seconds to have it counted.
+_COUNTING = threading.Lock()
+
+
 def _ask(ask: dict[str, Any], data: bytes, read: Callable[[dict, list[bytes]], Any]) -> Any:
-    """Have PDFium do one thing with one file, and count it when there was no answer."""
+    """Have PDFium do one thing with one file, and count it when the file got no answer.
+
+    Two failures are answers about the file and are passed on as they are: it
+    unpacks past the limits, or PDFium itself says it cannot draw it. Anything
+    else the helper's side of this raises - no helper, a stopped one, this
+    process short of memory for the pictures - is counted (``helper_counts``).
+    """
     try:
         return _answer_for(ask, data, read)
-    except (HelperStopped, HelperUnavailable):
-        with PDFIUM:
-            _HELPER.unanswered += 1
+    except (UnpacksTooLarge, NotDrawable):
+        raise
+    except Exception:
+        if in_a_process():
+            with _COUNTING:
+                _HELPER.unanswered += 1
         raise
 
 
@@ -491,7 +514,7 @@ def _answer_for(
     try:
         if failed:
             # One file's failure is that file's answer, and the helper carries on.
-            raise RuntimeError(_said(reply))
+            raise NotDrawable(_said(reply))
         return read(reply, parts)
     except ValueError as error:
         with PDFIUM:
@@ -592,6 +615,7 @@ __all__ = [
     "HelperEnded",
     "HelperStopped",
     "HelperUnavailable",
+    "NotDrawable",
     "first_page_gray",
     "helper_counts",
     "in_a_process",

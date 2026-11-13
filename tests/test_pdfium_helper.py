@@ -674,12 +674,29 @@ class TestAReadingMadeWithoutPDFium:
         assert helper_counts()["unanswered"] == before + 2
         assert cache.get(slow) is None
 
+    def test_nor_is_one_made_when_this_side_had_no_room_for_the_pictures(
+        self, cache: ExtractionCache, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The helper drew the page; the server could not take it. Not a fact about the file."""
+        scan = make_scan()
+
+        def no_room(reply: dict, parts: list[bytes], *, gray: bool) -> list:
+            raise MemoryError
+
+        before = helper_counts()["unanswered"]
+        with monkeypatch.context() as short_of_memory:
+            short_of_memory.setattr(pdfium_guard, "_pictures", no_room)
+            assert extract(scan, "scan.pdf", cache=cache).route is ExtractionRoute.FAILED
+        assert helper_counts()["unanswered"] == before + 1
+        assert cache.get(scan) is None
+        assert extract(scan, "scan.pdf", cache=cache).route is ExtractionRoute.OCR
+
     def test_a_file_pdfium_itself_cannot_open_is_kept_as_before(
         self, cache: ExtractionCache
     ) -> None:
         """That is an answer about the file, and it will be the same answer tomorrow."""
         broken = make_scan()[:-200]
-        with pytest.raises(RuntimeError, match="PdfiumError"):
+        with pytest.raises(pdfium_guard.NotDrawable, match="PdfiumError"):
             page_pictures(broken, 1, 1.0)
         before = helper_counts()["unanswered"]
         first = extract(broken, "scan.pdf", cache=cache)
