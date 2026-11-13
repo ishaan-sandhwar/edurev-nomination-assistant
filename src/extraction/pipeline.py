@@ -23,7 +23,7 @@ import io
 import logging
 import re
 
-from src.extraction import exams, model_read, ocr, registry
+from src.extraction import exams, model_read, ocr, pdfium_guard, registry
 from src.extraction.ai_marks import ai_mark_flags, read_ai_marks
 from src.extraction.cache import ExtractionCache, document_id
 from src.extraction.schema import (
@@ -801,6 +801,9 @@ def extract(
     cached = cache.get(data)
     if cached is not None:
         return cached
+    # How often PDFium could not be asked, before this reading; looked at again
+    # where the reading is kept, at the end.
+    unanswered = pdfium_guard.helper_counts()["unanswered"]
 
     verdict = validate_upload(data, filename)
     if not verdict.accepted:
@@ -997,7 +1000,15 @@ def extract(
         tokens_used=extraction.tokens_used,
         source_label=label,
     )
-    cache.put(data, result)
+    # What is kept is handed back for this file ever after. A reading made while
+    # PDFium could not be asked - its helper not running, or stopped at the clock
+    # on a machine that may only have been busy - says of a scan that nothing here
+    # could read it, and would go on saying so once the helper was back. It is
+    # given back and not kept, and the next reading of the file tries again. The
+    # count is the whole server's, so a reading that lost nothing is now and then
+    # not kept either; that costs one more reading and nothing else.
+    if pdfium_guard.helper_counts()["unanswered"] == unanswered:
+        cache.put(data, result)
     return result
 
 

@@ -29,6 +29,7 @@ from pathlib import Path
 import pytest
 
 from src.extraction import links, ocr, pdfium_guard, pdfium_helper, process_limits, qr
+from src.extraction.cache import ExtractionCache
 from src.extraction.pdfium_guard import (
     PDFIUM,
     HelperStopped,
@@ -39,6 +40,8 @@ from src.extraction.pdfium_guard import (
     page_pictures,
 )
 from src.extraction.pdfium_helper import FrameError, read_frame, write_frame
+from src.extraction.pipeline import extract
+from src.extraction.schema import ExtractionRoute
 from src.learning import features
 from tests.pdf_builder import (
     NPTEL_CERTIFICATE_TEXT,
@@ -607,6 +610,82 @@ class TestAHelperThatNeverStarts:
         with pytest.raises(HelperUnavailable, match="first thing it sent was not"):
             page_pictures(make_scan(), 1, 1.0)
         assert pdfium_guard._HELPER._process is None
+
+
+SCAN_WORDS = "\n".join(
+    [
+        "NPTEL Online Certification",
+        "Indian Institute of Technology Madras",
+        "Introduction to Machine Learning",
+        "12 week course",
+        "Roll No NPTEL26CS41S334900123",
+    ]
+)
+
+
+class TestAReadingMadeWithoutPDFium:
+    """What could not be drawn this time may be drawn the next, so the reading is not kept.
+
+    A reading is kept by the file's hash and handed back for ever after. One made
+    while the helper was not running says of a scan that nothing here could read
+    it - and would go on saying so after the helper was back.
+    """
+
+    @pytest.fixture(autouse=True)
+    def a_scan_ocr_can_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(ocr, "available", lambda: True)
+        monkeypatch.setattr(ocr, "_read_page", lambda frame: (SCAN_WORDS, 0.93))
+
+    @pytest.fixture
+    def cache(self, tmp_path: Path) -> ExtractionCache:
+        return ExtractionCache(tmp_path / "readings")
+
+    def test_a_scan_read_while_the_helper_could_not_start_is_read_again_when_it_can(
+        self, cache: ExtractionCache, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        scan = make_scan()
+        missing = str(tmp_path / "no-such-python.exe")
+        with monkeypatch.context() as while_it_is_down:
+            while_it_is_down.setattr(
+                pdfium_guard, "_command", lambda: [missing, "-I", "helper.py"]
+            )
+            without = extract(scan, "scan.pdf", cache=cache)
+        assert without.route is ExtractionRoute.FAILED
+        assert cache.get(scan) is None
+
+        pdfium_guard.stop_helper()  # put right, and the server started again
+        again = extract(scan, "scan.pdf", cache=cache)
+        assert again.route is ExtractionRoute.OCR
+        assert again.value("verification_id") == "NPTEL26CS41S334900123"
+        assert extract(scan, "scan.pdf", cache=cache).route is ExtractionRoute.CACHE
+
+    def test_a_scan_the_helper_was_stopped_on_is_not_kept_either(
+        self, cache: ExtractionCache, stand_in: None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The clock can run out on a busy machine as well as on a hostile page."""
+        monkeypatch.setenv("PDFIUM_HELPER_SECONDS", "1")
+        slow = marked(b"SLOW")
+        before = helper_counts()["unanswered"]
+        assert extract(slow, "scan.pdf", cache=cache).route is ExtractionRoute.FAILED
+        assert helper_counts()["unanswered"] == before + 1
+        assert cache.get(slow) is None
+        # Refused at once the second time, and still not kept.
+        assert extract(slow, "scan.pdf", cache=cache).route is ExtractionRoute.FAILED
+        assert helper_counts()["unanswered"] == before + 2
+        assert cache.get(slow) is None
+
+    def test_a_file_pdfium_itself_cannot_open_is_kept_as_before(
+        self, cache: ExtractionCache
+    ) -> None:
+        """That is an answer about the file, and it will be the same answer tomorrow."""
+        broken = make_scan()[:-200]
+        with pytest.raises(RuntimeError, match="PdfiumError"):
+            page_pictures(broken, 1, 1.0)
+        before = helper_counts()["unanswered"]
+        first = extract(broken, "scan.pdf", cache=cache)
+        assert helper_counts()["unanswered"] == before
+        assert first.route is ExtractionRoute.FAILED
+        assert extract(broken, "scan.pdf", cache=cache).route is ExtractionRoute.CACHE
 
 
 class TestStartedWithTheServer:

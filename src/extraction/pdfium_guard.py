@@ -205,6 +205,7 @@ class _Helper:
         self._not_before = 0.0
         self.started = 0
         self.stopped = 0
+        self.unanswered = 0
 
     def _could_not_start(self, why: str) -> HelperUnavailable:
         """Note a start that failed, say what it costs, and hold off the next attempt."""
@@ -414,12 +415,36 @@ def start_helper() -> bool:
 
 
 def helper_counts() -> dict[str, int]:
-    """How many times the helper has been started, and stopped on a file, in this process."""
-    return {"started": _HELPER.started, "stopped": _HELPER.stopped}
+    """Counts kept in this process: the helper's starts, its stops on a file, and asks unanswered.
+
+    ``unanswered`` is every time a reader asked for a drawing and got no answer
+    about the file: the helper could not be started, or was stopped at the clock,
+    or the file was one it had been stopped on before. None of those is sure to
+    be the same tomorrow - a machine may only have been busy - so a reader that
+    keeps what it read compares this count before and after, and does not keep a
+    reading made across a change in it (src/extraction/pipeline.py).
+    """
+    return {
+        "started": _HELPER.started,
+        "stopped": _HELPER.stopped,
+        "unanswered": _HELPER.unanswered,
+    }
 
 
 def _ask(ask: dict[str, Any], data: bytes, read: Callable[[dict, list[bytes]], Any]) -> Any:
-    """Have PDFium do one thing with one file, after the file has been measured.
+    """Have PDFium do one thing with one file, and count it when there was no answer."""
+    try:
+        return _answer_for(ask, data, read)
+    except (HelperStopped, HelperUnavailable):
+        with PDFIUM:
+            _HELPER.unanswered += 1
+        raise
+
+
+def _answer_for(
+    ask: dict[str, Any], data: bytes, read: Callable[[dict, list[bytes]], Any]
+) -> Any:
+    """PDFium's answer about one file, after the file has been measured.
 
     ``read`` turns the answer into what the caller asked for, and raises
     ``ValueError`` when the answer is not that. The helper read a stranger's file
