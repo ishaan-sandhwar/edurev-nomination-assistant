@@ -1,58 +1,462 @@
-"""PDFium, one caller at a time, and only on a file that has been measured.
+"""PDFium, kept at arm's length: one file at a time, in a process of its own.
 
-PDFium - the library under ``pypdfium2`` - is not thread-safe, and pypdfium2 says so
-in as many words. This server reads uploads in worker threads (four at once, behind
-the upload slots in ``src/api/portal.py``) while reviewers' page loads read held
-files on other threads, so two documents could be inside PDFium at the same moment.
+PDFium - the library under ``pypdfium2`` - draws a PDF's pages for OCR and QR codes
+and walks its link annotations. Three things were learned about it the hard way.
 
-Measured on 25 October 2026: a hundred students sending a certificate together
-crashed the server within thirty seconds - Windows reported heap corruption
-(0xc0000374) in ``python.exe``, with no Python traceback, because the process was
-gone. Eight threads rendering one harmless page reproduce it every time; with the
-threads taking turns, 320 renders run with no error at all.
+**It is not thread-safe.** This server reads uploads in worker threads (four at
+once, behind the upload slots in ``src/api/portal.py``) while reviewers' page loads
+read held files on other threads. Measured on 25 October 2026: a hundred students
+sending a certificate together crashed the server within thirty seconds - Windows
+reported heap corruption (0xc0000374) in ``python.exe``, with no Python traceback,
+because the process was gone. So every use of PDFium takes one lock, ``PDFIUM``,
+and only the drawing is done inside it: OCR and QR decoding of the pictures that
+come back run outside, in parallel as before.
 
-So every use of pypdfium2 in this codebase opens its document inside ``PDFIUM`` and
-copies out whatever it needs before letting go. A bitmap belongs to the document
-that drew it, so a picture leaving the lock is converted - which copies it - inside.
-Only PDFium is serialised: OCR, QR decoding and everything else done with the copied
-pictures runs outside the lock, in parallel as before.
+**It keeps what it unpacks.** A stream that inflates to gigabytes is held until it
+ends, and when memory runs out PDFium ends the process. So a file is measured
+before it is drawn (``unpacking.measure``), and one past the limits never is.
 
-The same reasoning - a failure inside PDFium has no traceback, because it ends the
-process - is why the document is opened by ``open_document`` and nowhere else.
-PDFium keeps every chunk of a stream it inflates until the stream ends, so a PDF
-whose streams unpack to gigabytes takes the server with it. ``open_document``
-asks ``unpacking.measure`` first and raises instead of opening such a file; every
-caller already treats a PDF that will not open as one with nothing to draw.
+**A page can ask it for work with no end** - forms that draw forms - and nothing
+can interrupt a library call from inside the process that made it. So since 13
+November 2026 the server does not call PDFium at all. It starts a small program
+(``pdfium_helper.py``) that does, hands it one file at a time over a pipe, and
+waits ``PDFIUM_HELPER_SECONDS`` for the answer. The program runs under a memory
+limit it cannot lift (``process_limits``). If it is too slow, or ends, it is
+stopped and started again for the next file; the file it was drawing is
+remembered and not drawn again; and every reader already treats a PDF that could
+not be drawn as one with nothing to draw. What used to end the server now ends a
+helper.
+
+The three functions below are the only way to PDFium from anywhere in this
+project. What comes back from the helper is checked before it is believed: it was
+produced by a program reading a stranger's file.
 """
 
 from __future__ import annotations
 
+import atexit
+import contextlib
+import hashlib
+import importlib.util
+import logging
+import os
+import queue
+import subprocess
+import sys
 import threading
+from collections import OrderedDict
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
+from src.extraction import pdfium_helper, process_limits
 from src.extraction.unpacking import UnpacksTooLarge, measure
+
+logger = logging.getLogger(__name__)
 
 # Re-entrant, so a helper that already holds it can call another that takes it.
 PDFIUM = threading.RLock()
 
+# "0", "off", "inline" or "no" runs PDFium inside the server, as it ran until 13
+# November 2026: no clock and no memory limit, for a machine where a second
+# process cannot be started. Anything else, or nothing, uses the helper.
+HELPER_ENV = "PDFIUM_HELPER"
+# The most memory the helper may commit. Drawing three pages of a certificate
+# takes about a tenth of this; a sheet at the pixel ceiling takes most of it.
+MEMORY_ENV = "PDFIUM_HELPER_MEMORY_MB"
+DEFAULT_MEMORY_MB = 1024
+# How long one answer may take. Drawing the pages of a real certificate takes
+# under two seconds here, and the same under a crowd takes several times that.
+SECONDS_ENV = "PDFIUM_HELPER_SECONDS"
+DEFAULT_SECONDS = 20.0
+# How long the helper may take to start: Python, PDFium and Pillow, from cold, on
+# a machine that may be busy with a class of uploads.
+START_SECONDS = 60.0
+# The most bytes one answer may carry: the pictures of one request at the helper's
+# own ceilings, with room to spare (pdfium_helper.MAX_ANSWER_PIXELS).
+MAX_ANSWER_BYTES = 512 * 1024 * 1024
 
-def open_document(data: bytes) -> Any:
-    """A ``pypdfium2.PdfDocument`` over ``data``, for a caller already inside ``PDFIUM``.
+HELPER_FILE = Path(pdfium_helper.__file__).resolve()
 
-    Raises ``UnpacksTooLarge`` for a file whose streams pass the limits, and for
-    one whose streams could not be listed and measured at all (a password, damage
-    the text reader cannot get past, an LZW stream): what has not been measured is
-    not drawn. The measurement was almost always made when the file came in and
-    is remembered, so this is a lookup.
+# The settings the helper is started with from this process's own. Nothing else is
+# passed on: the server's environment holds its key and its mailbox password, and
+# a program that reads uploaded files has no use for either.
+_PASSED_ON = (
+    "SYSTEMROOT",
+    "SYSTEMDRIVE",
+    "WINDIR",
+    "PATH",
+    "PATHEXT",
+    "COMSPEC",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "LD_LIBRARY_PATH",
+    "TZ",
+)
+
+
+class HelperStopped(Exception):
+    """The helper ended, or was stopped for taking too long, while drawing a file."""
+
+
+class HelperEnded(HelperStopped):
+    """The helper's process ended with the file in hand, rather than running out of time."""
+
+
+class HelperUnavailable(Exception):
+    """The helper could not be started at all."""
+
+
+def in_a_process() -> bool:
+    """Whether PDFium runs in the helper (the default) or inside this process."""
+    return os.environ.get(HELPER_ENV, "").strip().lower() not in {"0", "off", "inline", "no"}
+
+
+def _number(name: str, default: float) -> float:
+    """A positive number from the environment, or the default when it is not one."""
+    try:
+        value = float(os.environ.get(name, ""))
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _command() -> list[str]:
+    """The command that starts the helper.
+
+    ``-I`` is Python's isolated mode: nothing from the environment, the user's own
+    packages or the current folder is put on the import path, so the helper loads
+    what is named here and nothing that happens to be lying about. The folders
+    holding pypdfium2 and Pillow are found without importing either and passed by
+    name.
+
+    On Windows a virtual environment's ``python.exe`` is a launcher that starts the
+    real interpreter as a second process. The memory limit is put on the process
+    started here and allows one process, so the real interpreter is started
+    directly.
     """
-    import pypdfium2
+    executable = sys.executable
+    base = getattr(sys, "_base_executable", None)
+    if os.name == "nt" and base and Path(base).is_file():
+        executable = base
+    command = [
+        executable,
+        "-I",
+        str(HELPER_FILE),
+        "--memory-mb",
+        str(int(_number(MEMORY_ENV, DEFAULT_MEMORY_MB))),
+    ]
+    folders: list[str] = []
+    for package in ("pypdfium2", "PIL"):
+        found = importlib.util.find_spec(package)
+        if found is not None and found.origin:
+            folder = str(Path(found.origin).resolve().parents[1])
+            if folder not in folders:
+                folders.append(folder)
+    for folder in folders:
+        command += ["--site", folder]
+    return command
 
+
+class _Helper:
+    """The PDFium program: started when first needed, started again after it ends.
+
+    Asked one thing at a time. Every caller holds ``PDFIUM``, so nothing here is
+    reached by two threads at once.
+    """
+
+    def __init__(self) -> None:
+        self._process: subprocess.Popen | None = None
+        self._answers: queue.Queue = queue.Queue()
+        self._job: int | None = None
+        self.started = 0
+        self.stopped = 0
+
+    def _start(self) -> subprocess.Popen:
+        """Start the program, put it under its memory limit, and wait for it to say it is ready."""
+        environment = {name: os.environ[name] for name in _PASSED_ON if name in os.environ}
+        try:
+            process = subprocess.Popen(  # noqa: S603 - the interpreter and a file of this project
+                _command(),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                env=environment,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except OSError as error:
+            raise HelperUnavailable(f"the PDF helper could not be started: {error}") from error
+
+        megabytes = int(_number(MEMORY_ENV, DEFAULT_MEMORY_MB))
+        self._job = process_limits.confine(process.pid, megabytes * 1024 * 1024)
+        self._process = process
+        self._answers = answers = queue.Queue()
+        threading.Thread(
+            target=_collect, args=(process.stdout, answers), daemon=True, name="pdfium-answers"
+        ).start()
+
+        try:
+            first = answers.get(timeout=START_SECONDS)
+        except queue.Empty:
+            first = None
+        if not isinstance(first, tuple) or not first[0].get("ready"):
+            said = first[0] if isinstance(first, tuple) else {}
+            self.end()
+            raise HelperUnavailable(
+                "the PDF helper did not start"
+                + (f": {said.get('error')}: {said.get('message')}" if said.get("error") else "")
+            )
+        self.started += 1
+        logger.info("The PDF helper is running (start number %d).", self.started)
+        return process
+
+    def ask(self, ask: dict[str, Any], data: bytes, seconds: float) -> tuple[dict, list[bytes]]:
+        """One request and its answer, or ``HelperStopped`` when there is none in time."""
+        process = self._process
+        if process is None or process.poll() is not None:
+            self.end()
+            process = self._start()
+        try:
+            pdfium_helper.write_frame(process.stdin, ask, [data])
+        except (OSError, ValueError) as error:
+            self._stop("it had ended before the file was sent")
+            raise HelperEnded("the PDF helper had ended") from error
+        try:
+            reply = self._answers.get(timeout=seconds)
+        except queue.Empty:
+            self._stop(f"no answer in {seconds:g} s")
+            raise HelperStopped(f"no answer from the PDF helper in {seconds:g} s") from None
+        if not isinstance(reply, tuple):
+            code = self._stop("it ended while drawing")
+            raise HelperEnded(f"the PDF helper ended while drawing (exit code {code})")
+        return reply
+
+    def distrust(self, why: str) -> None:
+        """End a program that answered, but can no longer be relied on."""
+        self._stop(why)
+
+    def _stop(self, why: str) -> int | None:
+        """End the program because of the file it was given, and say so once."""
+        self.stopped += 1
+        code = self.end()
+        logger.warning("The PDF helper was stopped: %s. It starts again with the next file.", why)
+        return code
+
+    def end(self) -> int | None:
+        """End the program if it is running. Returns its exit code when it gave one."""
+        process, self._process = self._process, None
+        job, self._job = self._job, None
+        if process is None:
+            process_limits.release(job)
+            return None
+        with contextlib.suppress(OSError):
+            process.kill()
+        try:
+            code = process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            code = None
+        with contextlib.suppress(OSError, ValueError):
+            process.stdin.close()
+        process_limits.release(job)
+        return code
+
+
+def _collect(stream: Any, answers: queue.Queue) -> None:
+    """Put each frame the helper sends on the queue; None when it stops sending.
+
+    Runs on a thread of its own because a pipe cannot be read with a time limit;
+    the caller waits on the queue with one instead.
+    """
+    try:
+        while True:
+            frame = pdfium_helper.read_frame(stream, MAX_ANSWER_BYTES)
+            answers.put(frame)
+            if frame is None:
+                return
+    except Exception:  # noqa: BLE001 - a broken frame or a closed pipe: the helper is gone
+        answers.put(None)
+    finally:
+        with contextlib.suppress(OSError, ValueError):
+            stream.close()
+
+
+_HELPER = _Helper()
+atexit.register(_HELPER.end)
+
+# The files the helper was stopped on, by SHA-256. A held page is read every time
+# its nomination is opened; one that stops the helper is not given to it again.
+_STOPPED_ON: OrderedDict[str, None] = OrderedDict()
+STOPPED_KEPT = 256
+
+# What the helper reports when PDFium ran out of memory or failed inside itself.
+# It ends after reporting either (pdfium_helper.main), and the file is remembered
+# like one it had to be stopped on.
+_BROKE_PDFIUM = frozenset({"MemoryError", "OSError"})
+
+
+def _remember(digest: str) -> None:
+    """Note a file the helper is not to be given again. The caller holds ``PDFIUM``."""
+    # The document, never the sender: the hash names no one (design rules §2, rule 8).
+    logger.warning("PDF %s is not given to the PDF helper again.", digest[:12])
+    _STOPPED_ON[digest] = None
+    while len(_STOPPED_ON) > STOPPED_KEPT:
+        _STOPPED_ON.popitem(last=False)
+
+
+def stop_helper() -> None:
+    """End the helper and forget which files it was stopped on. For tests and shutdown."""
+    with PDFIUM:
+        _HELPER.end()
+        _STOPPED_ON.clear()
+
+
+def helper_counts() -> dict[str, int]:
+    """How many times the helper has been started, and stopped on a file, in this process."""
+    return {"started": _HELPER.started, "stopped": _HELPER.stopped}
+
+
+def _ask(ask: dict[str, Any], data: bytes, read: Callable[[dict, list[bytes]], Any]) -> Any:
+    """Have PDFium do one thing with one file, after the file has been measured.
+
+    ``read`` turns the answer into what the caller asked for, and raises
+    ``ValueError`` when the answer is not that. The helper read a stranger's file
+    to produce it, so an answer that does not check out is treated as a helper that
+    can no longer be relied on: it is stopped, and the file remembered.
+    """
     measured = measure(data)
-    if not measured.may_be_drawn:
-        raise UnpacksTooLarge(
-            "the file unpacks past the limits" if measured.refusal else "the file was not measured"
-        )
-    return pypdfium2.PdfDocument(data)
+    if measured.refusal:
+        raise UnpacksTooLarge("the file unpacks past the limits")
+
+    if not in_a_process():
+        # Inside the server nothing stops PDFium once it has the file, so only a
+        # file every stream of which was measured is given to it.
+        if not measured.listed:
+            raise UnpacksTooLarge("the file was not measured")
+        with PDFIUM:
+            reply, parts = pdfium_helper.answer(ask, data)
+        return read(reply, parts)
+
+    digest = hashlib.sha256(data).hexdigest()
+    seconds = _number(SECONDS_ENV, DEFAULT_SECONDS)
+    with PDFIUM:
+        if digest in _STOPPED_ON:
+            raise HelperStopped("this file stopped the PDF helper before")
+        try:
+            try:
+                reply, parts = _HELPER.ask(ask, data, seconds)
+            except HelperEnded:
+                # A process that ends with a file in hand may have been ended by
+                # something else - by whoever runs the machine, or by the file
+                # before this one. The file is asked about once more, of a helper
+                # that has seen nothing else, before it is held to be the cause.
+                reply, parts = _HELPER.ask(ask, data, seconds)
+        except HelperStopped:
+            _remember(digest)
+            raise
+        if reply.get("error") in _BROKE_PDFIUM:
+            # The helper ends itself after saying this; it is ended from here as
+            # well, now, so that the next file cannot arrive while it is going.
+            _HELPER.distrust(f"PDFium failed on a file ({reply.get('error')})")
+            _remember(digest)
+            raise HelperStopped(f"PDFium failed on this file ({reply.get('error')})")
+    if reply.get("error"):
+        raise RuntimeError(f"{reply.get('error')}: {reply.get('message', '')}")
+    try:
+        return read(reply, parts)
+    except ValueError as error:
+        with PDFIUM:
+            _HELPER.distrust("its answer was not what was asked for")
+            _remember(digest)
+        raise HelperStopped("the PDF helper's answer was not what was asked for") from error
 
 
-__all__ = ["PDFIUM", "open_document"]
+def page_pictures(data: bytes, pages: int, scale: float) -> list[Any]:
+    """The first ``pages`` pages of a PDF drawn at ``scale``, as RGB pictures (PIL).
+
+    Raises when the file cannot be drawn - past the unpacking limits, not a PDF
+    PDFium can open, or one the helper was stopped on. An empty list is a PDF
+    with no pages.
+    """
+    return _ask(
+        {"op": "pictures", "pages": pages, "scale": scale},
+        data,
+        lambda reply, parts: _pictures(reply, parts, gray=False),
+    )
+
+
+def first_page_gray(data: bytes, edge: int) -> Any | None:
+    """The first page drawn in grey with its longer side ``edge`` pixels, or None for no pages."""
+    drawn = _ask(
+        {"op": "pictures", "pages": 1, "fit": edge, "gray": True},
+        data,
+        lambda reply, parts: _pictures(reply, parts, gray=True),
+    )
+    return drawn[0] if drawn else None
+
+
+def link_addresses(data: bytes, pages: int, most: int) -> tuple[str, ...]:
+    """Up to ``most`` web addresses the first ``pages`` pages' link annotations open."""
+    return _ask(
+        {"op": "links", "pages": pages, "most": most},
+        data,
+        lambda reply, _parts: _addresses(reply, most),
+    )
+
+
+def _addresses(reply: dict[str, Any], most: int) -> tuple[str, ...]:
+    """The answer's addresses, each filtered again here; ``ValueError`` when it names none."""
+    addresses = reply.get("addresses")
+    if not isinstance(addresses, list) or len(addresses) > most:
+        raise ValueError("the PDF helper's answer is not the addresses that were asked for")
+    found: list[str] = []
+    for address in addresses:
+        if (
+            isinstance(address, str)
+            and len(address) <= pdfium_helper.MAX_ADDRESS_CHARS
+            and pdfium_helper.WEB_ADDRESS.match(address)
+            and address not in found
+        ):
+            found.append(address)
+    return tuple(found)
+
+
+def _pictures(reply: dict[str, Any], parts: list[bytes], *, gray: bool) -> list[Any]:
+    """The answer's parts as pictures, each checked against the size it claims."""
+    from PIL import Image
+
+    shapes = reply.get("shapes")
+    if not isinstance(shapes, list) or len(shapes) != len(parts) or bool(reply.get("gray")) != gray:
+        raise ValueError("the PDF helper's answer is not the pictures that were asked for")
+    channels = 1 if gray else 3
+    drawn = []
+    for shape, part in zip(shapes, parts, strict=True):
+        if (
+            not isinstance(shape, list)
+            or len(shape) != 2
+            or not all(type(side) is int and side > 0 for side in shape)
+            or shape[0] * shape[1] > pdfium_helper.MAX_PAGE_PIXELS * 1.05
+            or shape[0] * shape[1] * channels != len(part)
+        ):
+            raise ValueError("the PDF helper's answer is not a picture of the size it claims")
+        drawn.append(Image.frombytes("L" if gray else "RGB", (shape[0], shape[1]), part))
+    return drawn
+
+
+__all__ = [
+    "PDFIUM",
+    "HelperEnded",
+    "HelperStopped",
+    "HelperUnavailable",
+    "first_page_gray",
+    "helper_counts",
+    "in_a_process",
+    "link_addresses",
+    "page_pictures",
+    "stop_helper",
+]

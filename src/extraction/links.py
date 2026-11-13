@@ -13,11 +13,10 @@ domains, and nothing opens an address that does not.
 
 from __future__ import annotations
 
-import ctypes
 import logging
-import re
 
-from src.extraction.pdfium_guard import PDFIUM, open_document
+from src.extraction.pdfium_guard import link_addresses
+from src.extraction.pdfium_helper import WEB_ADDRESS
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +24,6 @@ logger = logging.getLogger(__name__)
 # other documents, and walking every page of a long scan finds nothing.
 MAX_PAGES = 3
 MAX_LINKS = 20
-WEB_ADDRESS = re.compile(r"^https?://\S+$", re.IGNORECASE)
 
 
 def read_link_annotations(data: bytes, kind: str) -> tuple[str, ...]:
@@ -36,45 +34,13 @@ def read_link_annotations(data: bytes, kind: str) -> tuple[str, ...]:
     """
     if kind != "pdf":
         return ()
+    # The walk itself is done by PDFium, in the PDF helper
+    # (src/extraction/pdfium_helper.py), and what comes back is filtered again.
     try:
-        import pypdfium2.raw as pdfium
-    except ImportError:  # pragma: no cover - a declared dependency
+        return link_addresses(data, MAX_PAGES, MAX_LINKS)
+    except Exception as error:  # noqa: BLE001 - an unreadable PDF has no links to read
+        logger.info("No link annotations read: %s", type(error).__name__)
         return ()
 
-    found: list[str] = []
-    # One thread inside PDFium at a time (src/extraction/pdfium_guard.py).
-    with PDFIUM:
-        try:
-            document = open_document(data)
-        except Exception as error:  # noqa: BLE001 - an unreadable PDF has no links to read
-            logger.info("No link annotations read: %s", type(error).__name__)
-            return ()
-        try:
-            for index in range(min(len(document), MAX_PAGES)):
-                page = document[index]
-                position = ctypes.c_int(0)
-                link = pdfium.FPDF_LINK()
-                while len(found) < MAX_LINKS and pdfium.FPDFLink_Enumerate(
-                    page.raw, ctypes.byref(position), ctypes.byref(link)
-                ):
-                    address = _uri_of(document, link, pdfium)
-                    if address and WEB_ADDRESS.match(address) and address not in found:
-                        found.append(address)
-        except Exception as error:  # noqa: BLE001 - a malformed annotation ends the walk
-            logger.info("Link annotations only partly read: %s", type(error).__name__)
-        finally:
-            document.close()
-    return tuple(found)
 
-
-def _uri_of(document, link, pdfium) -> str:
-    """The URI a link's action opens, or "" when it opens something else."""
-    action = pdfium.FPDFLink_GetAction(link)
-    if not action:
-        return ""
-    size = pdfium.FPDFAction_GetURIPath(document.raw, action, None, 0)
-    if not size:
-        return ""
-    buffer = ctypes.create_string_buffer(size)
-    pdfium.FPDFAction_GetURIPath(document.raw, action, buffer, size)
-    return buffer.value.decode("utf-8", "replace").strip()
+__all__ = ["MAX_LINKS", "MAX_PAGES", "WEB_ADDRESS", "read_link_annotations"]

@@ -51,7 +51,7 @@ import re
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from src.extraction.pdfium_guard import PDFIUM, open_document
+from src.extraction.pdfium_guard import page_pictures
 from src.extraction.security import open_image
 
 logger = logging.getLogger(__name__)
@@ -111,16 +111,9 @@ def _render(data: bytes, kind: str) -> list:
     images = []
     try:
         if kind == "pdf":
-            # One thread inside PDFium at a time; the pictures are copies, so the
-            # decoding below runs outside it (src/extraction/pdfium_guard.py).
-            with PDFIUM:
-                document = open_document(data)
-                try:
-                    for index in range(min(len(document), MAX_PAGES)):
-                        bitmap = document[index].render(scale=RENDER_SCALE)
-                        images.append(bitmap.to_pil().convert("RGB"))
-                finally:
-                    document.close()
+            # Drawn by PDFium in the PDF helper, one file at a time; the decoding
+            # below runs here, outside that turn (src/extraction/pdfium_guard.py).
+            images.extend(page_pictures(data, MAX_PAGES, RENDER_SCALE))
         else:
             images.append(open_image(data).convert("RGB"))
     except Exception as error:  # noqa: BLE001 - an unreadable page yields no codes

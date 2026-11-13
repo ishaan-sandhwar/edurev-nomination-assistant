@@ -29,9 +29,9 @@ So there are three things here, and each is the only one of its kind:
 2. ``measure`` unpacks every stream of an uploaded PDF once, under the same
    ceilings, before anything else reads it. ``security.validate_upload`` refuses
    the file on its answer, in a sentence the sender can act on.
-3. ``pdfium_guard.open_document`` asks ``measure`` again before PDFium is given
-   the bytes, so a page that reached the store some other way is still never
-   drawn unmeasured.
+3. ``pdfium_guard`` asks ``measure`` again before PDFium is given the bytes, so
+   a page that reached the store some other way is still never drawn past a
+   limit.
 
 Refusing is said of the file's format, as the megapixel limit on a photograph
 is. It says nothing about what the document claims, and nothing about whoever
@@ -40,8 +40,9 @@ sent it (design rules §2, rules 2 and 8).
 What this does not do, stated here rather than found out later. It bounds what
 compression can multiply; it does not bound how long a hostile page takes to
 draw. A page can still ask PDFium for work that no size limit sees - forms that
-invoke forms, a picture codec with its own arithmetic - and the answer to that is
-PDFium in a process of its own with a memory limit and a clock (design rules §5).
+draw forms, a picture codec with its own arithmetic. The answer to that is PDFium
+in a process of its own with a memory limit and a clock, which is where it now
+runs (``pdfium_guard``, ``pdfium_helper``; design rules §5).
 """
 
 from __future__ import annotations
@@ -554,12 +555,13 @@ class Measure:
     # False when the file's contents could not be listed and unpacked one by one:
     # it needs a password, it is too damaged for the text reader, or it uses a
     # filter whose size cannot be told the way PDFium would unpack it. Such a file
-    # is not refused. It is not given to PDFium either.
+    # is not refused. PDFium is given it only where PDFium can be stopped - in
+    # the helper process, never inside the server (``pdfium_guard``).
     listed: bool = True
 
     @property
-    def may_be_drawn(self) -> bool:
-        """Whether PDFium may be given this file."""
+    def passed(self) -> bool:
+        """Whether every stream was measured and none was past a limit."""
         return not self.refusal and self.listed
 
 
@@ -770,7 +772,7 @@ def measure(data: bytes) -> Measure:
         result = Measure(refusal=REFUSAL)
     except Exception as error:  # noqa: BLE001 - a file the text reader cannot list
         logger.info(
-            "PDF %s could not be listed (%s); it will not be drawn.",
+            "PDF %s could not be listed (%s); it is drawn only where PDFium can be stopped.",
             digest[:_ID_LENGTH],
             type(error).__name__,
         )

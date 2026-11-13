@@ -5,6 +5,10 @@ server within thirty seconds: PDFium is not thread-safe, and the readers below r
 from several worker threads at once. The crash is heap corruption, which ends the
 process without a Python traceback - so the many-threads test runs in a child
 process, where a regression fails this test instead of killing the suite.
+
+Since 13 November 2026 PDFium draws in a helper process of its own
+(tests/test_pdfium_helper.py). The guard still gives it one file at a time, and
+still does so when the helper is switched off and PDFium runs in the server.
 """
 
 from __future__ import annotations
@@ -14,10 +18,9 @@ import sys
 import textwrap
 from pathlib import Path
 
-import pypdfium2
 import pytest
 
-from src.extraction import links, ocr, qr
+from src.extraction import links, ocr, pdfium_guard, pdfium_helper, qr
 from src.extraction.pdfium_guard import PDFIUM
 from src.learning import features
 from tests.pdf_builder import make_pdf, make_scan
@@ -83,18 +86,27 @@ def test_many_threads_reading_pdfs_at_once_do_not_crash_the_process() -> None:
     assert result.returncode == 0, (result.returncode, result.stdout[-500:], result.stderr[-500:])
 
 
-def test_every_reader_opens_pdfium_only_while_holding_the_guard(
+@pytest.mark.parametrize("helper", ["1", "0"])
+def test_every_reader_asks_pdfium_only_while_holding_the_guard(
+    helper: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Each place that opens a PDF with PDFium does so inside PDFIUM."""
+    """Each place that has PDFium draw a PDF does so inside PDFIUM, however PDFium is run."""
+    monkeypatch.setenv("PDFIUM_HELPER", helper)
     opened: list[bool] = []
-    real = pypdfium2.PdfDocument
+    in_the_helper = pdfium_guard._HELPER.ask
+    in_this_process = pdfium_helper.answer
 
-    def watched(*args, **kwargs):
+    def watched_helper(ask, data, seconds):
         opened.append(PDFIUM._is_owned())
-        return real(*args, **kwargs)
+        return in_the_helper(ask, data, seconds)
 
-    monkeypatch.setattr(pypdfium2, "PdfDocument", watched)
+    def watched_process(ask, data):
+        opened.append(PDFIUM._is_owned())
+        return in_this_process(ask, data)
+
+    monkeypatch.setattr(pdfium_guard._HELPER, "ask", watched_helper)
+    monkeypatch.setattr(pdfium_helper, "answer", watched_process)
     monkeypatch.setattr(ocr, "available", lambda: True)
     monkeypatch.setattr(ocr, "_read_page", lambda frame: ("", 0.0))
     monkeypatch.setattr(ocr, "_run", lambda frame: ("", 0.0))

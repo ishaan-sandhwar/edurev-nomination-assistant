@@ -22,7 +22,6 @@ import zlib
 from pathlib import Path
 
 import pdfminer
-import pypdfium2
 import pytest
 from fastapi.testclient import TestClient
 from pdfminer import ascii85, lzw, pdftypes, runlength, utils
@@ -35,8 +34,8 @@ from pdfminer.psparser import LIT
 from pdfminer.runlength import rldecode
 
 from src.api.main import app
-from src.extraction import links, ocr, qr, unpacking
-from src.extraction.pdfium_guard import PDFIUM, open_document
+from src.extraction import links, ocr, pdfium_guard, pdfium_helper, qr, unpacking
+from src.extraction.pdfium_guard import page_pictures
 from src.extraction.pipeline import extract, read_pdf_text
 from src.extraction.schema import ExtractionRoute
 from src.extraction.security import validate_upload
@@ -55,9 +54,12 @@ from tests.pdf_builder import (
     NPTEL_CERTIFICATE_TEXT,
     _assemble,
     _content_stream,
+    letters,
+    make_pages,
     make_pdf,
     make_pdf_with_link,
     make_scan,
+    stream_object,
 )
 from tests.test_portal import create, sign_in
 
@@ -71,14 +73,6 @@ FORBIDDEN = ("fake", "forged", "fraud", "malicious", "virus", "malware", "attack
 # --------------------------------------------------------------------------
 # Building the files
 # --------------------------------------------------------------------------
-
-
-def stream_object(body: bytes, entries: bytes = b"") -> bytes:
-    """One stream object: its dictionary, then its bytes between the two keywords."""
-    return (
-        b"<< /Length " + str(len(body)).encode("latin-1") + b" " + entries + b" >>\nstream\n"
-        + body + b"\nendstream"
-    )
 
 
 def certificate_with(
@@ -96,45 +90,6 @@ def certificate_with(
             *extra,
         ]
     )
-
-
-def document_of(pages: list[bytes], forms: dict[str, bytes] | None = None) -> bytes:
-    """A PDF with one page for each content stream, and forms any of them may draw.
-
-    Every page and every form is given the same resources: the one font, and each
-    form by its name, so a form can draw another.
-    """
-    forms = forms or {}
-    first_form = 4 + 2 * len(pages)
-    drawn = b" ".join(
-        f"/{name} {first_form + index} 0 R".encode("latin-1") for index, name in enumerate(forms)
-    )
-    resources = b"<< /Font << /F1 3 0 R >> /XObject << " + drawn + b" >> >>"
-    kids = b" ".join(f"{4 + 2 * index} 0 R".encode("latin-1") for index in range(len(pages)))
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [" + kids + b"] /Count " + str(len(pages)).encode() + b" >>",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    ]
-    for index, content in enumerate(pages):
-        objects.append(
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents "
-            + str(5 + 2 * index).encode() + b" 0 R /Resources " + resources + b" >>"
-        )
-        objects.append(stream_object(content))
-    for content in forms.values():
-        objects.append(
-            stream_object(
-                content,
-                b"/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources " + resources,
-            )
-        )
-    return _assemble(objects)
-
-
-def letters(count: int) -> bytes:
-    """A page's contents showing ``count`` letters, each with an operator of its own."""
-    return b"BT /F1 6 Tf 1 0 0 1 20 700 Tm " + b"(A)Tj " * count + b"ET"
 
 
 def zeros(size: int) -> bytes:
@@ -254,6 +209,26 @@ def small_limits(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def client() -> TestClient:
     return TestClient(app)
+
+
+@pytest.fixture
+def given(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The size of every file handed to PDFium, whichever way PDFium is being run."""
+    seen: list[int] = []
+    in_the_helper = pdfium_guard._HELPER.ask
+    in_this_process = pdfium_helper.answer
+
+    def watched_helper(ask, data, seconds):
+        seen.append(len(data))
+        return in_the_helper(ask, data, seconds)
+
+    def watched_process(ask, data):
+        seen.append(len(data))
+        return in_this_process(ask, data)
+
+    monkeypatch.setattr(pdfium_guard._HELPER, "ask", watched_helper)
+    monkeypatch.setattr(pdfium_helper, "answer", watched_process)
+    return seen
 
 
 # --------------------------------------------------------------------------
@@ -583,7 +558,7 @@ class TestOrdinaryFilesAreNotTouched:
         measured = measure(data)
         assert measured.refusal == ""
         assert measured.listed
-        assert measured.may_be_drawn
+        assert measured.passed
         assert validate_upload(data, "page.pdf").accepted
 
     def test_a_full_page_picture_passes(self) -> None:
@@ -596,7 +571,7 @@ class TestOrdinaryFilesAreNotTouched:
     def test_a_picture_larger_than_a_pages_own_streams_may_be_passes(
         self, small_limits: None
     ) -> None:
-        assert measure(certificate_with(picture(40 * KILOBYTE))).may_be_drawn
+        assert measure(certificate_with(picture(40 * KILOBYTE))).passed
 
 
 class TestAFileThatUnpacksPastALimitIsRefused:
@@ -607,7 +582,7 @@ class TestAFileThatUnpacksPastALimitIsRefused:
 
     def test_everything_but_the_pictures_past_its_limit(self, small_limits: None) -> None:
         """Two streams of ten kilobytes: each inside the limit, the two together past it."""
-        assert measure(certificate_with(flate_stream(10 * KILOBYTE))).may_be_drawn
+        assert measure(certificate_with(flate_stream(10 * KILOBYTE))).passed
         data = certificate_with(flate_stream(10 * KILOBYTE), flate_stream(10 * KILOBYTE))
         assert measure(data).refusal == REFUSAL
 
@@ -615,7 +590,7 @@ class TestAFileThatUnpacksPastALimitIsRefused:
         """A reader goes by what the page names as its contents, not by the label."""
         as_picture = certificate_with(picture(40 * KILOBYTE))
         as_contents = certificate_with(picture(40 * KILOBYTE), contents=b"[4 0 R 6 0 R]")
-        assert measure(as_picture).may_be_drawn
+        assert measure(as_picture).passed
         assert measure(as_contents).refusal == REFUSAL
 
     def test_the_whole_file_past_its_limit(self, small_limits: None) -> None:
@@ -681,7 +656,7 @@ class TestAFileThatUnpacksPastALimitIsRefused:
             unpacking._swept(data)
 
 
-class TestAFileThatCannotBeMeasuredIsNotDrawn:
+class TestAFileThatCannotBeMeasured:
     def test_an_lzw_stream(self) -> None:
         """PDFium reads LZW's code width from a parameter pdfminer ignores."""
         data = certificate_with(
@@ -690,8 +665,8 @@ class TestAFileThatCannotBeMeasuredIsNotDrawn:
         measured = measure(data)
         assert measured.refusal == ""
         assert not measured.listed
-        assert not measured.may_be_drawn
-        # It is still accepted and its text is still read: only PDFium is kept from it.
+        assert not measured.passed
+        # It is not refused: it is accepted, and its text is read like any other.
         assert validate_upload(data, "old.pdf").accepted
         text, pages = read_pdf_text(data)
         assert "NPTEL" in text and pages == 1
@@ -780,63 +755,82 @@ class TestTheRefusal:
         assert not unpacking._MEASURES
 
 
-class TestPDFiumIsNeverGivenAnUnmeasuredFile:
-    @pytest.fixture
-    def opened(self, monkeypatch: pytest.MonkeyPatch) -> list[int]:
-        """Every time PDFium is handed a file, and stand-ins for the OCR engine."""
-        seen: list[int] = []
-        real = pypdfium2.PdfDocument
+class TestWhatPDFiumIsGiven:
+    """A file past the limits reaches PDFium in neither way of running it.
 
-        def watched(data, *args, **kwargs):
-            seen.append(len(data))
-            return real(data, *args, **kwargs)
+    PDFium draws in a helper process (tests/test_pdfium_helper.py); switched off,
+    it draws inside the server as it used to. ``given`` watches both.
+    """
 
-        monkeypatch.setattr(pypdfium2, "PdfDocument", watched)
+    @pytest.fixture(autouse=True)
+    def no_ocr_engine(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Stand-ins for the OCR engine: these tests are about what is drawn, not read."""
         monkeypatch.setattr(ocr, "available", lambda: True)
         monkeypatch.setattr(ocr, "_read_page", lambda frame: ("", 0.0))
         monkeypatch.setattr(ocr, "_run", lambda frame: ("", 0.0))
-        return seen
 
     def read_with_every_reader(self, data: bytes) -> None:
-        """Each of the five places that draw or walk a PDF with PDFium."""
+        """Each of the five places that have PDFium draw or walk a PDF."""
         assert qr.read_codes(data, "pdf") is not None
         assert links.read_link_annotations(data, "pdf") == ()
         assert features._render(data, "pdf") is None
         assert ocr.read_scanned_pdf(data) == ("", 0.0, 0)
         assert ocr.read_enlarged(data, "pdf") is None
 
-    def test_an_ordinary_file_is_opened(self, opened: list[int]) -> None:
-        with PDFIUM:
-            document = open_document(make_scan())
-            assert len(document) == 1
-            document.close()
-        assert len(opened) == 1
+    @pytest.mark.parametrize("helper", ["1", "0"])
+    def test_an_ordinary_file_is_drawn(
+        self, helper: str, given: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PDFIUM_HELPER", helper)
+        assert len(page_pictures(make_scan(), 1, 1.0)) == 1
+        assert len(given) == 1
 
-    def test_a_refused_file_is_not(self, small_limits: None, opened: list[int]) -> None:
+    @pytest.mark.parametrize("helper", ["1", "0"])
+    def test_a_refused_file_is_not(
+        self, helper: str, small_limits: None, given: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PDFIUM_HELPER", helper)
         data = certificate_with(picture(100 * KILOBYTE))
-        with PDFIUM, pytest.raises(UnpacksTooLarge):
-            open_document(data)
+        with pytest.raises(UnpacksTooLarge):
+            page_pictures(data, 1, 1.0)
         self.read_with_every_reader(data)
-        assert opened == []
+        assert given == []
 
-    def test_a_file_that_could_not_be_measured_is_not(self, opened: list[int]) -> None:
+    def test_a_file_that_could_not_be_measured_is_drawn_only_in_the_helper(
+        self, given: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Inside the server nothing stops PDFium once it has a file. The helper can be stopped."""
         data = certificate_with(
             stream_object(lzw_encode(b"ABCABCABD" * 700), b"/Filter /LZWDecode")
         )
-        with PDFIUM, pytest.raises(UnpacksTooLarge):
-            open_document(data)
-        self.read_with_every_reader(data)
-        assert opened == []
+        assert not measure(data).listed
 
-    def test_no_other_line_of_this_project_opens_pdfium(self) -> None:
-        """The guard is the only door, so the check in it cannot be walked around."""
+        monkeypatch.setenv("PDFIUM_HELPER", "0")
+        with pytest.raises(UnpacksTooLarge):
+            page_pictures(data, 1, 1.0)
+        assert given == []
+
+        monkeypatch.setenv("PDFIUM_HELPER", "1")
+        assert len(page_pictures(data, 1, 1.0)) == 1
+        assert len(given) == 1
+
+    def test_no_other_file_of_this_project_opens_pdfium(self) -> None:
+        """The helper is the only place PDFium is handed a file, and the guard its only door."""
         openers = [
             path.relative_to(PROJECT).as_posix()
             for folder in ("src", "scripts")
             for path in (PROJECT / folder).rglob("*.py")
             if "PdfDocument(" in path.read_text(encoding="utf-8")
         ]
-        assert openers == ["src/extraction/pdfium_guard.py"]
+        assert openers == ["src/extraction/pdfium_helper.py"]
+        askers = [
+            path.relative_to(PROJECT).as_posix()
+            for folder in ("src", "scripts")
+            for path in (PROJECT / folder).rglob("*.py")
+            if "pdfium_helper.answer(" in path.read_text(encoding="utf-8")
+            or "_HELPER.ask(" in path.read_text(encoding="utf-8")
+        ]
+        assert askers == ["src/extraction/pdfium_guard.py"]
 
 
 class TestTheReadersUnderTheLimit:
@@ -879,7 +873,7 @@ class TestWhatAReadingMayBuild:
 
     def test_a_page_inside_the_limit_is_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
-        text, pages = read_pdf_text(document_of([letters(300)]))
+        text, pages = read_pdf_text(make_pages([letters(300)]))
         assert text.count("A") == 300 and pages == 1
 
     def test_a_page_of_more_objects_than_a_page_holds_has_no_text_layer(
@@ -887,7 +881,7 @@ class TestWhatAReadingMayBuild:
     ) -> None:
         monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
         with caplog.at_level(logging.WARNING):
-            assert read_pdf_text(document_of([letters(2000)])) == ("", 0)
+            assert read_pdf_text(make_pages([letters(2000)])) == ("", 0)
         assert "more objects than a page holds" in caplog.text
 
     def test_one_long_string_is_counted_by_the_character(
@@ -897,28 +891,28 @@ class TestWhatAReadingMayBuild:
         monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
         one_string = b"BT /F1 6 Tf 1 0 0 1 20 700 Tm (" + b"A" * 2000 + b")Tj ET"
         assert len(one_string) < 2100
-        assert read_pdf_text(document_of([one_string])) == ("", 0)
+        assert read_pdf_text(make_pages([one_string])) == ("", 0)
 
     def test_lines_are_counted_as_letters_are(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
         strokes = letters(10) + b" " + b"0 0 m 9 9 l S " * 2000
-        assert read_pdf_text(document_of([strokes])) == ("", 0)
+        assert read_pdf_text(make_pages([strokes])) == ("", 0)
 
     def test_each_page_has_a_count_of_its_own(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Three hundred letters a page, a limit of five hundred a page: both pages are read."""
         monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
-        text, pages = read_pdf_text(document_of([letters(300), letters(300)]))
+        text, pages = read_pdf_text(make_pages([letters(300), letters(300)]))
         assert text.count("A") == 600 and pages == 2
 
     def test_a_reading_has_a_count_of_its_own(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(unpacking, "MAX_READING_OBJECTS", 500)
-        assert read_pdf_text(document_of([letters(300), letters(300)])) == ("", 0)
+        assert read_pdf_text(make_pages([letters(300), letters(300)])) == ("", 0)
 
     def test_a_form_drawn_over_and_over_is_counted_each_time(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
-        data = document_of([b"/Fm Do " * 2000], forms={"Fm": letters(1)})
+        data = make_pages([b"/Fm Do " * 2000], forms={"Fm": letters(1)})
         assert read_pdf_text(data) == ("", 0)
 
     def test_forms_that_draw_forms_are_stopped(
@@ -929,7 +923,7 @@ class TestWhatAReadingMayBuild:
         monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 2000)
         forms = {f"F{level}": f"/F{level + 1} Do ".encode() * 10 for level in range(1, 5)}
         forms["F5"] = b""
-        data = document_of([b"/F1 Do " * 10], forms=forms)
+        data = make_pages([b"/F1 Do " * 10], forms=forms)
         assert len(data) < 3 * KILOBYTE
         with caplog.at_level(logging.WARNING):
             assert read_pdf_text(data) == ("", 0)
@@ -940,13 +934,13 @@ class TestWhatAReadingMayBuild:
     ) -> None:
         """Two kilobytes that draw nothing, drawn two hundred times: few objects, much parsing."""
         monkeypatch.setattr(unpacking, "MAX_SERVED_BYTES", 50 * KILOBYTE)
-        data = document_of([b"/Fm Do " * 200], forms={"Fm": b"q Q " * 500})
+        data = make_pages([b"/Fm Do " * 200], forms={"Fm": b"q Q " * 500})
         with caplog.at_level(logging.WARNING):
             assert read_pdf_text(data) == ("", 0)
         assert "parsed over and over" in caplog.text
 
     def test_the_same_file_under_the_real_limits_is_read(self) -> None:
-        data = document_of([letters(40) + b" /Fm Do " * 200], forms={"Fm": b"q Q " * 500})
+        data = make_pages([letters(40) + b" /Fm Do " * 200], forms={"Fm": b"q Q " * 500})
         text, pages = read_pdf_text(data)
         assert text.count("A") == 40 and pages == 1
 
@@ -954,7 +948,7 @@ class TestWhatAReadingMayBuild:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(unpacking, "MAX_PAGE_OBJECTS", 500)
-        assert extract_visual_assets(document_of([letters(2000)])) == {}
+        assert extract_visual_assets(make_pages([letters(2000)])) == {}
 
     def test_a_page_is_let_go_once_it_is_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """One page of objects in memory at a time, not forty."""
@@ -968,7 +962,7 @@ class TestWhatAReadingMayBuild:
             real(page)
 
         monkeypatch.setattr(pdfplumber.page.Page, "close", counted)
-        read_pdf_text(document_of([letters(5), letters(5), letters(5)]))
+        read_pdf_text(make_pages([letters(5), letters(5), letters(5)]))
         assert closed[:3] == [1, 2, 3]
 
     def test_outside_a_reading_nothing_is_counted(self) -> None:
@@ -989,12 +983,8 @@ class TestWhatAReadingMayBuild:
 
 class TestThroughTheApi:
     def test_an_upload_past_the_limit_comes_back_as_a_refusal(
-        self, small_limits: None, client: TestClient, monkeypatch: pytest.MonkeyPatch
+        self, small_limits: None, client: TestClient, given: list[int]
     ) -> None:
-        opened: list[int] = []
-        monkeypatch.setattr(
-            pypdfium2, "PdfDocument", lambda data, *a, **k: opened.append(len(data))
-        )
         headers = sign_in(client, "student", "anon-unpack-1")
         response = client.post(
             "/api/extract",
@@ -1007,7 +997,7 @@ class TestThroughTheApi:
         body = response.json()
         flags = body.get("flags") or body.get("extraction", {}).get("flags") or []
         assert REFUSAL in [flag["message"] for flag in flags]
-        assert opened == []
+        assert given == []
 
     def test_it_cannot_be_attached_to_a_nomination(
         self, small_limits: None, client: TestClient

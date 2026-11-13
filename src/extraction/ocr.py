@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 import re
 
-from src.extraction.pdfium_guard import PDFIUM, open_document
+from src.extraction.pdfium_guard import page_pictures
 from src.extraction.security import open_image
 
 logger = logging.getLogger(__name__)
@@ -110,28 +110,16 @@ def read_scanned_pdf(data: bytes) -> tuple[str, float, int]:
     if not available():
         return "", 0.0, 0
 
-    try:
-        import numpy
-        import pypdfium2  # noqa: F401 - looked for here so its absence is said plainly
-    except ImportError:
-        logger.warning("pypdfium2 is not installed; a scanned PDF cannot be rendered.")
-        return "", 0.0, 0
+    import numpy
 
-    # Every page is drawn first, inside PDFium's one-at-a-time lock, as a copy; the
-    # OCR - seconds a page - then runs outside it (src/extraction/pdfium_guard.py).
-    frames = []
-    with PDFIUM:
-        try:
-            document = open_document(data)
-        except Exception as error:
-            logger.warning("Could not render the PDF for OCR: %s", error)
-            return "", 0.0, 0
-        try:
-            for index in range(min(len(document), MAX_PAGES)):
-                bitmap = document[index].render(scale=RENDER_SCALE)
-                frames.append(numpy.array(bitmap.to_pil().convert("RGB")))
-        finally:
-            document.close()
+    # Every page is drawn first, by PDFium in the PDF helper and one file at a
+    # time; the OCR - seconds a page - then runs here, outside that turn
+    # (src/extraction/pdfium_guard.py).
+    try:
+        frames = [numpy.array(page) for page in page_pictures(data, MAX_PAGES, RENDER_SCALE)]
+    except Exception as error:
+        logger.warning("Could not render the PDF for OCR: %s", error)
+        return "", 0.0, 0
 
     texts: list[str] = []
     confidences: list[float] = []
@@ -187,14 +175,10 @@ def read_enlarged(data: bytes, kind: str) -> tuple[str, float] | None:
 
     try:
         if kind == "pdf":
-            with PDFIUM:
-                document = open_document(data)
-                try:
-                    if len(document) == 0:
-                        return None
-                    page_image = document[0].render(scale=RENDER_SCALE).to_pil().convert("RGB")
-                finally:
-                    document.close()
+            drawn = page_pictures(data, 1, RENDER_SCALE)
+            if not drawn:
+                return None
+            page_image = drawn[0]
         else:
             with open_image(data) as image:
                 page_image = upright(image).convert("RGB")

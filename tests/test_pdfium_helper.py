@@ -1,0 +1,651 @@
+"""PDFium runs in a process of its own, under a clock and a memory limit.
+
+PDFium draws a PDF's pages for OCR and QR codes. It reads whatever a stranger
+uploaded, it ends the process it is in when memory runs out, and a page can ask
+it for work with no end. A file of two kilobytes - five forms, each drawing the
+next ten times - made it take 588 MB in under half a second on the development
+machine (13 November 2026), and ten times the forms would have taken ten times
+the memory. So the server does not call PDFium: a helper does
+(src/extraction/pdfium_helper.py), and what used to end the server ends a helper.
+
+Nothing here is a harmful file. The helpers that hang, end, or grab memory are
+stand-in programs written by these tests, and every one of them runs under the
+same limits the real one does.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from src.extraction import links, ocr, pdfium_guard, pdfium_helper, process_limits, qr
+from src.extraction.pdfium_guard import (
+    PDFIUM,
+    HelperStopped,
+    HelperUnavailable,
+    first_page_gray,
+    helper_counts,
+    link_addresses,
+    page_pictures,
+)
+from src.extraction.pdfium_helper import FrameError, read_frame, write_frame
+from src.learning import features
+from tests.pdf_builder import (
+    NPTEL_CERTIFICATE_TEXT,
+    letters,
+    make_pages,
+    make_pdf,
+    make_pdf_with_link,
+    make_scan,
+)
+
+PROJECT = Path(__file__).resolve().parents[1]
+MEGABYTE = 1024 * 1024
+WINDOWS = os.name == "nt"
+
+# The real interpreter, not a virtual environment's launcher (pdfium_guard._command).
+PYTHON = getattr(sys, "_base_executable", None) or sys.executable
+
+# A helper that does as the real one does, except on a file carrying one of these
+# marks, where it does the one thing the mark names. Everything a helper can do
+# wrong is here, done on purpose.
+STAND_IN = """
+import importlib.util, os, sys, time
+
+for name, value in zip(sys.argv[1:], sys.argv[2:]):
+    if name == "--site":
+        sys.path.insert(0, value)
+spec = importlib.util.spec_from_file_location("pdfium_helper", HELPER_FILE)
+helper = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(helper)
+answers = os.fdopen(os.dup(1), "wb")
+asks = os.fdopen(0, "rb", closefd=False)
+if os.name == "nt":
+    import msvcrt
+    msvcrt.setmode(0, os.O_BINARY)
+    msvcrt.setmode(answers.fileno(), os.O_BINARY)
+helper.write_frame(answers, {"ready": True})
+while True:
+    frame = helper.read_frame(asks, 64 * 2**20)
+    if frame is None:
+        break
+    ask, parts = frame
+    data = parts[0]
+    if b"%%SLOW" in data:
+        time.sleep(600)
+    elif b"%%EXIT" in data:
+        os._exit(7)
+    elif b"%%NOISE" in data:
+        answers.write(b"\\xff\\xff\\xff\\xfe not a frame at all")
+        answers.flush()
+        time.sleep(600)
+    elif b"%%HUGE" in data:
+        body = b'{"ok": true, "sizes": [1000000000000]}'
+        answers.write(len(body).to_bytes(4, "big") + body)
+        answers.flush()
+        time.sleep(600)
+    elif b"%%SHAPE" in data:
+        helper.write_frame(answers, {"ok": True, "shapes": [[10, 10]], "gray": False}, [b"abc"])
+    elif b"%%NAMES" in data:
+        helper.write_frame(answers, {"ok": True, "names": sorted(os.environ)})
+    elif b"%%GRAB" in data:
+        held = bytearray(500 * 2**20)
+        helper.write_frame(answers, {"ok": True, "held": len(held)})
+    else:
+        reply, sent = helper.answer(ask, data)
+        helper.write_frame(answers, {"ok": True, **reply}, sent)
+"""
+
+
+def marked(mark: bytes) -> bytes:
+    """An ordinary one-page PDF with a mark after its end, for the stand-in to act on."""
+    return make_scan() + b"\n%%" + mark + b"\n"
+
+
+@pytest.fixture(autouse=True)
+def a_helper_of_its_own():
+    """Each test starts with no helper running and leaves none behind."""
+    pdfium_guard.stop_helper()
+    yield
+    pdfium_guard.stop_helper()
+
+
+@pytest.fixture
+def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start the stand-in program wherever the real helper would be started."""
+    script = tmp_path / "stand_in_helper.py"
+    script.write_text(
+        STAND_IN.replace("HELPER_FILE", repr(str(pdfium_guard.HELPER_FILE))), encoding="utf-8"
+    )
+    real = pdfium_guard._command
+
+    def command() -> list[str]:
+        return [str(script) if part == str(pdfium_guard.HELPER_FILE) else part for part in real()]
+
+    monkeypatch.setattr(pdfium_guard, "_command", command)
+
+
+# --------------------------------------------------------------------------
+# Frames
+# --------------------------------------------------------------------------
+
+
+class TestFrames:
+    def frame(self, header: dict, parts: list[bytes] | None = None) -> io.BytesIO:
+        stream = io.BytesIO()
+        write_frame(stream, header, parts or [])
+        stream.seek(0)
+        return stream
+
+    def test_a_frame_comes_back_as_it_was_sent(self) -> None:
+        stream = self.frame({"op": "pictures", "pages": 3}, [b"%PDF-1.4", b"", b"\x00\xff" * 50])
+        header, parts = read_frame(stream, MEGABYTE)
+        assert header["op"] == "pictures" and header["pages"] == 3
+        assert parts == [b"%PDF-1.4", b"", b"\x00\xff" * 50]
+        assert read_frame(stream, MEGABYTE) is None
+
+    def test_a_closed_stream_between_frames_is_the_end_and_not_an_error(self) -> None:
+        assert read_frame(io.BytesIO(b""), MEGABYTE) is None
+
+    @pytest.mark.parametrize("keep", [1, 3, 10, -1])
+    def test_a_stream_that_ends_inside_a_frame_is_an_error(self, keep: int) -> None:
+        whole = self.frame({"ok": True}, [b"picture bytes"]).getvalue()
+        with pytest.raises(FrameError):
+            read_frame(io.BytesIO(whole[:keep]), MEGABYTE)
+
+    def test_a_part_larger_than_agreed_is_refused_before_it_is_read(self) -> None:
+        """The length is believed only after it has been checked against the ceiling."""
+        body = json.dumps({"ok": True, "sizes": [10**12]}).encode()
+        with pytest.raises(FrameError):
+            read_frame(io.BytesIO(len(body).to_bytes(4, "big") + body), MEGABYTE)
+
+    def test_parts_that_together_pass_the_ceiling_are_refused(self) -> None:
+        stream = self.frame({"ok": True}, [b"x" * 600, b"y" * 600])
+        with pytest.raises(FrameError):
+            read_frame(stream, 1000)
+
+    @pytest.mark.parametrize(
+        "sizes", [None, "12", [-1], [1.5], [True], [[3]], list(range(40)), {"0": 3}]
+    )
+    def test_sizes_that_are_not_sizes_are_refused(self, sizes: object) -> None:
+        body = json.dumps({"ok": True, "sizes": sizes}).encode()
+        with pytest.raises(FrameError):
+            read_frame(io.BytesIO(len(body).to_bytes(4, "big") + body + b"x" * 64), MEGABYTE)
+
+    def test_a_header_longer_than_any_header_is_refused_unread(self) -> None:
+        with pytest.raises(FrameError):
+            read_frame(io.BytesIO((2**31).to_bytes(4, "big") + b"{}"), MEGABYTE)
+
+    @pytest.mark.parametrize("body", [b"not json", b"[1, 2]", b'"text"', b"[" * 5000])
+    def test_a_header_that_is_not_an_object_is_refused(self, body: bytes) -> None:
+        with pytest.raises(FrameError):
+            read_frame(io.BytesIO(len(body).to_bytes(4, "big") + body), MEGABYTE)
+
+    def test_nothing_is_pickled(self) -> None:
+        """An answer is made by a program reading a stranger's file. It is data, never an object."""
+        source = pdfium_guard.HELPER_FILE.read_text(encoding="utf-8")
+        guard = Path(pdfium_guard.__file__).read_text(encoding="utf-8")
+        for text in (source, guard):
+            assert "import pickle" not in text and "marshal" not in text
+
+
+# --------------------------------------------------------------------------
+# What the helper draws
+# --------------------------------------------------------------------------
+
+
+class TestWhatTheHelperDraws:
+    def test_the_pictures_are_the_ones_pdfium_draws_in_this_process(self) -> None:
+        page = make_pdf(NPTEL_CERTIFICATE_TEXT)
+        drawn = page_pictures(page, qr.MAX_PAGES, qr.RENDER_SCALE)
+        reply, parts = pdfium_helper.answer(
+            {"op": "pictures", "pages": qr.MAX_PAGES, "scale": qr.RENDER_SCALE}, page
+        )
+        assert [picture.mode for picture in drawn] == ["RGB"]
+        assert [list(picture.size) for picture in drawn] == reply["shapes"]
+        assert [picture.tobytes() for picture in drawn] == parts
+
+    def test_every_page_asked_for_and_no_more(self) -> None:
+        four_pages = make_pages([letters(3)] * 4)
+        assert len(page_pictures(four_pages, 3, 1.0)) == 3
+        assert len(page_pictures(four_pages, 6, 1.0)) == 4
+
+    def test_the_grey_first_page_is_the_one_pdfium_draws_in_this_process(self) -> None:
+        drawn = first_page_gray(make_scan(), features.RENDER_EDGE)
+        _reply, parts = pdfium_helper.answer(
+            {"op": "pictures", "pages": 1, "fit": features.RENDER_EDGE, "gray": True}, make_scan()
+        )
+        assert drawn.mode == "L"
+        assert max(drawn.size) in (features.RENDER_EDGE, features.RENDER_EDGE + 1)
+        assert drawn.tobytes() == parts[0]
+
+    def test_the_link_behind_a_click_is_read(self) -> None:
+        linked = make_pdf_with_link(NPTEL_CERTIFICATE_TEXT, "https://example.org/verify/1")
+        assert link_addresses(linked, links.MAX_PAGES, links.MAX_LINKS) == (
+            "https://example.org/verify/1",
+        )
+        assert links.read_link_annotations(linked, "pdf") == ("https://example.org/verify/1",)
+
+    def test_a_link_that_is_not_a_web_address_is_left_out(self) -> None:
+        for address in ("javascript:alert(1)", "file:///C:/Windows/win.ini", "mailto:a@b.example"):
+            assert links.read_link_annotations(
+                make_pdf_with_link(NPTEL_CERTIFICATE_TEXT, address), "pdf"
+            ) == ()
+
+    def test_it_is_another_process_and_one_serves_many_files(self) -> None:
+        for _ in range(5):
+            page_pictures(make_scan(), 1, 1.0)
+        assert helper_counts()["started"] - self.started_before == 1
+        assert pdfium_guard._HELPER._process.pid != os.getpid()
+
+    @pytest.fixture(autouse=True)
+    def count_from_here(self) -> None:
+        self.started_before = helper_counts()["started"]
+        self.stopped_before = helper_counts()["stopped"]
+
+    def test_a_file_pdfium_cannot_open_is_an_error_and_the_helper_carries_on(self) -> None:
+        with pytest.raises(RuntimeError, match="PdfiumError"):
+            page_pictures(b"%PDF-1.4\nnot a document at all", 1, 1.0)
+        assert len(page_pictures(make_scan(), 1, 1.0)) == 1
+        assert helper_counts()["started"] - self.started_before == 1
+        assert helper_counts()["stopped"] == self.stopped_before
+
+    def test_every_reader_still_reads_through_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(ocr, "available", lambda: True)
+        monkeypatch.setattr(ocr, "_read_page", lambda frame: ("words on the page", 0.9))
+        text, confidence, pages = ocr.read_scanned_pdf(make_scan())
+        assert (text, confidence, pages) == ("words on the page", 0.9, 1)
+        assert features._render(make_scan(), "pdf").shape[0] > 100
+        assert qr.read_codes(make_pdf(NPTEL_CERTIFICATE_TEXT), "pdf") is not None
+
+
+class TestTheCeilingsOnAnAnswer:
+    """Checked in this process, where the helper's constants can be brought down."""
+
+    def test_a_very_large_sheet_is_drawn_at_a_lower_scale(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(pdfium_helper, "MAX_PAGE_PIXELS", 10_000)
+        reply, parts = pdfium_helper.answer(
+            {"op": "pictures", "pages": 1, "scale": 3.0}, make_scan()
+        )
+        ((width, height),) = reply["shapes"]
+        assert width * height <= 10_000 * 1.05
+        assert len(parts[0]) == width * height * 3
+        assert abs(width / height - 612 / 792) < 0.02  # the page, smaller; not cropped
+
+    def test_an_answer_carries_only_so_many_pixels(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Four pages of 484,704 pixels each and room for a million: two are sent."""
+        monkeypatch.setattr(pdfium_helper, "MAX_ANSWER_PIXELS", 1_000_000)
+        reply, parts = pdfium_helper.answer(
+            {"op": "pictures", "pages": 4, "scale": 1.0}, make_pages([letters(3)] * 4)
+        )
+        assert len(parts) == len(reply["shapes"]) == 2
+
+    def test_the_first_page_is_always_sent(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(pdfium_helper, "MAX_ANSWER_PIXELS", 10)
+        reply, _parts = pdfium_helper.answer(
+            {"op": "pictures", "pages": 4, "scale": 1.0}, make_pages([letters(3)] * 4)
+        )
+        assert len(reply["shapes"]) == 1
+
+    @pytest.mark.parametrize(
+        "size", [(0.0, 792.0), (612.0, -1.0), (math.nan, 792.0), (math.inf, 1.0)]
+    )
+    def test_a_page_with_no_size_is_not_drawn(self, size: tuple[float, float]) -> None:
+        class Page:
+            def get_width(self) -> float:
+                return size[0]
+
+            def get_height(self) -> float:
+                return size[1]
+
+        with pytest.raises(ValueError, match="no size"):
+            pdfium_helper._scale(Page(), 3.0, 0.0)
+
+    def test_an_address_longer_than_any_is_left_out_and_not_cut_short(self) -> None:
+        long_address = "https://example.org/" + "a" * 3000
+        reply, _parts = pdfium_helper.answer(
+            {"op": "links", "pages": 1, "most": 20},
+            make_pdf_with_link(NPTEL_CERTIFICATE_TEXT, long_address),
+        )
+        assert reply["addresses"] == []
+
+    def test_something_the_helper_does_not_do_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="nothing this helper does"):
+            pdfium_helper.answer({"op": "run"}, make_scan())
+
+
+# --------------------------------------------------------------------------
+# What happens when a helper goes wrong
+# --------------------------------------------------------------------------
+
+
+class TestAHelperThatGoesWrong:
+    @pytest.fixture(autouse=True)
+    def count_from_here(self, stand_in: None) -> None:
+        self.started_before = helper_counts()["started"]
+
+    def started(self) -> int:
+        return helper_counts()["started"] - self.started_before
+
+    def test_the_stand_in_draws_like_the_real_one_on_an_ordinary_file(self) -> None:
+        assert len(page_pictures(make_scan(), 1, 1.0)) == 1
+
+    def test_one_that_takes_too_long_is_stopped_at_the_clock(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PDFIUM_HELPER_SECONDS", "1")
+        began = time.perf_counter()
+        with pytest.raises(HelperStopped, match="no answer"):
+            page_pictures(marked(b"SLOW"), 1, 1.0)
+        assert time.perf_counter() - began < 15
+        assert pdfium_guard._HELPER._process is None
+
+    def test_the_file_it_was_stopped_on_is_not_given_to_it_again(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A held page is read every time its nomination is opened. Once is enough."""
+        monkeypatch.setenv("PDFIUM_HELPER_SECONDS", "1")
+        with pytest.raises(HelperStopped):
+            page_pictures(marked(b"SLOW"), 1, 1.0)
+        began = time.perf_counter()
+        with pytest.raises(HelperStopped, match="before"):
+            page_pictures(marked(b"SLOW"), 1, 1.0)
+        assert time.perf_counter() - began < 0.5
+        assert self.started() == 1
+
+    def test_the_next_file_is_drawn_by_a_new_one(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("PDFIUM_HELPER_SECONDS", "1")
+        with pytest.raises(HelperStopped):
+            page_pictures(marked(b"SLOW"), 1, 1.0)
+        assert len(page_pictures(make_scan(), 1, 1.0)) == 1
+        assert self.started() == 2
+
+    def test_every_reader_takes_a_stopped_helper_as_nothing_to_draw(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No reader raises, and none reports anything about the document."""
+        monkeypatch.setenv("PDFIUM_HELPER_SECONDS", "1")
+        monkeypatch.setattr(ocr, "available", lambda: True)
+        slow = marked(b"SLOW")
+        assert ocr.read_scanned_pdf(slow) == ("", 0.0, 0)
+        assert ocr.read_enlarged(slow, "pdf") is None
+        assert links.read_link_annotations(slow, "pdf") == ()
+        assert features._render(slow, "pdf") is None
+        assert qr.read_codes(slow, "pdf") == qr.Codes((), (), ())
+        assert self.started() == 1  # stopped once; the other four readers did not start another
+
+    def test_one_that_ends_is_tried_once_more_before_the_file_is_blamed(self) -> None:
+        """A process can be ended by something other than the file in its hand."""
+        with pytest.raises(HelperStopped, match="exit code 7"):
+            page_pictures(marked(b"EXIT"), 1, 1.0)
+        assert self.started() == 2
+        with pytest.raises(HelperStopped, match="before"):
+            page_pictures(marked(b"EXIT"), 1, 1.0)
+        assert self.started() == 2
+
+    def test_a_file_is_not_blamed_for_a_helper_that_was_already_gone(self) -> None:
+        page_pictures(make_scan(), 1, 1.0)
+        pdfium_guard._HELPER._process.kill()
+        pdfium_guard._HELPER._process.wait(timeout=10)
+        assert len(page_pictures(make_pages([letters(4)]), 1, 1.0)) == 1
+        assert not pdfium_guard._STOPPED_ON
+
+    @pytest.mark.parametrize("mark", [b"NOISE", b"HUGE"])
+    def test_an_answer_that_is_not_a_frame_ends_it(self, mark: bytes) -> None:
+        with pytest.raises(HelperStopped):
+            page_pictures(marked(mark), 1, 1.0)
+        assert pdfium_guard._HELPER._process is None
+        assert len(page_pictures(make_scan(), 1, 1.0)) == 1
+
+    def test_a_picture_that_is_not_the_size_it_claims_is_not_believed(self) -> None:
+        """Ten by ten pixels, three bytes sent: the helper is stopped, not the reader fooled."""
+        with pytest.raises(HelperStopped, match="not what was asked for"):
+            page_pictures(marked(b"SHAPE"), 1, 1.0)
+        assert pdfium_guard._HELPER._process is None
+
+    def test_it_is_started_with_none_of_the_servers_secrets(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CERTVIEW_IMAP_PASSWORD", "not for a program that reads uploads")
+        assert os.environ.get("PORTAL_SECRET_KEY")
+        with PDFIUM:
+            reply, _parts = pdfium_guard._HELPER.ask({"op": "pictures"}, marked(b"NAMES"), 20.0)
+        names = set(reply["names"])
+        assert "PORTAL_SECRET_KEY" not in names and "CERTVIEW_IMAP_PASSWORD" not in names
+        allowed = {name.upper() for name in pdfium_guard._PASSED_ON}
+        assert {name.upper() for name in names} <= allowed
+
+    @pytest.mark.skipif(not WINDOWS, reason="the memory limit is a Windows job; see process_limits")
+    def test_one_that_takes_more_memory_than_it_may_is_ended(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Half a gigabyte asked for under a limit of two hundred megabytes."""
+        monkeypatch.setenv("PDFIUM_HELPER_MEMORY_MB", "200")
+        with pytest.raises(HelperStopped):
+            page_pictures(marked(b"GRAB"), 1, 1.0)
+        assert len(page_pictures(make_scan(), 1, 1.0)) == 1
+
+
+class TestAHelperThatNeverStarts:
+    def test_it_is_given_up_on_and_said_so(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        script = tmp_path / "silent.py"
+        script.write_text("import time\ntime.sleep(600)\n", encoding="utf-8")
+        monkeypatch.setattr(pdfium_guard, "_command", lambda: [PYTHON, "-I", str(script)])
+        monkeypatch.setattr(pdfium_guard, "START_SECONDS", 1.5)
+        with pytest.raises(HelperUnavailable):
+            page_pictures(make_scan(), 1, 1.0)
+        assert pdfium_guard._HELPER._process is None
+        # The file is not blamed for a helper that never was.
+        assert not pdfium_guard._STOPPED_ON
+
+    def test_a_program_that_cannot_be_found_is_the_same(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        missing = str(tmp_path / "no-such-python.exe")
+        monkeypatch.setattr(pdfium_guard, "_command", lambda: [missing, "-I", "helper.py"])
+        with pytest.raises(HelperUnavailable):
+            page_pictures(make_scan(), 1, 1.0)
+        assert links.read_link_annotations(make_scan(), "pdf") == ()
+
+
+class TestRealPDFiumUnderTheLimits:
+    @pytest.mark.skipif(not WINDOWS, reason="the memory limit is a Windows job; see process_limits")
+    def test_forms_that_draw_forms_end_the_helper_and_nothing_else(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Five forms, each drawing the next ten times: 2 KB of file, 100,000 drawings.
+
+        Measured on 13 November 2026: PDFium reached 588 MB in under half a second
+        on this file and had not finished. Under a limit of 300 MB it is ended,
+        the file is remembered, and the next file is drawn.
+        """
+        monkeypatch.setenv("PDFIUM_HELPER_MEMORY_MB", "300")
+        forms = {f"F{level}": f"/F{level + 1} Do ".encode() * 10 for level in range(1, 5)}
+        forms["F5"] = letters(1)
+        nested = make_pages([b"/F1 Do " * 10], forms=forms)
+        assert len(nested) < 3000
+        with pytest.raises(HelperStopped):
+            page_pictures(nested, 1, 1.0)
+        with pytest.raises(HelperStopped, match="before"):
+            page_pictures(nested, 1, 1.0)
+        assert len(page_pictures(make_scan(), 1, 1.0)) == 1
+
+
+# --------------------------------------------------------------------------
+# Inside the server, when the helper is switched off
+# --------------------------------------------------------------------------
+
+
+class TestWithTheHelperSwitchedOff:
+    @pytest.mark.parametrize("value", ["0", "off", "inline", "no", " OFF "])
+    def test_pdfium_draws_in_this_process_and_no_helper_is_started(
+        self, value: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PDFIUM_HELPER", value)
+        before = helper_counts()["started"]
+        assert not pdfium_guard.in_a_process()
+        inside = page_pictures(make_pdf(NPTEL_CERTIFICATE_TEXT), 1, 2.0)
+        assert helper_counts()["started"] == before
+        monkeypatch.delenv("PDFIUM_HELPER")
+        assert [p.tobytes() for p in page_pictures(make_pdf(NPTEL_CERTIFICATE_TEXT), 1, 2.0)] == [
+            p.tobytes() for p in inside
+        ]
+
+    @pytest.mark.parametrize("value", ["", "1", "on", "process"])
+    def test_anything_else_uses_the_helper(
+        self, value: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PDFIUM_HELPER", value)
+        assert pdfium_guard.in_a_process()
+
+
+# --------------------------------------------------------------------------
+# How it is started
+# --------------------------------------------------------------------------
+
+
+class TestTheCommand:
+    def test_python_is_started_in_isolated_mode_on_the_helper_file(self) -> None:
+        command = pdfium_guard._command()
+        assert command[1] == "-I"
+        assert Path(command[2]) == pdfium_guard.HELPER_FILE
+        assert Path(command[0]).is_file()
+
+    @pytest.mark.skipif(not WINDOWS, reason="a virtual environment's launcher is a Windows matter")
+    def test_on_windows_it_is_the_real_interpreter_and_not_the_launcher(self) -> None:
+        """A launcher starts the interpreter as a second process, outside the limit of one."""
+        assert Path(pdfium_guard._command()[0]) == Path(sys._base_executable)
+
+    def test_the_folders_named_hold_pdfium_and_pillow(self) -> None:
+        command = pdfium_guard._command()
+        folders = [
+            Path(value)
+            for name, value in zip(command, command[1:], strict=False)
+            if name == "--site"
+        ]
+        assert folders
+        assert any((folder / "pypdfium2").is_dir() for folder in folders)
+        assert any((folder / "PIL").is_dir() for folder in folders)
+
+    def test_the_helper_imports_nothing_of_this_project(self) -> None:
+        source = pdfium_guard.HELPER_FILE.read_text(encoding="utf-8")
+        assert "from src" not in source and "import src" not in source
+
+    def test_the_server_side_does_not_import_pdfium(self) -> None:
+        guard = Path(pdfium_guard.__file__).read_text(encoding="utf-8")
+        assert "import pypdfium2" not in guard
+
+    def test_the_helper_file_runs_alone_and_says_it_is_ready(self) -> None:
+        """Started as the server starts it, with nothing but its own file and the folders named."""
+        process = subprocess.Popen(
+            pdfium_guard._command(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env={name: os.environ[name] for name in pdfium_guard._PASSED_ON if name in os.environ},
+        )
+        try:
+            header, parts = read_frame(process.stdout, MEGABYTE)
+            assert header["ready"] is True and header["pid"] == process.pid and parts == []
+            write_frame(process.stdin, {"op": "pictures", "pages": 1, "scale": 1.0}, [make_scan()])
+            header, parts = read_frame(process.stdout, 16 * MEGABYTE)
+            assert header["ok"] is True and header["shapes"] == [[612, 792]]
+            process.stdin.close()
+            assert process.wait(timeout=20) == 0  # its input closing is how it is told to leave
+        finally:
+            process.kill()
+            process.stdout.close()
+
+
+# --------------------------------------------------------------------------
+# The limit set from outside (Windows)
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(
+    not WINDOWS, reason="a job is a Windows object; elsewhere the helper limits itself"
+)
+class TestTheJob:
+    def child(self, program: str) -> subprocess.Popen:
+        return subprocess.Popen(
+            [PYTHON, "-I", "-c", program],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+
+    def test_the_structure_is_the_size_the_system_expects(self) -> None:
+        import ctypes
+
+        if ctypes.sizeof(ctypes.c_void_p) == 8:
+            assert ctypes.sizeof(process_limits._limits_structure()) == 144
+
+    def test_memory_past_the_limit_is_refused(self) -> None:
+        """The child waits to be told before it asks, so the limit is in place when it does."""
+        child = self.child(
+            "import sys\nsys.stdin.readline()\n"
+            "held = bytearray(500 * 2**20)\nprint('held', flush=True)\n"
+        )
+        job = process_limits.confine(child.pid, 200 * MEGABYTE)
+        try:
+            assert job
+            output, _ = child.communicate(b"go\n", timeout=30)
+            assert b"held" not in output
+            assert child.returncode != 0
+        finally:
+            process_limits.release(job)
+
+    def test_inside_the_limit_nothing_changes(self) -> None:
+        child = self.child(
+            "import sys\nsys.stdin.readline()\n"
+            "held = bytearray(50 * 2**20)\nprint('held', flush=True)\n"
+        )
+        job = process_limits.confine(child.pid, 200 * MEGABYTE)
+        try:
+            output, _ = child.communicate(b"go\n", timeout=30)
+            assert b"held" in output and child.returncode == 0
+        finally:
+            process_limits.release(job)
+
+    def test_it_may_not_start_another_program(self) -> None:
+        child = self.child(
+            "import subprocess, sys\n"
+            "sys.stdin.readline()\n"
+            "try:\n"
+            "    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
+            "    print('started another', flush=True)\n"
+            "except Exception:\n"
+            "    print('refused', flush=True)\n"
+        )
+        job = process_limits.confine(child.pid, 200 * MEGABYTE)
+        try:
+            output, _ = child.communicate(b"go\n", timeout=30)
+            assert b"refused" in output and b"started another" not in output
+        finally:
+            process_limits.release(job)
+
+    def test_letting_go_of_the_job_ends_what_is_in_it(self) -> None:
+        """The server holds the only handle. When the server goes, so does its helper."""
+        child = self.child("import time\ntime.sleep(600)\n")
+        job = process_limits.confine(child.pid, 200 * MEGABYTE)
+        assert child.poll() is None
+        process_limits.release(job)
+        assert child.wait(timeout=20) is not None
+        child.stdin.close()
+        child.stdout.close()
+
+    def test_the_helper_runs_inside_one(self) -> None:
+        page_pictures(make_scan(), 1, 1.0)
+        assert pdfium_guard._HELPER._job

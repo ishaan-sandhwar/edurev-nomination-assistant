@@ -33,7 +33,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
-from src.extraction.pdfium_guard import PDFIUM, open_document
+from src.extraction.pdfium_guard import first_page_gray
 from src.extraction.security import open_image
 
 logger = logging.getLogger(__name__)
@@ -108,19 +108,12 @@ def _render(data: bytes, kind: str):
         return None
 
     try:
-        # One thread inside PDFium at a time (src/extraction/pdfium_guard.py); astype
-        # copies the pixels out before the document closes.
-        with PDFIUM:
-            document = open_document(data)
-            try:
-                if len(document) == 0:
-                    return None
-                page = document[0]
-                scale = RENDER_EDGE / max(page.get_width(), page.get_height(), 1)
-                bitmap = page.render(scale=scale, grayscale=True)
-                return bitmap.to_numpy().astype("float32").squeeze() / 255.0
-            finally:
-                document.close()
+        # Drawn by PDFium in the PDF helper, in grey, its longer side RENDER_EDGE
+        # pixels (src/extraction/pdfium_guard.py).
+        page = first_page_gray(data, RENDER_EDGE)
+        if page is None:
+            return None
+        return numpy.asarray(page).astype("float32") / 255.0
     except Exception as error:  # noqa: BLE001 - a parser failure means no profile
         logger.info("No profile for a PDF: %s", type(error).__name__)
         return None
