@@ -16,7 +16,7 @@ joblib>=1.4               # checkpoint serialisation. Arrives with scikit-learn;
 pdfplumber>=0.11          # text layer of a digital PDF
 pillow>=13.0              # 12.3 carried 40 published advisories, several in decoders an
                           # upload reaches (25 October 2026); see security.open_image
-rapidocr-onnxruntime>=1.3 # scans, read locally on CPU - no API key, no network
+rapidocr-onnxruntime>=1.2.3 # scans, read locally on CPU - no API key, no network
 opencv-python>=4.9        # QR decoding. Arrives with rapidocr; named here because
                           # src/extraction/qr.py depends on it directly, and an
                           # indirect dependency is one somebody may drop.
