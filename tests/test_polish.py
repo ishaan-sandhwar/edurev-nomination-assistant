@@ -732,3 +732,71 @@ class TestTheRuleAtTheApi:
         assert body["english"] == "kuch to likha hai"
         assert body["rewritten"] is False
         assert body["error"]
+
+
+class TestStatefulModels:
+    """A model that refuses prompt lookup still answers.
+
+    Qwen3.5 carries a recurrent state in its gated-delta layers, and transformers
+    refuses assisted generation - which prompt lookup is - for such a model. On the
+    college JupyterHub (19 November 2026) Qwen3.5-9B raised on every rewrite.
+    """
+
+    REFUSAL = (
+        "assisted generation is not supported with stateful models, "
+        "such as Qwen3_5ForCausalLM"
+    )
+
+    class _StatefulModel:
+        """Refuses prompt lookup the way transformers does, and records each call."""
+
+        def __init__(self) -> None:
+            self.calls: list[dict] = []
+
+        def generate(self, **settings):
+            self.calls.append(settings)
+            if "prompt_lookup_num_tokens" in settings:
+                raise ValueError(TestStatefulModels.REFUSAL)
+            return "decoded"
+
+    def _polisher(self) -> local_polish.LocalPolisher:
+        polisher = local_polish.LocalPolisher.__new__(local_polish.LocalPolisher)
+        polisher.model_name = "Qwen/Qwen3.5-9B"
+        polisher._model = self._StatefulModel()
+        polisher._tokenizer = SimpleNamespace(eos_token_id=0)
+        polisher._budget_for = lambda prompt: 64
+        polisher._stop_at_one_object = lambda prompt_length: None
+        return polisher
+
+    def test_a_refusal_is_decoded_plainly_and_remembered(self) -> None:
+        polisher = self._polisher()
+
+        assert polisher._generate({"input_ids": [1]}, "note", 1) == "decoded"
+        assert polisher._generate({"input_ids": [1]}, "note", 1) == "decoded"
+
+        calls = polisher._model.calls
+        assert len(calls) == 3
+        assert "prompt_lookup_num_tokens" in calls[0]
+        assert all("prompt_lookup_num_tokens" not in call for call in calls[1:])
+        assert polisher._lookup is False
+
+    def test_a_model_that_accepts_lookup_keeps_it(self) -> None:
+        polisher = self._polisher()
+        polisher._model = SimpleNamespace(calls=[])
+        polisher._model.generate = lambda **settings: polisher._model.calls.append(settings) or "ok"
+
+        polisher._generate({"input_ids": [1]}, "note", 1)
+
+        assert polisher._model.calls[0]["prompt_lookup_num_tokens"] == local_polish._LOOKUP_TOKENS
+        assert polisher._lookup is True
+
+    def test_any_other_error_still_raises(self) -> None:
+        polisher = self._polisher()
+
+        def broken(**settings):
+            raise ValueError("input_ids is empty")
+
+        polisher._model = SimpleNamespace(generate=broken)
+        with pytest.raises(ValueError, match="input_ids is empty"):
+            polisher._generate({"input_ids": [1]}, "note", 1)
+        assert polisher._lookup is True

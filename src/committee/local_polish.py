@@ -22,6 +22,8 @@ import os
 import re
 import threading
 import time
+from collections.abc import Mapping
+from typing import Any
 
 # The shared reply shape and its tolerant parser: small models often fence their JSON.
 from ..extraction.providers import ProviderReply, _loads
@@ -233,6 +235,9 @@ class LocalPolisher:
     may never come.
     """
 
+    # Prompt lookup until the model shows it cannot take it (see ``_generate``).
+    _lookup = True
+
     def __init__(self, model_name: str | None = None, four_bit: bool | None = None) -> None:
         choice = local_model_choice()
         self.model_name = model_name or choice.model
@@ -312,6 +317,12 @@ class LocalPolisher:
             self._tokenizer.pad_token = self._tokenizer.eos_token
 
         self._model.eval()
+        if getattr(self._model, "_is_stateful", False):
+            logger.info(
+                "%s keeps a state between steps, so it decodes without prompt lookup.",
+                self.model_name,
+            )
+            self._lookup = False
 
     def respond(
         self,
@@ -351,14 +362,7 @@ class LocalPolisher:
 
         started = time.perf_counter()
         with torch.no_grad():
-            generated = self._model.generate(
-                **inputs,
-                max_new_tokens=self._budget_for(prompt),
-                do_sample=False,  # the same note should rewrite the same way twice
-                prompt_lookup_num_tokens=_LOOKUP_TOKENS,
-                pad_token_id=self._tokenizer.eos_token_id,
-                stopping_criteria=self._stop_at_one_object(prompt_length),
-            )
+            generated = self._generate(inputs, prompt, prompt_length)
 
         completion = generated[0][prompt_length:]
         logger.info(
@@ -378,6 +382,43 @@ class LocalPolisher:
             # produces this - and the same request often parses on a second attempt.
             return ProviderReply(tokens=tokens, error="the reply did not match the schema")
         return ProviderReply(payload=parsed, tokens=tokens)
+
+    def _generate(self, inputs: Mapping[str, Any], prompt: str, prompt_length: int) -> Any:
+        """Greedy decoding, with prompt lookup wherever the model accepts it.
+
+        Prompt lookup is assisted generation, and transformers refuses assisted
+        generation for a stateful model - one whose layers carry a recurrent state,
+        such as the gated-delta layers of Qwen3.5. Asked anyway, ``generate`` raises
+        before producing a token: Qwen3.5-9B did on every rewrite on the college
+        JupyterHub (19 November 2026). So the refusal is remembered and the request
+        is decoded plainly, which under greedy decoding gives the same text.
+        """
+
+        def settings() -> dict[str, Any]:
+            # Built for each attempt, so a refused attempt leaves nothing behind
+            # in the stopping check.
+            return {
+                "max_new_tokens": self._budget_for(prompt),
+                "do_sample": False,  # the same note should rewrite the same way twice
+                "pad_token_id": self._tokenizer.eos_token_id,
+                "stopping_criteria": self._stop_at_one_object(prompt_length),
+            }
+
+        if self._lookup:
+            try:
+                return self._model.generate(
+                    **inputs, prompt_lookup_num_tokens=_LOOKUP_TOKENS, **settings()
+                )
+            except ValueError as error:
+                if "assisted generation" not in str(error):
+                    raise
+                logger.info(
+                    "%s refuses prompt lookup (%s); decoding without it from now on.",
+                    self.model_name,
+                    error,
+                )
+                self._lookup = False
+        return self._model.generate(**inputs, **settings())
 
     def _budget_for(self, prompt: str) -> int:
         """How many tokens this particular note could need, never more than the cap.

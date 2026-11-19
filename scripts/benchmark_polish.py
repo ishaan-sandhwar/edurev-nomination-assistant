@@ -134,7 +134,15 @@ def main() -> None:
         print(f"--- {label} note ({len(note)} chars) ---")
         reference: str | None = None
         for width in arguments.widths:
-            reply, tokens, elapsed = _generate(polisher, note, width)
+            try:
+                reply, tokens, elapsed = _generate(polisher, note, width)
+            except ValueError as error:
+                # A stateful model (Qwen3.5's gated-delta layers) refuses assisted
+                # generation, which prompt lookup is. Say so and keep measuring.
+                if width == 0 or "assisted generation" not in str(error):
+                    raise
+                print(f"  {'lookup=' + str(width):<18} not supported by this model")
+                continue
             rate = tokens / elapsed if elapsed else 0.0
             if width == 0:
                 baselines[label] = rate
