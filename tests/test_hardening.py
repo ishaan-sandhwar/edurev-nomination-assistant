@@ -636,6 +636,32 @@ class TestHostNames:
         assert not hardening.host_allowed("tunnel.example.attacker.com")
         assert not hardening.host_allowed("8.8.8.8")
 
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            "https://words-like-these.trycloudflare.com",
+            "https://words-like-these.trycloudflare.com/",
+            "HTTPS://Words-Like-These.trycloudflare.com/sign-in",
+            "words-like-these.trycloudflare.com:443",
+        ],
+    )
+    def test_a_pasted_link_names_its_host(
+        self, entry: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # cloudflared prints a link; pasted as it was, it refused every request.
+        monkeypatch.setenv("PORTAL_ALLOWED_HOSTS", entry)
+        assert hardening.host_allowed("words-like-these.trycloudflare.com")
+        assert not hardening.host_allowed("other-words.trycloudflare.com")
+
+    def test_a_request_through_a_tunnel_named_by_its_link_is_answered(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PORTAL_ALLOWED_HOSTS", "https://words-like-these.trycloudflare.com/")
+        response = client.get(
+            "/api/health", headers={"Host": "words-like-these.trycloudflare.com"}
+        )
+        assert response.status_code == 200
+
 
 class TestResponseHeaders:
     def test_an_api_answer_is_not_cached_sniffed_or_framed(self, client: TestClient) -> None:

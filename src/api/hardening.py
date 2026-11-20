@@ -141,10 +141,23 @@ def _host_of(value: str) -> str:
     return value
 
 
+def _host_entry(entry: str) -> str:
+    """One PORTAL_ALLOWED_HOSTS entry as a bare host name, lower-cased."""
+    # cloudflared prints its address as a link. Pasted as it is
+    # (https://name.trycloudflare.com/), the entry never equals the bare name a
+    # request carries, and every request through the tunnel was refused - so the
+    # scheme, the path and the port are dropped here.
+    entry = entry.strip()
+    if "://" in entry:
+        entry = entry.split("://", 1)[1]
+    return _host_of(entry.split("/", 1)[0])
+
+
 def _configured_hosts() -> tuple[str, ...]:
-    """PORTAL_ALLOWED_HOSTS as a tuple of lower-cased names; '*.x' matches subdomains."""
+    """PORTAL_ALLOWED_HOSTS as a tuple of bare lower-cased names; '*.x' matches subdomains."""
     raw = os.environ.get(ALLOWED_HOSTS_ENV, "")
-    return tuple(item.strip().lower() for item in raw.split(",") if item.strip())
+    names = (_host_entry(item) for item in raw.split(","))
+    return tuple(name for name in names if name)
 
 
 def host_allowed(host: str) -> bool:

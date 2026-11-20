@@ -252,7 +252,7 @@ python scripts/serve.py --tls --red-team                 # https://<laptop-ip>:8
 | `PORTAL_SECRET_KEY` | a file | Hex, ≥ 32 bytes. Otherwise `outputs/secrets/server.key` is written once |
 | `PORTAL_SESSION_IDLE_MINUTES` / `PORTAL_SESSION_MAX_HOURS` | 60 / 12 | Session lifetime |
 | `PORTAL_RATE_LIMIT` / `PORTAL_RATE_LIMIT_SCALE` | on / 1 | Rate limits; scale for a room behind one address |
-| `PORTAL_ALLOWED_HOSTS` | local only | Extra host names; `*.example.org` matches subdomains |
+| `PORTAL_ALLOWED_HOSTS` | local only | Extra host names; `*.example.org` matches subdomains; a pasted link counts as its host |
 | `PORTAL_FORWARDED_HEADER` | none | Client-address header, trusted only from this machine |
 | `PORTAL_CORS_ORIGINS` | none | Extra browser origins for the dev frontend |
 | `PORTAL_API_DOCS` | off | `/docs`, `/redoc`, `/openapi.json` |
