@@ -645,3 +645,75 @@ class TestAddressReadFromTheDocument:
             qr_urls=("https://anything.example/x",),
         )
         assert result.link is None
+
+
+class TestAReSigningNetwork:
+    """The college firewall re-signs some connections (src/verification/network.py).
+
+    A re-signed handshake is tried again on a fresh connection. When every try is
+    re-signed, the reviewer reads that, and nothing is cached.
+    """
+
+    class Reply:
+        """The parts of an httpx response the live check reads."""
+
+        def __init__(self, url: str) -> None:
+            self.status_code = 200
+            self.url = url
+            self.is_success = True
+            self.headers: dict[str, str] = {}
+
+    def checked(self, monkeypatch: pytest.MonkeyPatch, tmp_path, failures: int):
+        import ssl
+
+        import httpx
+
+        monkeypatch.setenv(live.LIVE_CHECK_ENV, "1")
+        monkeypatch.setattr(live, "CACHE_DIR", tmp_path / "cache")
+        calls: list[str] = []
+        reply = self.Reply
+
+        def re_signed() -> httpx.ConnectError:
+            tls = ssl.SSLCertVerificationError(
+                1, "certificate verify failed: self-signed certificate in certificate chain"
+            )
+            tls.verify_code = 19
+            error = httpx.ConnectError(str(tls))
+            error.__cause__ = tls
+            return error
+
+        class Client:
+            def __init__(self, **_: object) -> None: ...
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_: object) -> None: ...
+
+            def get(self, url: str):
+                calls.append(url)
+                if len(calls) <= failures:
+                    raise re_signed()
+                return reply(url)
+
+        monkeypatch.setattr("httpx.Client", Client)
+        return live.check(verify_extraction(make_extraction())), calls
+
+    def test_a_re_signed_try_still_gets_the_answer(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path
+    ) -> None:
+        result, calls = self.checked(monkeypatch, tmp_path, failures=2)
+        assert result.outcome is CheckOutcome.ANSWERED
+        assert len(calls) == 3
+
+    def test_every_try_re_signed_is_named_and_not_cached(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path
+    ) -> None:
+        from src.verification.network import BLOCKED_MESSAGE, RETRIES
+
+        result, calls = self.checked(monkeypatch, tmp_path, failures=99)
+        assert result.outcome is CheckOutcome.UNREACHABLE
+        assert BLOCKED_MESSAGE in result.lines()
+        assert CheckOutcome.UNREACHABLE.message not in result.lines()
+        assert len(calls) == RETRIES + 1
+        assert not (tmp_path / "cache").exists()

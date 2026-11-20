@@ -25,6 +25,7 @@ from src.browser_slots import browser_slot
 from src.discovery.recipe import DiscoveredRecipe, RecipeKind
 from src.discovery.safety import host_of, on_domain, registrable_domain
 from src.discovery.synthesize import OTHER_WAY_IN, QUOTABLE, REVEAL_WORDS, has_identifier_field
+from src.verification.network import retried_async
 
 logger = logging.getLogger(__name__)
 
@@ -331,10 +332,12 @@ class PlaywrightPortalBrowser:
                         page.on("request", opened)
                         page.on("requestfinished", closed)
                         page.on("requestfailed", closed)
-                        await page.goto(
-                            recipe.portal_url,
-                            wait_until="domcontentloaded",
-                            timeout=PAGE_TIMEOUT_MS,
+                        await retried_async(
+                            lambda: page.goto(
+                                recipe.portal_url,
+                                wait_until="domcontentloaded",
+                                timeout=PAGE_TIMEOUT_MS,
+                            )
                         )
                         await self._settle(page)
                         before = await page.inner_text("body")
@@ -391,7 +394,11 @@ class PlaywrightPortalBrowser:
                 browser = await driver.chromium.launch(headless=True)
                 try:
                     page = await self._guarded_page(browser, domain)
-                    await page.goto(url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS)
+                    await retried_async(
+                        lambda: page.goto(
+                            url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS
+                        )
+                    )
                     await self._settle(page)
                     has_password = await page.locator('input[type="password"]').count() > 0
                     lower_url = page.url.lower()
@@ -461,7 +468,11 @@ class PlaywrightPortalBrowser:
                     page.on("request", opened)
                     page.on("requestfinished", closed)
                     page.on("requestfailed", closed)
-                    await page.goto(start, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS)
+                    await retried_async(
+                        lambda: page.goto(
+                            start, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS
+                        )
+                    )
                     if recipe.kind is RecipeKind.FORM:
                         # A page built in a framework ignores what is typed before it
                         # has finished starting, so it is let settle first.

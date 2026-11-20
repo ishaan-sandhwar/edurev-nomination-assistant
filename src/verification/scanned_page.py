@@ -61,6 +61,7 @@ from src.verification.capture import (
     capture_enabled,
     names_the_holder,
 )
+from src.verification.network import retried_async
 from src.verification.schema import DocumentVerification, PageCapture
 from src.verification.signed_qr import (
     SignatureOutcome,
@@ -240,7 +241,11 @@ class PlaywrightScannerRenderer:
                     page.set_default_timeout(PAGE_TIMEOUT_MS)
                     await page.route("**/*", _request_gate(issuer))
                     await page.route_web_socket(lambda _: True, _socket_gate(issuer))
-                    await page.goto(issuer.verify_url, wait_until="load", timeout=PAGE_TIMEOUT_MS)
+                    await retried_async(
+                        lambda: page.goto(
+                            issuer.verify_url, wait_until="load", timeout=PAGE_TIMEOUT_MS
+                        )
+                    )
                     await page.get_by_text(route.button_text).first.click()
                     await page.wait_for_selector(route.result_selector, timeout=SCAN_WAIT_MS)
                     text = await _wait_for_record(page, candidate_name)

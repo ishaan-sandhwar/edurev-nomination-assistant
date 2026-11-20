@@ -63,6 +63,7 @@ from src.verification.issuers import (
     find,
     is_registered_domain,
 )
+from src.verification.network import BLOCKED_MESSAGE, NetworkResigned, retried
 from src.verification.redirects import follow_on_issuer_domains
 from src.verification.schema import (
     CheckOutcome,
@@ -389,16 +390,20 @@ def handle_public_url(
         session = requests.Session()
 
     try:
-        response, refused_hop = follow_on_issuer_domains(
-            lambda address: session.get(
-                address,
-                timeout=HTTP_TIMEOUT_SECONDS,
-                allow_redirects=False,
-                headers={"Accept": "text/html"},
-            ),
-            url,
-            issuer,
+        response, refused_hop = retried(
+            lambda: follow_on_issuer_domains(
+                lambda address: session.get(
+                    address,
+                    timeout=HTTP_TIMEOUT_SECONDS,
+                    allow_redirects=False,
+                    headers={"Accept": "text/html"},
+                ),
+                url,
+                issuer,
+            )
         )
+    except NetworkResigned:
+        return _with(result, CheckOutcome.UNREACHABLE, BLOCKED_MESSAGE, url=url)
     except Exception as error:  # noqa: BLE001 - every transport failure reads alike
         logger.warning("Issuer lookup failed for %s: %s", issuer.key, type(error).__name__)
         return _with(

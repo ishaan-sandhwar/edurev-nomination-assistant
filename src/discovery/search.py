@@ -25,6 +25,7 @@ from src.discovery.safety import (
     registrable_domain,
     resolve_addresses,
 )
+from src.verification.network import retried
 
 logger = logging.getLogger(__name__)
 
@@ -159,10 +160,12 @@ class DuckDuckGoHtmlSearch:
 
         client = self._client or httpx.Client(timeout=15.0)
         try:
-            response = client.post(
-                self.DUCKDUCKGO_URL,
-                data={"q": query},
-                headers={"User-Agent": self.USER_AGENT},
+            response = retried(
+                lambda: client.post(
+                    self.DUCKDUCKGO_URL,
+                    data={"q": query},
+                    headers={"User-Agent": self.USER_AGENT},
+                )
             )
             response.raise_for_status()
             return self._parse_html(response.text)
@@ -212,7 +215,7 @@ class DomainProberSearch:
             return False
         client = self._client or httpx.Client(timeout=5.0, follow_redirects=False)
         try:
-            resp = client.head(url)
+            resp = retried(lambda: client.head(url))
             return resp.is_success
         finally:
             if self._client is None:

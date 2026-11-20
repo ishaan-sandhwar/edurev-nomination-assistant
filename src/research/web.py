@@ -18,6 +18,7 @@ issuer, and failing those it says it found nothing. It never guesses.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ from typing import Protocol
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from src.discovery.safety import address_problem, host_of, registrable_domain
+from src.verification.network import retried
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +138,7 @@ def search(query: str, limit: int = 6) -> list[SearchResult]:
 
     try:
         with _client() as client:
-            response = client.post(SEARCH_URL, data={"q": query, "kl": "in-en"})
+            response = retried(lambda: client.post(SEARCH_URL, data={"q": query, "kl": "in-en"}))
     except Exception as error:  # network down, DNS, TLS - research simply finds nothing
         logger.info("Search failed: %s", type(error).__name__)
         return []
@@ -192,7 +194,14 @@ def fetch_text(url: str) -> PageText:
                 # Streamed, and read no further than the cap: a page that answers
                 # with a gigabyte is refused after two megabytes, not after the
                 # gigabyte has been held in memory.
-                with client.stream("GET", current) as response:
+                # Opened by hand rather than with client.stream() so that a handshake
+                # the network re-signed can be tried again (src/verification/network.py).
+                opened = retried(
+                    lambda current=current: client.send(
+                        client.build_request("GET", current), stream=True
+                    )
+                )
+                with contextlib.closing(opened) as response:
                     if response.is_redirect:
                         location = response.headers.get("location", "")
                         if not location:

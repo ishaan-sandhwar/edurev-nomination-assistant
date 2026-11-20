@@ -54,6 +54,7 @@ from src.browser_loop import with_a_browser_loop
 from src.browser_slots import browser_slot
 from src.extraction.schema import Extraction
 from src.verification.issuers import ISSUERS, Issuer, domain_of, is_registered_domain
+from src.verification.network import retried_async
 from src.verification.router import _page_names_the_holder as names_the_holder
 from src.verification.router import reads_as_the_record
 from src.verification.schema import (
@@ -258,7 +259,11 @@ class PlaywrightRecordRenderer:
                     page.set_default_timeout(PAGE_TIMEOUT_MS)
                     await page.route("**/*", _request_gate(issuer))
                     await page.route_web_socket(lambda _: True, _socket_gate(issuer))
-                    await page.goto(url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS)
+                    await retried_async(
+                        lambda: page.goto(
+                            url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS
+                        )
+                    )
                     text = await _wait_for_record(page, candidate_name)
 
                     if not is_registered_domain(page.url, issuer):

@@ -167,6 +167,33 @@ class TestFailuresStaySafe:
         _, detail = check_form(NPTEL, "NPTEL25CS01", "Ishaan Sandhwar", _page_names_the_holder)
         assert "not been run against a real credential" in detail
 
+    def test_a_form_the_network_re_signs_every_time_says_so(
+        self, gate_on, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The college firewall re-signs some connections (src/verification/network.py)."""
+        from contextlib import contextmanager
+
+        from src.verification.network import BLOCKED_MESSAGE, RETRIES
+
+        tries: list[str] = []
+
+        class Page:
+            def goto(self, url: str, **_: object) -> None:
+                tries.append(url)
+                raise RuntimeError(f"Page.goto: net::ERR_CERT_AUTHORITY_INVALID at {url}")
+
+        @contextmanager
+        def page(_issuer):
+            yield Page()
+
+        monkeypatch.setattr(browser, "_page", page)
+        outcome, detail = check_form(
+            NPTEL, "NPTEL25CS01", "Ishaan Sandhwar", _page_names_the_holder
+        )
+        assert outcome is CheckOutcome.UNREACHABLE
+        assert detail == BLOCKED_MESSAGE
+        assert len(tries) == RETRIES + 1
+
     def test_a_missing_identifier_is_not_typed_into_a_form(self, gate_on) -> None:
         outcome, detail = check_form(NPTEL, "", "Ishaan Sandhwar", _page_names_the_holder)
         assert outcome is CheckOutcome.NOT_ATTEMPTED

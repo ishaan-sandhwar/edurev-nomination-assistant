@@ -48,6 +48,7 @@ from src.browser_slots import browser_slot
 from src.discovery.safety import host_of, on_domain, registrable_domain
 from src.discovery.sandbox import control_identifier
 from src.extraction.schema import DocumentType, Extraction
+from src.verification.network import BLOCKED_ERROR, BLOCKED_MESSAGE, NetworkResigned, retried_async
 from src.verification.router import _page_names_the_holder as names_the_holder
 from src.verification.schema import (
     CheckOutcome,
@@ -139,13 +140,19 @@ class PlaywrightRenderer:
                             await route.abort()
 
                     await page.route("**/*", gate)
-                    await page.goto(url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS)
+                    await retried_async(
+                        lambda: page.goto(
+                            url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS
+                        )
+                    )
                     # A busy page is still a page.
                     with contextlib.suppress(Exception):
                         await page.wait_for_load_state("networkidle", timeout=SETTLE_TIMEOUT_MS)
                     return RenderedPage(url, page.url, await page.inner_text("body"))
                 finally:
                     await browser.close()
+        except NetworkResigned:
+            return RenderedPage(url, "", "", error=BLOCKED_ERROR)
         except Exception as error:  # noqa: BLE001 - every browser failure reads alike
             logger.warning("Credential page could not be rendered: %s", type(error).__name__)
             return RenderedPage(url, "", "", error="the credential page could not be rendered")
@@ -227,12 +234,13 @@ async def verify_simplilearn(
             reading = _reading(page, candidate_name)
             controls.append(reading)
             if reading["error"] or not reading["on_allowed_domain"]:
-                return _result(
-                    Status.UNREACHABLE,
-                    "A control page could not be rendered on Accredible's own domains, so the "
-                    "real certificate ID was not looked up.",
-                    controls=controls,
+                reason = (
+                    BLOCKED_MESSAGE
+                    if reading["error"] == BLOCKED_ERROR
+                    else "A control page could not be rendered on Accredible's own domains, "
+                    "so the real certificate ID was not looked up."
                 )
+                return _result(Status.UNREACHABLE, reason, controls=controls)
             if reading["names_holder"]:
                 return _result(
                     Status.ECHO_PORTAL_REJECTED,
@@ -254,12 +262,13 @@ async def verify_simplilearn(
     shared = {"controls": controls, "controls_reused": fresh, "real": real, "url": address}
 
     if real["error"] or not real["on_allowed_domain"]:
-        return _result(
-            Status.UNREACHABLE,
-            "The credential page could not be rendered on Accredible's own domains. That says "
-            "nothing about the document.",
-            **shared,
+        reason = (
+            BLOCKED_MESSAGE
+            if real["error"] == BLOCKED_ERROR
+            else "The credential page could not be rendered on Accredible's own domains. "
+            "That says nothing about the document."
         )
+        return _result(Status.UNREACHABLE, reason, **shared)
     if real["names_holder"] and real["names_issuer"]:
         return _result(
             Status.ISSUER_CONFIRMED,

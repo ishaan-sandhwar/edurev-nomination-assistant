@@ -35,6 +35,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from src.verification.issuers import BY_KEY, Issuer, find, is_registered_domain
+from src.verification.network import BLOCKED_MESSAGE, NetworkResigned, retried
 from src.verification.redirects import follow_on_issuer_domains
 from src.verification.schema import CheckOutcome, DocumentVerification, VerificationTier
 
@@ -137,7 +138,11 @@ def _fetch(url: str, issuer: Issuer) -> CheckOutcome:
             follow_redirects=False,
             headers={"User-Agent": "EduRev-Nomination-Assistant/verification-check"},
         ) as client:
-            response, refused_hop = follow_on_issuer_domains(client.get, url, issuer)
+            response, refused_hop = retried(
+                lambda: follow_on_issuer_domains(client.get, url, issuer)
+            )
+    except NetworkResigned:
+        raise
     except Exception as error:  # noqa: BLE001 - any transport failure reads the same
         logger.info("Verification website unreachable: %s", type(error).__name__)
         return CheckOutcome.UNREACHABLE
@@ -179,7 +184,11 @@ def check(result: DocumentVerification, force: bool = False) -> DocumentVerifica
     if cached is not None:
         return _applied(result, cached)
 
-    outcome = _fetch(result.link.url, issuer)
+    try:
+        outcome = _fetch(result.link.url, issuer)
+    except NetworkResigned:
+        # Not cached: the next check meets a different connection.
+        return replace(result, outcome=CheckOutcome.UNREACHABLE, outcome_detail=BLOCKED_MESSAGE)
     _write_cache(issuer.key, result.identifier, outcome)
     return _applied(result, outcome)
 

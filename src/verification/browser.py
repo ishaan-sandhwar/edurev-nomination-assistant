@@ -50,6 +50,7 @@ from typing import Any
 
 from src.browser_slots import BrowserBusy, browser_slot_sync
 from src.verification.issuers import Issuer, domain_of, is_registered_domain
+from src.verification.network import BLOCKED_MESSAGE, NetworkResigned, retried
 from src.verification.schema import CheckOutcome
 
 logger = logging.getLogger(__name__)
@@ -365,7 +366,11 @@ def _drive(
 
     try:
         with browser_slot_sync(), _page(issuer) as page:
-            page.goto(recipe.url, timeout=PAGE_TIMEOUT_MS, wait_until="domcontentloaded")
+            retried(
+                lambda: page.goto(
+                    recipe.url, timeout=PAGE_TIMEOUT_MS, wait_until="domcontentloaded"
+                )
+            )
 
             field = page.locator(recipe.identifier_field).first
             field.wait_for(state="visible", timeout=RESULT_TIMEOUT_MS)
@@ -399,6 +404,8 @@ def _drive(
             "server was already running as many checks as it runs at once. That says "
             "nothing about the document; checking again tries the form again.",
         )
+    except NetworkResigned:
+        return CheckOutcome.UNREACHABLE, BLOCKED_MESSAGE
     except Exception as error:  # noqa: BLE001 - every browser failure reads alike
         logger.warning("Form check failed for %s: %s", issuer.key, type(error).__name__)
         return (
