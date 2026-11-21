@@ -55,6 +55,15 @@ from tests.pdf_builder import (
 PROJECT = Path(__file__).resolve().parents[1]
 MEGABYTE = 1024 * 1024
 WINDOWS = os.name == "nt"
+# Off Windows the real helper lowers its own address-space limit
+# (pdfium_helper._limit_memory); the stand-in below does not, so only tests of the
+# real helper can count on a limit there.
+try:
+    import resource
+
+    LIMITS_ITSELF = not WINDOWS and hasattr(resource, "RLIMIT_AS")
+except ImportError:  # Windows has no resource module; its limit is the job
+    LIMITS_ITSELF = False
 
 # The real interpreter, not a virtual environment's launcher (pdfium_guard._command).
 PYTHON = getattr(sys, "_base_executable", None) or sys.executable
@@ -771,7 +780,9 @@ class TestStartedWithTheServer:
 
 
 class TestRealPDFiumUnderTheLimits:
-    @pytest.mark.skipif(not WINDOWS, reason="the memory limit is a Windows job; see process_limits")
+    @pytest.mark.skipif(
+        not (WINDOWS or LIMITS_ITSELF), reason="no memory limit this system can set"
+    )
     def test_forms_that_draw_forms_end_the_helper_and_nothing_else(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -779,7 +790,9 @@ class TestRealPDFiumUnderTheLimits:
 
         Measured on 13 November 2026: PDFium reached 588 MB in under half a second
         on this file and had not finished. Under a limit of 300 MB it is ended,
-        the file is remembered, and the next file is drawn.
+        the file is remembered, and the next file is drawn. On Linux (21 November,
+        WSL2, the same pypdfium2 5.13.0) the address-space limit ends it the same
+        way: PDFium aborts (exit code -6) and nothing else is touched.
         """
         monkeypatch.setenv("PDFIUM_HELPER_MEMORY_MB", "300")
         forms = {f"F{level}": f"/F{level + 1} Do ".encode() * 10 for level in range(1, 5)}
