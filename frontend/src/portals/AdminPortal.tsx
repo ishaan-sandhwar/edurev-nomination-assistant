@@ -53,6 +53,7 @@ import type {
   BenefitProvenance,
 } from "../api/types";
 import { useLatest } from "../usePoll";
+import { useBackStep } from "../backSteps";
 import "./Admin.css";
 
 const ALL = "__all__";
@@ -88,6 +89,8 @@ const EMPTY_FORM: BenefitInput = {
 
 export function AdminPortal({ subjectId }: { subjectId: string }) {
   const [section, setSection] = useState<Section>("catalogue");
+  // The browser's Back from any other section returns to the catalogue.
+  useBackStep(section !== "catalogue", () => setSection("catalogue"));
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [active, setActive] = useState<string>(ALL);
   const [benefits, setBenefits] = useState<Benefit[]>([]);

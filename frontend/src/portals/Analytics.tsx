@@ -46,6 +46,7 @@ import { OUTCOME_SEGMENTS, SIGN, days, percent, type Segment } from "../componen
 import { Overlay } from "../components/Overlay";
 import { Assistant } from "./Assistant";
 import { whenDay } from "./Shared";
+import { useBackStep } from "../backSteps";
 import "./Analytics.css";
 
 const START: AnalyticsFilters = { period: "all", categories: [], departments: [], outcomes: [] };
@@ -88,6 +89,8 @@ export function AnalyticsPortal({ embedded = false }: { embedded?: boolean }) {
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [section, setSection] = useState<Section>("overview");
+  // The browser's Back from any other section returns to the overview.
+  useBackStep(section !== "overview", () => setSection("overview"));
   const [summary, setSummary] = useState<Summary | null>(null);
   const [writing, setWriting] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);

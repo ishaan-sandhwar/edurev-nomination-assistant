@@ -12,6 +12,7 @@
  */
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useBackStep } from "../backSteps";
 import "./Overlay.css";
 
 export function Overlay({
@@ -38,6 +39,9 @@ export function Overlay({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  // The browser's Back closes a popup, as Close and Escape do. On a phone the back
+  // gesture is the usual way out of one.
+  useBackStep(open, onClose);
 
   useEffect(() => {
     const element = dialog.current;

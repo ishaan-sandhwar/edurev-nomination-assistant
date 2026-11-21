@@ -33,6 +33,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useBackStep } from "../backSteps";
 import { Overlay } from "../components/Overlay";
 import { CategoryFilter } from "../components/CategoryFilter";
 import type { CategoryCount } from "../components/CategoryFilter";
@@ -268,6 +269,13 @@ export function ReviewPortal({
     setOutcome(null);
     setDeciding(null);
   }
+
+  /* The browser's Back, a mouse's back button among them, does what "All
+     nominations" does. Stepping to the next nomination is not a step deeper, so
+     Back from any of them returns to the list. Back from another tab returns to
+     the queue. */
+  useBackStep(open !== null, closeOpen);
+  useBackStep(tab !== "queue", () => setTab("queue"));
 
   /* A hold still inside its deadline is waiting for the student, not for this
      desk; once the deadline passes it is this desk's to decide again

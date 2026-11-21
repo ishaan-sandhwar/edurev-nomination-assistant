@@ -92,6 +92,7 @@ import { SendCheck } from "../components/SendCheck";
 import { StudentStartHub } from "../components/StudentStartHub";
 import { documentTypeLabel } from "../plain";
 import { endedHoldsNotShown, rememberShown } from "../endedHolds";
+import { useBackStep } from "../backSteps";
 
 const RPL = "recognition_of_prior_learning";
 const GRADE_UP = "grade_upgradation";
@@ -227,6 +228,8 @@ export function StudentPortal({
   standing?: ProfileIn;
 }) {
   const [tab, setTab] = useState<Tab>("prepare");
+  // The browser's Back from "My nominations" returns to the claim being prepared.
+  useBackStep(tab !== "prepare", () => setTab("prepare"));
   const [profile, setProfile] = useState<ProfileIn>(standing ?? INITIAL_PROFILE);
   const [achievement, setAchievement] = useState<AchievementIn>(INITIAL_ACHIEVEMENT);
   /* The English the committee will read, and whether the student has said it
