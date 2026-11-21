@@ -40,14 +40,16 @@ body {
 
 /* The University's crest behind every page, barely there: it says whose portal
    this is without taking a row of the screen to say it. Behind the content,
-   never over it, and ignored by the pointer. */
+   never over it, and ignored by the pointer. Whole and in the middle of the
+   screen, at a middling size: in the corner at 420 pixels it ran off two edges
+   and filled most of a laptop screen's height. */
 body::before {
   content: "";
   position: fixed;
-  right: -60px;
-  bottom: -60px;
-  width: 420px;
-  height: 420px;
+  inset: 0;
+  margin: auto;
+  width: min(300px, 55vmin);
+  height: min(300px, 55vmin);
   background: url("../assets/lpu-crest-watermark.png") center / contain no-repeat;
   opacity: var(--watermark-opacity);
   pointer-events: none;
@@ -57,15 +59,6 @@ body::before {
 #root {
   position: relative;
   z-index: 1;
-}
-
-@media (max-width: 40rem) {
-  body::before {
-    width: 260px;
-    height: 260px;
-    right: -40px;
-    bottom: -40px;
-  }
 }
 
 :where(button, [role="tab"], a, input, select, textarea, summary):focus-visible {
