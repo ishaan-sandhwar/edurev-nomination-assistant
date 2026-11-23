@@ -51,10 +51,19 @@ const INCHARGE_STEP = 2;
 
 /* Which desk moved the nomination into "rejected": the Committee can reject
    before the Incharge ever sees it, and the stepper must not put that on the
-   Incharge's step. Read off the move itself, never guessed from the stage. */
-function rejectingStep(history: HistoryEntry[] | undefined): number {
-  const move = [...(history ?? [])].reverse().find((entry) => entry.to_stage === "rejected");
-  return move?.from_stage === "committee_review" ? COMMITTEE_STEP : INCHARGE_STEP;
+   Incharge's step. Read off the move itself, never guessed from the stage.
+
+   The entry's stage fields are labels for people ("With the Standing Committee"),
+   so they never equal a stage's value. Until 23 November 2026 they were compared
+   with one, matched nothing, and every rejection - the Committee's "Not
+   recommend" included - was put on the Category Incharge. The action and the
+   role are the server's own values, and the Committee rejecting from hold is
+   caught too. Null when no rejection is in the history: then no desk is named. */
+function rejectingStep(history: HistoryEntry[] | undefined): number | null {
+  const move = [...(history ?? [])].reverse().find((entry) => entry.action === "reject");
+  if (move?.actor_role === "committee") return COMMITTEE_STEP;
+  if (move?.actor_role === "incharge") return INCHARGE_STEP;
+  return null;
 }
 
 export function JourneyStepper({ stage, stageLabel, history }: StepperProps) {
@@ -62,6 +71,7 @@ export function JourneyStepper({ stage, stageLabel, history }: StepperProps) {
   let activeIndex = 0;
   let isRejected = false;
   let isReturned = false;
+  let rejectedAt: number | null = null;
   const isAccepted = stage === "accepted";
 
   if (stage === "committee_review") {
@@ -72,7 +82,8 @@ export function JourneyStepper({ stage, stageLabel, history }: StepperProps) {
     /* Every step done: the Category Incharge has decided. */
     activeIndex = STEPS.length;
   } else if (stage === "rejected") {
-    activeIndex = rejectingStep(history);
+    rejectedAt = rejectingStep(history);
+    activeIndex = rejectedAt ?? INCHARGE_STEP;
     isRejected = true;
   } else if (stage === "returned") {
     activeIndex = 0;
@@ -85,7 +96,12 @@ export function JourneyStepper({ stage, stageLabel, history }: StepperProps) {
     activeIndex = 0;
   }
 
-  const rejectedBy = activeIndex === COMMITTEE_STEP ? "the Standing Committee" : "the Category Incharge";
+  const rejectedBy =
+    rejectedAt === COMMITTEE_STEP
+      ? " by the Standing Committee"
+      : rejectedAt === INCHARGE_STEP
+        ? " by the Category Incharge"
+        : "";
 
   return (
     <div className="journey-stepper">
@@ -136,7 +152,7 @@ export function JourneyStepper({ stage, stageLabel, history }: StepperProps) {
 
       {(isReturned || isRejected) && (
         <div className={`journey-stepper__alert ${isReturned ? "journey-stepper__alert--warn" : "journey-stepper__alert--reject"}`}>
-          <span>{isReturned ? "Sent back to you for changes" : `Not accepted by ${rejectedBy}`}</span>
+          <span>{isReturned ? "Sent back to you for changes" : `Not accepted${rejectedBy}`}</span>
         </div>
       )}
       {stage === "on_hold" && (
