@@ -165,6 +165,7 @@ What a student could try against routing itself, and what happens (`tests/test_r
 | A student editing a held nomination after the deadline | Every edit route checks the hold (`check_editable`), in the same statement as the write |
 | A Category Incharge holding, so new pages skip the Committee | No transition for it in `ALLOWED` |
 | A held nomination escaping its desk | It keeps its assignment; a return to the Committee is not routed again |
+| Using "the student was told" to move or date a nomination, or to watch a student | `POST /api/nominations/{id}/hold-told` is student-only, owner-only (anyone else gets 404) and works only once the deadline has passed. It sets one column, in the write's own WHERE clause. It leaves the stage, `updated_at` and the history unchanged, and it is in the write rate bucket. Reviewers' answers do not include `told`. |
 
 ### Links, uploads and the model
 

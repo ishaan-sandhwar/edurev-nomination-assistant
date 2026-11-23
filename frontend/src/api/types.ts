@@ -496,6 +496,9 @@ export interface HoldInfo {
   ended: boolean;
   days_left: number;
   asked: string;
+  /* Whether the student has already been told this deadline passed, so the box that
+     says so opens once (endedHolds.ts). Sent to the student only. */
+  told?: boolean;
 }
 
 /* What another desk may be shown about a person: who they are and what they hold.

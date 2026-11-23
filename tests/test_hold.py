@@ -12,6 +12,7 @@ Asked for on 25 September 2026 and decided with the author:
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -174,9 +175,22 @@ class TestTheStudentAnswersIt:
         assert act(client, student, nomination, "submit").status_code == 200
 
 
+def told(client: TestClient, headers: dict[str, str], nomination: str) -> dict:
+    """The hold as this desk's own list shows it."""
+    rows = client.get("/api/nominations", headers=headers).json()["nominations"]
+    return next(row for row in rows if row["id"] == nomination)["hold"]
+
+
+def tell(client: TestClient, headers: dict[str, str], nomination: str) -> int:
+    """What the server answers when a portal says it showed the ended-hold box."""
+    return client.post(f"/api/nominations/{nomination}/hold-told", headers=headers).status_code
+
+
 class TestAfterTheDeadline:
-    def _expire(self, store: Store, nomination: str) -> None:
-        past = (datetime.now(UTC) - timedelta(hours=1)).isoformat(timespec="seconds")
+    def _expire(
+        self, store: Store, nomination: str, ago: timedelta = timedelta(hours=1)
+    ) -> None:
+        past = (datetime.now(UTC) - ago).isoformat(timespec="seconds")
         store.connection().execute(
             "UPDATE nominations SET hold_until = ? WHERE id = ?", (past, nomination)
         )
@@ -229,3 +243,95 @@ class TestAfterTheDeadline:
         rejected = act(client, hod, nomination, "reject", "Nothing was added in time.")
         assert rejected.status_code == 200 and rejected.json()["stage"] == "rejected"
         assert own_database.get(nomination).hold_until == ""
+
+
+class TestToldOnce:
+    """The box saying a hold's time is up opens once per deadline, wherever the student is.
+
+    Until 23 November 2026 the browser remembered it had been shown, and a browser
+    keeps such things per web address: every new link to the portal on the college
+    server showed it again, and so did a second browser, a private window or a phone.
+    """
+
+    _expire = TestAfterTheDeadline._expire
+
+    def test_told_once_and_every_later_sign_in_knows(self, client, own_database) -> None:
+        nomination, student, hod = submitted(client, own_database)
+        act(client, hod, nomination, "hold", "Add X", in_days(2))
+        self._expire(own_database, nomination)
+        before = own_database.get(nomination)
+        history = len(own_database.history(nomination))
+
+        assert told(client, student, nomination)["told"] is False
+        assert tell(client, student, nomination) == 204
+        # Another sign-in - a new link, a second browser, a phone - asks the same server.
+        again = sign_in(client, "student", "anon-hold")
+        assert told(client, again, nomination)["told"] is True
+        # Saying so twice changes nothing.
+        assert tell(client, again, nomination) == 204
+
+        # A note that a box was shown moves nothing, dates nothing and writes no history.
+        after = own_database.get(nomination)
+        assert (after.stage, after.updated_at, after.hold_until) == (
+            before.stage, before.updated_at, before.hold_until,
+        )
+        assert len(own_database.history(nomination)) == history
+
+    def test_a_reviewer_is_not_shown_whether_the_student_was_told(
+        self, client, own_database
+    ) -> None:
+        nomination, student, hod = submitted(client, own_database)
+        act(client, hod, nomination, "hold", "Add X", in_days(2))
+        self._expire(own_database, nomination)
+        tell(client, student, nomination)
+        assert "told" not in told(client, hod, nomination)
+        opened = client.get(f"/api/nominations/{nomination}", headers=hod).json()
+        assert "told" not in opened["hold"]
+
+    def test_a_hold_still_running_is_not_told_as_ended(self, client, own_database) -> None:
+        nomination, student, hod = submitted(client, own_database)
+        act(client, hod, nomination, "hold", "Add X", in_days(2))
+        assert tell(client, student, nomination) == 409
+        assert own_database.get(nomination).hold_told == ""
+
+    def test_only_the_student_whose_hold_it_is(self, client, own_database) -> None:
+        nomination, _, hod = submitted(client, own_database)
+        act(client, hod, nomination, "hold", "Add X", in_days(2))
+        self._expire(own_database, nomination)
+        stranger = sign_in(client, "student", "anon-stranger")
+        assert tell(client, stranger, nomination) == 404
+        assert tell(client, stranger, "no-such-nomination") == 404
+        assert tell(client, hod, nomination) == 403
+        assert own_database.get(nomination).hold_told == ""
+
+    def test_more_time_that_runs_out_is_told_again(self, client, own_database) -> None:
+        nomination, student, hod = submitted(client, own_database)
+        act(client, hod, nomination, "hold", "Add X", in_days(2))
+        self._expire(own_database, nomination)
+        assert tell(client, student, nomination) == 204
+        assert act(client, hod, nomination, "extend", "", in_days(4)).status_code == 200
+        assert told(client, student, nomination)["told"] is False
+        # The extended deadline passes too. It is later than the first, as every
+        # extension is, so it is a deadline the student has not been told about.
+        self._expire(own_database, nomination, ago=timedelta(minutes=30))
+        hold = told(client, student, nomination)
+        assert hold["ended"] and hold["told"] is False
+        assert tell(client, student, nomination) == 204
+        assert told(client, student, nomination)["told"] is True
+
+
+def test_an_older_database_gains_the_column(tmp_path) -> None:
+    """A database from before 23 November 2026 is given the column on opening."""
+    path = tmp_path / "older.sqlite"
+    Store(path).close()
+    with sqlite3.connect(path) as connection:
+        connection.execute("ALTER TABLE nominations DROP COLUMN hold_told")
+    connection.close()
+    store = Store(path)
+    try:
+        columns = {
+            row["name"] for row in store.connection().execute("PRAGMA table_info(nominations)")
+        }
+        assert "hold_told" in columns
+    finally:
+        store.close()

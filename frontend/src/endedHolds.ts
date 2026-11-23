@@ -1,48 +1,55 @@
-/* Which ended holds this browser has already told its student about.
+/* Which ended holds the student has already been told about.
  *
  * Once a hold's deadline has passed there is nothing left for the student to do:
  * their Head of Department decides. So it is said once, on the first sign-in that
  * finds it, and not on every page after that. The nomination itself keeps saying
  * so under My nominations.
  *
- * Remembered in this browser, like the theme. A private window or blocked storage
- * only means it is said again at the next sign-in, never that the page breaks.
- * What is kept is the nomination's id and its deadline - no name, no title - so a
- * shared machine keeps nothing that tells one student from another, and a hold
- * given more time that then runs out again is said once more.
+ * The server remembers that it was said (`hold.told`), not the browser. Until
+ * 23 November 2026 the browser did, and a browser keeps such things per web
+ * address: on the college server every new link to the portal showed the box
+ * again, and so did a second browser, a private window or a phone. What the
+ * server keeps is the deadline that was told, so a hold given more time that then
+ * runs out again is said once more.
  */
 
+import { tellHoldEnded } from "./api/client";
 import type { NominationSummary } from "./api/types";
 
-const KEY = "edurev.endedHoldsShown";
-/* Room for every student who signs in on one shared lab machine; the oldest go first. */
-const KEEP = 200;
+/* Where the browser used to keep the nominations it had told about. Emptied, so
+   a shared lab machine keeps nothing of whose holds have ended. */
+const OLD_KEY = "edurev.endedHoldsShown";
+try {
+  window.localStorage.removeItem(OLD_KEY);
+} catch {
+  /* Storage refused: then nothing was kept there either. */
+}
+
+/* Told on this page already. The list is asked for again every few seconds, and
+   the server's answer can come back before the note below has landed - or not
+   change at all, if the note was lost - so one page never opens the box twice. */
+const toldHere = new Set<string>();
 
 function keyOf(item: NominationSummary): string {
   return `${item.id}@${item.hold?.until ?? ""}`;
 }
 
-function shownBefore(): string[] {
-  try {
-    const kept: unknown = JSON.parse(window.localStorage.getItem(KEY) ?? "[]");
-    return Array.isArray(kept) ? kept.filter((entry): entry is string => typeof entry === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-/** The student's nominations whose hold has ended and that this browser has not shown yet. */
+/** The student's nominations whose hold has ended and that they have not been told about. */
 export function endedHoldsNotShown(items: NominationSummary[]): NominationSummary[] {
-  const shown = new Set(shownBefore());
-  return items.filter((item) => item.stage === "on_hold" && item.hold?.ended && !shown.has(keyOf(item)));
+  return items.filter(
+    (item) =>
+      item.stage === "on_hold" &&
+      item.hold?.ended &&
+      !item.hold.told &&
+      !toldHere.has(keyOf(item)),
+  );
 }
 
-/** Remember these ended holds as shown, so the next sign-in does not show them again. */
+/** Note these ended holds as told, on this page and on the server, so no later sign-in shows them. */
 export function rememberShown(items: NominationSummary[]): void {
-  const kept = Array.from(new Set([...shownBefore(), ...items.map(keyOf)]));
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(kept.slice(-KEEP)));
-  } catch {
-    /* Not remembered; shown once more at the next sign-in. */
+  for (const item of items) {
+    toldHere.add(keyOf(item));
+    /* A note that does not land costs one more showing at the next sign-in, no more. */
+    tellHoldEnded(item.id).catch(() => undefined);
   }
 }

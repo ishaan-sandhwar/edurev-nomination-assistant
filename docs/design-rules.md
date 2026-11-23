@@ -367,7 +367,10 @@ the end of that day in India, at most `MAX_HOLD_DAYS` (30) ahead.
 - **It stays on the same desk.** The Head of Department keeps seeing it, marked "on hold
   until…"; it does not count against their ten open forms while it is with the student.
 - **The student is nudged** wherever they are in the portal: what was asked, the deadline,
-  the days left. They add pages or change the draft in place and send it back.
+  the days left. They add pages or change the draft in place and send it back. Once the
+  deadline has passed, the student is told so once, in a box at the first sign-in that finds
+  it. The server keeps which deadline it told (`hold_told`), so another link to the portal,
+  browser or phone does not show the box again (23 November 2026).
 - **Sent back in time, it returns to the same Head of Department**, without being routed
   again, and the history shows the hold and what came after.
 - **After the deadline the student can no longer change or send it**, checked by the store in

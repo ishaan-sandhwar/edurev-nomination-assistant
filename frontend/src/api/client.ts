@@ -194,6 +194,12 @@ export function checkHeldPage(
   );
 }
 
+/* Tells the server the student has been shown that a hold's time is up, so no other
+   link to the portal, browser or phone shows them the same box again. */
+export function tellHoldEnded(nominationId: string): Promise<void> {
+  return request<void>(`/api/nominations/${nominationId}/hold-told`, { method: "POST" });
+}
+
 export interface CannotApply {
   message: string;
   reasons: GateReason[];

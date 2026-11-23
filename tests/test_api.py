@@ -279,6 +279,11 @@ class TestHardRules:
         # explicit confirmation. It is here so the Category Incharge can read what
         # the Standing Committee already verified rather than verify it again.
         ("put", "/api/nominations/{nomination_id}/checks/{item_code}"),
+        # Records that the student's portal told them a hold's time is up, so the box
+        # saying so opens once for each deadline rather than once for each browser or
+        # link (23 November 2026). It moves nothing, decides nothing and leaves the
+        # nomination's date alone - this system's own store, the owner, an ended hold.
+        ("post", "/api/nominations/{nomination_id}/hold-told"),
         ("post", "/api/prepare"),
         # Says which categories a stated standing can apply under, and why not for
         # the rest - the same published criteria /api/prepare reads, asked before a

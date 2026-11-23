@@ -168,6 +168,10 @@ CREATE TABLE IF NOT EXISTS nominations (
     -- While on hold: the moment the student's time to add what was asked ends,
     -- UTC. Empty at every other stage.
     hold_until  TEXT NOT NULL DEFAULT '',
+    -- The deadline whose passing the student has been told about. Their portal
+    -- says it once, and again only for a later deadline. Kept here, not in the
+    -- browser, which forgets it on a new link to the portal or another device.
+    hold_told   TEXT NOT NULL DEFAULT '',
     -- What the Standing Committee granted when it passed this on: the course and
     -- how much of it (src/workflow/grant.py). Cleared when the student sends it
     -- again, because a new round is decided afresh.
@@ -454,7 +458,7 @@ ROUTE_STATES = frozenset({"pool", "routing", "assigned", "waiting"})
 LIST_COLUMNS = (
     "n.id, n.student_id, n.stage, n.category, n.title, '{}' AS payload, n.identity,"
     " n.reason, n.created_at, n.updated_at, n.assigned_to, n.route_state, n.routing,"
-    " n.hold_until, n.granted, n.glance"
+    " n.hold_until, n.hold_told, n.granted, n.glance"
 )
 
 # The answer when two people move the same nomination at the same moment, and the
@@ -485,6 +489,8 @@ class Nomination:
     routing: dict[str, Any] = field(default_factory=dict)
     # While on hold, when the student's time ends (UTC, ISO). Empty otherwise.
     hold_until: str = ""
+    # The deadline whose passing the student has been told about (``tell_hold_ended``).
+    hold_told: str = ""
     # What the Committee granted when it passed this on (src/workflow/grant.py),
     # as Grant.to_json() keeps it. Empty until then.
     granted: dict[str, Any] = field(default_factory=dict)
@@ -606,6 +612,7 @@ class Store:
             ("hold_until", "''"),
             ("granted", "'{}'"),
             ("glance", "'{}'"),
+            ("hold_told", "''"),
         ):
             if column not in present:
                 logger.info("Adding the %s column to an existing nominations table.", column)
@@ -994,6 +1001,32 @@ class Store:
                     raise TransitionError(hold_ended_message(current))
                 raise TransitionError(NOT_A_DRAFT)
         return self.get(nomination_id)  # type: ignore[return-value]
+
+    def tell_hold_ended(self, nomination_id: str, student_id: str) -> bool:
+        """Record that a student has been told their hold's time is up.
+
+        The student's portal says so once, in a box at the first sign-in that finds
+        it, and asks the server whether it has said so already: the browser cannot
+        know on a new link to the portal, in a second browser or on a phone.
+
+        True when the hold is this student's and its deadline has passed, so the
+        deadline is now marked as told; False otherwise. Marking it again changes
+        nothing and is still True.
+
+        Neither the stage nor ``updated_at`` changes. Nothing a reviewer reads has
+        moved, so a reviewer's open view is not made out of date by it. A later
+        deadline is a different value and is told again when it passes: an
+        extension must be later than this one, and a new hold must end after now,
+        which is after any deadline already told.
+        """
+        with self._connection as connection:
+            marked = connection.execute(
+                "UPDATE nominations SET hold_told = hold_until"
+                " WHERE id = ? AND student_id = ? AND stage = ? AND hold_until != ''"
+                " AND hold_until < ?",
+                (nomination_id, student_id, Stage.ON_HOLD.value, _now()),
+            )
+        return marked.rowcount == 1
 
     def visible_to(
         self,
@@ -2218,6 +2251,7 @@ def _to_nomination(row: sqlite3.Row) -> Nomination:
         route_state=row["route_state"],
         routing=json.loads(row["routing"] or "{}"),
         hold_until=row["hold_until"] or "",
+        hold_told=row["hold_told"] or "",
         granted=json.loads(row["granted"] or "{}"),
         glance=json.loads(row["glance"] or "{}"),
     )

@@ -1391,19 +1391,25 @@ async def upload_photo(
 # ---------------------------------------------------------------------------
 
 
-def _hold_json(record: Nomination) -> dict[str, Any] | None:
+def _hold_json(record: Nomination, role: Role) -> dict[str, Any] | None:
     """A hold as both desks read it: what was asked, by when, and whether time is up."""
     if record.stage is not Stage.ON_HOLD or not record.hold_until:
         return None
     until = datetime.fromisoformat(record.hold_until)
     left = (until - datetime.now(UTC)).total_seconds() / 86_400
-    return {
+    hold: dict[str, Any] = {
         "until": record.hold_until,
         "until_label": deadline_label(record.hold_until),
         "ended": record.hold_has_ended(),
         "days_left": round(max(0.0, left), 1),
         "asked": record.reason,
     }
+    # Whether the student's portal has told them this deadline passed, so the box
+    # that says so opens once (``tell_hold_ended``). Sent to the student only:
+    # whether a student has looked is nothing a reviewer decides on.
+    if role is Role.STUDENT:
+        hold["told"] = record.hold_told == record.hold_until
+    return hold
 
 
 def _moves(record: Nomination, role: Role) -> list[str]:
@@ -1438,7 +1444,7 @@ def _serialise(record: Nomination, role: Role) -> dict[str, Any]:
         "updated_at": record.updated_at,
         "available_actions": _moves(record, role),
         # While on hold: what the reviewer asked for and the deadline. Null otherwise.
-        "hold": _hold_json(record),
+        "hold": _hold_json(record, role),
         # Stated by the student, on the queue row as well as the detail, so a
         # reviewer can tell one nomination from another without opening each.
         "identity": record.identity.to_json(),
@@ -2823,6 +2829,29 @@ def _outcome_note(action: Action, record: Nomination, *, from_hold: bool = False
     if action is Action.EXTEND:
         return f"The deadline is now {deadline_label(record.hold_until)}."
     return "Reopened as a draft. It can be edited and submitted again."
+
+
+@router.post(
+    "/api/nominations/{nomination_id}/hold-told", status_code=status.HTTP_204_NO_CONTENT
+)
+def tell_hold_ended(session: StudentSession, nomination_id: str) -> None:
+    """Note that the student's portal has told them a hold's time is up.
+
+    The box that says so opens once for each deadline, wherever the student signs
+    in. Kept in the browser, it opened again on every new link to the portal, in a
+    second browser and on a phone. This records that the box was shown and nothing
+    more: no stage moves and nothing is decided (design rules §2, rules 1 and 6).
+
+    Only the student whose nomination it is. Anyone else is told there is no such
+    nomination, and a reviewer is refused by the session check before that.
+    """
+    store = get_store()
+    if not store.can_see(session.role, session.subject_id, nomination_id):
+        raise HTTPException(status_code=404, detail="No such nomination.")
+    if not store.tell_hold_ended(nomination_id, session.subject_id):
+        raise HTTPException(
+            status_code=409, detail="The time to add to this nomination has not ended."
+        )
 
 
 @router.get("/api/nominations/{nomination_id}/history")
