@@ -1693,6 +1693,38 @@ class AccountDirectory:
             )
         return self._require(account.login_id)
 
+    def open_demo_codes(self) -> list[Account]:
+        """Active demo accounts that still hold the setup code published in the README.
+
+        Whoever has read the README or this file can choose such an account's password
+        and take its desk, from anywhere the server can be reached. An account whose
+        holder already chose a password is not here: its code was spent when they did.
+        """
+        return [
+            account
+            for account in self.list_all()
+            if account.is_demo and account.is_active and account.code_outstanding
+        ]
+
+    def close_demo_codes(
+        self, *, actor_id: str
+    ) -> tuple[list[Account], list[tuple[Account, str]]]:
+        """Disable every demo account that still holds its published setup code.
+
+        Returns the accounts disabled, and any account given a fresh code instead:
+        the last active Internal Team account cannot be disabled (``set_active``), so
+        it gets a code nobody has read, to be shown once. Accounts already in use are
+        left exactly as they are (security review, 25 November 2026).
+        """
+        closed: list[Account] = []
+        reset: list[tuple[Account, str]] = []
+        for account in self.open_demo_codes():
+            try:
+                closed.append(self.set_active(account.login_id, False, actor_id=actor_id))
+            except AccountValidationError:
+                reset.append(self.reissue(account.login_id, actor_id=actor_id))
+        return closed, reset
+
     # -- helpers -------------------------------------------------------------
 
     def _require(self, login_id: str) -> Account:

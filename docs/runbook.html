@@ -1713,6 +1713,20 @@
 
       <div class="log">
         <div class="log__entry">
+          <div class="log__date">25 Nov 2026 (later)</div>
+          <p class="log__what">
+            <b>A portal on the internet no longer starts while a demo desk is anyone&rsquo;s to
+            take.</b> Each demo account&rsquo;s setup code is printed in the README, and the first
+            person to use one chooses its password. On a copy of the college server&rsquo;s set-up,
+            those codes opened 20 of the 22 demo desks, every one nobody had used yet, the
+            Internal Team&rsquo;s among them on a server where it was unused. The start script now
+            refuses to run behind a tunnel while such an account is open, and one command closes
+            them, after a backup: <code>python scripts/issue_access_code.py close-demo</code>.
+            Accounts already in use keep working. Checked on the copy before and after: twenty
+            desks open, then none.
+          </p>
+        </div>
+        <div class="log__entry">
           <div class="log__date">25 Nov 2026</div>
           <p class="log__what">
             <b>A reviewer&rsquo;s list no longer carries every student&rsquo;s email, phone and

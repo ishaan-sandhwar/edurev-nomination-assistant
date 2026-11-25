@@ -19,6 +19,7 @@ Everything it does is also written to the account's audit history, attributed to
     python scripts/issue_access_code.py create --role hos --login-id hos.cse \\
         --name "Head of School" --department "School of CSE"
     python scripts/issue_access_code.py reissue --login-id hod.cse
+    python scripts/issue_access_code.py close-demo
 
 Students normally create their own accounts on the sign-in page; ``create --role
 student`` is for a student the Internal Team sets up by hand.
@@ -28,6 +29,13 @@ A code is printed once and stored only as a scrypt hash; nothing can read it bac
 lifted, the account signed out everywhere. A demo account given one stops being a
 demo account, because its code is no longer the published one.
 
+``close-demo`` is for a server other people can reach. Every demo account that
+still holds the setup code published in the README is disabled - anyone could
+otherwise choose its password and take the desk - after a checked copy of the
+database is written to ``backups/`` beside it. Accounts already in use keep
+working. If the only Internal Team account is one of them, it is given a fresh
+code instead, because nobody would be left to issue codes.
+
 The database is the one the server uses: ``NOMINATION_DB`` when set, otherwise
 ``outputs/nominations.sqlite``. Run this with the same environment as the server.
 """
@@ -36,7 +44,9 @@ from __future__ import annotations
 
 import argparse
 import os
+import sqlite3
 import sys
+import time
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -46,6 +56,7 @@ from src.env import load as load_env  # noqa: E402 - after the path above
 from src.schemas import Category  # noqa: E402
 from src.workflow.accounts import (  # noqa: E402
     COMMITTEE_DESIGNATIONS,
+    AccountDirectory,
     AccountError,
     get_accounts,
 )
@@ -84,7 +95,49 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "reissue", help="reset: new setup code, password cleared, signed out"
     )
     reissue.add_argument("--login-id", required=True)
+
+    commands.add_parser(
+        "close-demo",
+        help="disable every demo account still holding its published setup code",
+    )
     return parser.parse_args(argv)
+
+
+def _backup(database: Path) -> Path:
+    """A checked copy of the database in ``backups/`` beside it, before a bulk change."""
+    folder = database.parent / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"{database.stem}-before-close-demo-{time.strftime('%Y%m%d-%H%M%S')}.sqlite"
+    source = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True, timeout=30)
+    copy = sqlite3.connect(target)
+    try:
+        source.backup(copy)
+        verdict = copy.execute("PRAGMA integrity_check").fetchone()[0]
+    finally:
+        source.close()
+        copy.close()
+    if verdict != "ok":
+        raise SystemExit(f"The backup did not check ok ({verdict}). Nothing was changed.")
+    return target
+
+
+def _close_demo(directory: AccountDirectory, database: Path) -> None:
+    """Disable the demo accounts anyone could take, and say what is still open."""
+    backup = _backup(database)
+    print(f"Backup: {backup}")
+    closed, reset = directory.close_demo_codes(actor_id=CONSOLE)
+    print(f"Disabled {len(closed)} demo account(s) nobody had opened yet.")
+    for account in closed:
+        print(f"  {account.login_id}")
+    for account, code in reset:
+        print(f"\n{account.login_id} is the only Internal Team account: given a new code instead.")
+        _print_code(account.login_id, account.role, code, reset=True)
+    in_use = [item for item in directory.list_all() if item.is_demo and item.is_active]
+    if in_use:
+        print("\nStill open, because someone already chose a password. Reset any you did not")
+        print("open yourself: python scripts/issue_access_code.py reissue --login-id <login id>")
+        for account in in_use:
+            print(f"  {account.login_id:24} password set {account.password_set_at or '?'}")
 
 
 def _print_code(login_id: str, role: Role, code: str, *, reset: bool) -> None:
@@ -104,9 +157,14 @@ def main(argv: list[str] | None = None) -> int:
     # The server's database, whichever directory this was started from: the
     # default path is relative, and a code issued into a second database opens
     # nothing on the real one.
-    set_store(Store(os.environ.get("NOMINATION_DB") or PROJECT_ROOT / DEFAULT_DB))
+    database = Path(os.environ.get("NOMINATION_DB") or PROJECT_ROOT / DEFAULT_DB)
+    set_store(Store(database))
     directory = get_accounts()
     try:
+        if args.command == "close-demo":
+            _close_demo(directory, database)
+            return 0
+
         if args.command == "list":
             for account in directory.list_all():
                 flags = [

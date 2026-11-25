@@ -94,9 +94,31 @@ def _on(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in TRUTHY
 
 
+def demo_codes_open_here() -> list[str]:
+    """Login IDs of demo accounts that anyone who has read the README could take here.
+
+    A demo account still holding its published setup code lets whoever types that
+    code choose the password - and with the Internal Team's, reset every other
+    account. Only the desks the demo setting lets sign in count.
+    """
+    from src.workflow.accounts import AccountDirectory, demo_allows
+    from src.workflow.store import DEFAULT_DB, Store
+
+    store = Store(os.environ.get("NOMINATION_DB") or PROJECT_ROOT / DEFAULT_DB)
+    try:
+        directory = AccountDirectory(store)
+        return [
+            account.login_id
+            for account in directory.open_demo_codes()
+            if demo_allows(account.role)
+        ]
+    finally:
+        store.close()
+
+
 def preflight(args: argparse.Namespace) -> list[str]:
     """Reasons not to start. Warnings are printed; these stop it."""
-    from src.workflow.accounts import DEMO_ALL, DEMO_STUDENTS, demo_mode
+    from src.workflow.accounts import DEMO_ALL, DEMO_OFF, DEMO_STUDENTS, demo_mode
 
     problems: list[str] = []
     if _on("PORTAL_OPEN_SIGN_IN"):
@@ -127,6 +149,24 @@ def preflight(args: argparse.Namespace) -> list[str]:
         )
     elif mode == DEMO_STUDENTS:
         print("Demo accounts: student desks only. Staff need issued codes.")
+    # A tunnel's name in the allowed hosts means people beyond this machine reach the
+    # portal. Every demo desk nobody has opened yet is then anyone's to take: on a
+    # copy of the hub's set-up, the README's codes opened 20 of 22 desks (security
+    # review, 25 November 2026).
+    if os.environ.get("PORTAL_ALLOWED_HOSTS", "").strip() and mode != DEMO_OFF:
+        takeable = demo_codes_open_here()
+        if takeable:
+            named = ", ".join(takeable[:6]) + (
+                f" and {len(takeable) - 6} more" if len(takeable) > 6 else ""
+            )
+            problems.append(
+                f"{len(takeable)} demo account(s) still hold the setup code published in "
+                f"the README ({named}), and the allowed hosts put this server where anyone "
+                "can reach it: whoever has read the README could choose the password and "
+                "take the desk. Close them with `python scripts/issue_access_code.py "
+                "close-demo` - accounts already in use keep working - or start with "
+                "--red-team."
+            )
     if _on("PORTAL_API_DOCS"):
         print("WARNING: PORTAL_API_DOCS is on: /docs publishes every route.", file=sys.stderr)
     if os.environ.get("PORTAL_RATE_LIMIT", "").strip().lower() in {"0", "false", "no", "off"}:
