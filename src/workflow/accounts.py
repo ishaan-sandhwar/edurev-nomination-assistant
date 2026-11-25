@@ -1708,22 +1708,51 @@ class AccountDirectory:
 
     def close_demo_codes(
         self, *, actor_id: str
-    ) -> tuple[list[Account], list[tuple[Account, str]]]:
-        """Disable every demo account that still holds its published setup code.
+    ) -> tuple[list[Account], list[tuple[Account, str]], list[Account]]:
+        """Disable every demo account still holding its published code, and spend the code.
 
-        Returns the accounts disabled, and any account given a fresh code instead:
-        the last active Internal Team account cannot be disabled (``set_active``), so
-        it gets a code nobody has read, to be shown once. Accounts already in use are
-        left exactly as they are (security review, 25 November 2026).
+        Returns three lists. The accounts disabled. Any account given a fresh code
+        instead: the last active Internal Team account cannot be disabled
+        (``set_active``), so it gets a code nobody has read, to be shown once. And the
+        demo accounts that were already disabled, whose published code is withdrawn
+        too: disabling alone left the code in place, so enabling the desk again later
+        opened it to whoever had read the README (25 November 2026). A desk opened
+        again needs a code issued for it. An account whose holder chose a password
+        keeps working - choosing one spends the code, so none is held there - and an
+        account that is not a demo account is never looked at.
         """
         closed: list[Account] = []
         reset: list[tuple[Account, str]] = []
-        for account in self.open_demo_codes():
+        withdrawn: list[Account] = []
+        for account in self.list_all():
+            if not (account.is_demo and account.code_outstanding):
+                continue
+            if not account.is_active or account.has_password:
+                # Closed already, or in use: it stays as it is, and only the published
+                # code stops working.
+                withdrawn.append(self._withdraw_demo_code(account, actor_id))
+                continue
             try:
-                closed.append(self.set_active(account.login_id, False, actor_id=actor_id))
+                self.set_active(account.login_id, False, actor_id=actor_id)
             except AccountValidationError:
                 reset.append(self.reissue(account.login_id, actor_id=actor_id))
-        return closed, reset
+                continue
+            closed.append(self._withdraw_demo_code(account, actor_id))
+        return closed, reset, withdrawn
+
+    def _withdraw_demo_code(self, account: Account, actor_id: str) -> Account:
+        """Spend a demo account's published setup code without choosing a password."""
+        with self._connection:
+            self._connection.execute(
+                "UPDATE accounts SET code_salt = '', code_hash = '', updated_at = ?"
+                " WHERE login_id = ? AND is_demo = 1",
+                (_stamp(), account.login_id),
+            )
+            self._audit(
+                account.login_id, "code_withdrawn", Role.ADMIN.value, actor_id,
+                "the published demo code",
+            )
+        return self._require(account.login_id)
 
     # -- helpers -------------------------------------------------------------
 

@@ -32,9 +32,11 @@ demo account, because its code is no longer the published one.
 ``close-demo`` is for a server other people can reach. Every demo account that
 still holds the setup code published in the README is disabled - anyone could
 otherwise choose its password and take the desk - after a checked copy of the
-database is written to ``backups/`` beside it. Accounts already in use keep
-working. If the only Internal Team account is one of them, it is given a fresh
-code instead, because nobody would be left to issue codes.
+database is written to ``backups/`` beside it, and the code is withdrawn, from
+demo accounts disabled earlier too, so enabling a desk again does not reopen it to
+the README's readers. Accounts already in use, and every account that is not a demo
+account, keep working untouched. If the only Internal Team account is one of them,
+it is given a fresh code instead, because nobody would be left to issue codes.
 
 The database is the one the server uses: ``NOMINATION_DB`` when set, otherwise
 ``outputs/nominations.sqlite``. Run this with the same environment as the server.
@@ -125,10 +127,14 @@ def _close_demo(directory: AccountDirectory, database: Path) -> None:
     """Disable the demo accounts anyone could take, and say what is still open."""
     backup = _backup(database)
     print(f"Backup: {backup}")
-    closed, reset = directory.close_demo_codes(actor_id=CONSOLE)
+    closed, reset, withdrawn = directory.close_demo_codes(actor_id=CONSOLE)
     print(f"Disabled {len(closed)} demo account(s) nobody had opened yet.")
     for account in closed:
         print(f"  {account.login_id}")
+    print(
+        f"Withdrew the README code from {len(withdrawn)} demo account(s) already disabled."
+        + (" Opening one again needs a new code from the People page." if withdrawn else "")
+    )
     for account, code in reset:
         print(f"\n{account.login_id} is the only Internal Team account: given a new code instead.")
         _print_code(account.login_id, account.role, code, reset=True)
