@@ -1713,6 +1713,18 @@
 
       <div class="log">
         <div class="log__entry">
+          <div class="log__date">25 Nov 2026 (later, 3)</div>
+          <p class="log__what">
+            <b>Tests now keep SQL injection impossible.</b> Every value the portal stores or looks
+            up reaches the database as data, never as part of a command, so typing
+            <code>' OR 1=1 --</code> into a form only saves those characters. One test reads every
+            database command in the code and fails if a new one is built from anything that could
+            come from outside; another sends ten well-known attack strings through sign-in,
+            sign-up, the setup code, the session, record numbers, a filter and a saved title, and
+            checks that nothing breaks, no table disappears and nobody&rsquo;s role changes.
+          </p>
+        </div>
+        <div class="log__entry">
           <div class="log__date">25 Nov 2026 (later, 2)</div>
           <p class="log__what">
             <b>A demo desk that was closed stays closed when it is switched back on.</b>

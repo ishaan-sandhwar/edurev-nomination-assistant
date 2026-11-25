@@ -123,6 +123,13 @@ stated, and says so.
 * **Nothing to map.** `/docs`, `/redoc` and `/openapi.json` are off unless `PORTAL_API_DOCS=1`.
   An unhandled error answers with a reference, never a traceback or a path.
 * **CORS** only for the Vite dev ports on private addresses; a built bundle is same-origin.
+* **SQL injection.** Every value reaches SQLite as a bound parameter (`?`), so
+  `' OR 1=1 --` is stored and compared as text. The statements that assemble their SQL
+  text in code - placeholder lists, migration column names, the admin's allowlisted
+  fields - build it from constants only, and `tests/test_sql_injection.py` fails on any
+  new one until it has been read. The same file sends ten classic injection strings
+  through sign-in, sign-up, the setup code, the session header, ids, a filter and a saved
+  title: no server error, no table gone, no role changed (25 November 2026).
 
 ### Routing profiles
 
