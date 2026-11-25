@@ -98,6 +98,7 @@ stated, and says so.
 | Attack | What happens |
 |---|---|
 | Open another student's nomination | 404, the same as one that does not exist; a run of them is logged. |
+| Read every queued student's contact details in one call (the browser's developer tools) | A reviewer's queue row carries the name, registration number and programme the list shows. The email, phone, school and photograph come only with the nomination that is opened (25 November 2026). |
 | Call a reviewer's or the admin's route | 403, logged with the role and handle. |
 | Add a page after the Committee passed it | 409. Pages attach to drafts only; a returned nomination is reopened first. |
 | Plant a reading of a page for reviewers to see | No route takes one. The reading kept with a page is made by the server from the page's own bytes, read again if the rules change or the row is damaged, and deleted with the page. |

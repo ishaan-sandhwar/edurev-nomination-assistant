@@ -112,6 +112,46 @@ class TestIdentityTravels:
         assert row["identity"]["display_name"] == "Ishaan Sandhwar"
         assert row["identity"]["registration_number"] == "12416912"
 
+    def test_a_queue_row_keeps_contact_details_and_the_photo_back(
+        self, client: TestClient
+    ) -> None:
+        """One list call must not be every queued student's email, phone and face.
+
+        The row shows a name, a number and a programme; opening the nomination
+        shows the rest, and a student's own rows keep it all, because the form
+        opens from them.
+        """
+        student = sign_in(client, "student", "anon-id-row")
+        photo = client.post(
+            "/api/photo", files={"file": ("me.jpg", photograph(), "image/jpeg")}, headers=student
+        ).json()["photo"]
+        created = create(client, student, identity={**IDENTITY, "photo": photo})
+        client.post(
+            f"/api/nominations/{created['id']}/actions",
+            json={"action": "submit", "confirm": True},
+            headers=student,
+        )
+
+        committee = sign_in(client, "committee", "sc-id-row")
+        queue = client.get("/api/nominations", headers=committee).json()["nominations"]
+        row = next(item for item in queue if item["id"] == created["id"])["identity"]
+        assert {field: row[field] for field in ("email", "phone", "photo", "school")} == {
+            "email": "", "phone": "", "photo": "", "school": ""
+        }
+        assert row["display_name"] == "Ishaan Sandhwar"
+        assert row["registration_number"] == IDENTITY["registration_number"]
+        assert row["programme"] == IDENTITY["programme"]
+
+        opened = client.get(f"/api/nominations/{created['id']}", headers=committee).json()
+        assert opened["identity"]["email"] == IDENTITY["email"]
+        assert opened["identity"]["phone"] == IDENTITY["phone"]
+        assert opened["identity"]["photo"] == photo
+
+        mine = client.get("/api/nominations", headers=student).json()["nominations"]
+        own = next(item for item in mine if item["id"] == created["id"])["identity"]
+        assert own["email"] == IDENTITY["email"]
+        assert own["photo"] == photo
+
     def test_the_detail_names_what_to_confirm(self, client: TestClient) -> None:
         student = sign_in(client, "student", "anon-id-3")
         committee = sign_in(client, "committee", "sc-id-3")

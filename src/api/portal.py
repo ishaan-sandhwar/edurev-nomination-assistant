@@ -1457,6 +1457,19 @@ def _serialise(record: Nomination, role: Role) -> dict[str, Any]:
     }
 
 
+# What a reviewer's queue row may show of the student: the name, the registration
+# number and the programme (frontend/src/portals/Worklist.tsx). The email, the phone,
+# the school and the photograph stay on the nomination itself, so one list call is not
+# every queued student's contact details and face (security review, 25 November 2026).
+# The keys stay, empty, so a row keeps the shape the browser's types describe.
+QUEUE_ROW_WITHHELD = ("email", "phone", "photo", "school")
+
+
+def _queue_row_identity(stated: dict[str, Any]) -> dict[str, Any]:
+    """A reviewer's queue row: the student's identity without contact details or photo."""
+    return {**stated, **{field: "" for field in QUEUE_ROW_WITHHELD}}
+
+
 # The desks that are shown which person acted before them. A student's own portal
 # keeps role labels only: nothing a student does turns on which member of a desk
 # it was, and the reviewers' names are the reviewers' to be read by colleagues.
@@ -1796,6 +1809,11 @@ def list_nominations(session: WorkflowSession) -> dict[str, Any]:
         session.role, session.subject_id, session.category, with_payload=False
     )
     rows = [_serialise(item, session.role) for item in records]
+    # A student's own rows keep everything: the form opens from them. Anyone else's
+    # row is for telling rows apart, and carries only what the list shows.
+    if session.role is not Role.STUDENT:
+        for row in rows:
+            row["identity"] = _queue_row_identity(row["identity"])
     # A reviewer's queue row says who on the Committee passed it on, so the
     # Incharge can see "passed by the Head of Department" before opening anything.
     if session.role in NAMED_FOR:
