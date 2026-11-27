@@ -31,14 +31,15 @@ any PDF, JPG or PNG — hidden text, QR codes, odd page counts; (e) scripts.
 | Make the model misbehave | Hidden instructions in a document, disguised to dodge the filter |
 
 **Assets.** The integrity of what reviewers read; the staff desks; students' documents and
-details; the server being up during a demo; the secrets in `.env` (provider keys, the
-CertView mailbox password); and the machine's own network.
+details; the server being up during a demo; the secrets in `.env` (the CertView mailbox
+password, and a Hugging Face token if one is set); and the machine's own network.
 
 ---
 
 ## 2. Controls, attack by attack
 
-Every row has a test in `tests/test_hardening.py`, written as the attack.
+Every row has a test written as the attack: in `tests/test_hardening.py`, unless the row
+names another file.
 
 ### Signing in (`src/workflow/accounts.py`)
 
@@ -200,7 +201,7 @@ What a student could try against routing itself, and what happens (`tests/test_r
 | Made-up issuer names to start a browser per upload | Discovery: one at a time, 12 an hour, 3 a day per student. Research: 10 queued, 30 an hour. A spent budget skips the lookup, never the upload. |
 | A crowd of uploads to start a browser each, until memory runs out | Every browser route starts its Chromium inside a slot: four at once for each server process (`VERIFICATION_BROWSER_SLOTS`), the rest wait on the event loop holding no worker thread, one that waits a minute gives up, and a job is cut off after two minutes (`src/browser_slots.py`). Eight at once took 3.1 GB and lost a browser on the development laptop; twenty-four would have needed about 8 GB (design rules §6). Giving up reads as nothing learned - no tier lowered, nothing remembered against the certificate. |
 | One account uploading in a loop to keep every browser, so nobody else's certificate is checked | People take turns for the browsers: a free slot goes to whoever in line was given one longest ago, first to one who has had none. Each check is counted as the student's whose upload asked for it - set where the upload is read, carried to the thread a browser runs on - as a handle held in memory while it runs or waits, never logged (`tests/test_browser_slots.py`, `TestPeopleTakeTurns`, `TestWhoseCheckItIs`). Many accounts behind one address still share that address's thirty uploads a minute. |
-| Read a student's phone, registration number or name out of an AI service's logs | There is no AI service to read. Every model runs on this machine and no API key is read, so no note or document is sent out to be read. |
+| Read a student's phone, registration number or name out of an AI service's logs | There is no AI service to read. Every model runs on this machine, so no note or document is sent out to be read. The only model traffic that leaves it is the first download of the weights from Hugging Face. |
 | Hidden instructions for the model | Flagged, and every value from that document is marked for confirmation. Matched after Unicode folding, zero-width removal and look-alike mapping, so `ｉｇｎｏｒｅ`, `ig&lt;ZWSP&gt;nore` and a Cyrillic о are caught. No model output moves a nomination — that is architectural. |
 
 ### Transport
@@ -248,8 +249,9 @@ python scripts/serve.py --tls --red-team                 # https://<laptop-ip>:8
   `PORTAL_API_DOCS`. `serve.py` refuses the first and warns about the others.
 * Keep the Internal Team's page open: the Security log shows the attempts as they happen.
 * A room behind one address (a NAT, a tunnel) shares one rate-limit bucket. Raise it with
-  `PORTAL_RATE_LIMIT_SCALE=5`; behind a tunnel on this machine pass
-  `--forwarded-header cf-connecting-ip --allowed-host <tunnel name>`.
+  `PORTAL_RATE_LIMIT_SCALE=5`; behind a Cloudflare quick tunnel on this machine pass
+  `--forwarded-header cf-connecting-ip --allowed-host "*.trycloudflare.com"`, so a new
+  tunnel link needs no restart of `serve.py`.
 * Afterwards: reset (`reissue`) every staff account the red team could have seen used,
   disable the student accounts they created, and read the log.
 
