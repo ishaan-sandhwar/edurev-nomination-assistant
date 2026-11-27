@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="991" viewBox="0 0 1200 991" role="img" aria-label="Three bands. Read, on this machine: check the file, read it locally, type each page. Check, before the student sends: issuer check, eligibility, packet checklist, student confirms. Decide, people only: Standing Committee, Category Incharge, and the oversight desks.">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#94a3b8"/></marker></defs>
+<rect width="1200" height="991" rx="18" fill="#0b1220"/>
+<rect x="1" y="1" width="1198" height="989" rx="17" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
+<rect x="385" y="24" width="12" height="12" rx="3" fill="#38bdf8"/><text x="405" y="35" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="13.5" font-weight="500" fill="#d5deea">deterministic</text>
+<rect x="516" y="24" width="12" height="12" rx="3" fill="#a78bfa"/><text x="536" y="35" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="13.5" font-weight="500" fill="#d5deea">model involved</text>
+<rect x="655" y="24" width="12" height="12" rx="3" fill="#fb923c"/><text x="675" y="35" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="13.5" font-weight="500" fill="#d5deea">human in the loop</text>
+<rect x="250" y="60" width="700" height="48" rx="12" fill="#0f172a" stroke="#ffffff" stroke-opacity="0.18"/>
+<text x="600" y="91" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="18" font-weight="700" fill="#ffffff">Student uploads a certificate, offer letter, score card or one merged PDF</text>
+<path d="M 600 110 L 600 136" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<rect x="30" y="138" width="1140" height="172" rx="16" fill="#fb923c" fill-opacity="0.05" stroke="#fb923c" stroke-opacity="0.25" stroke-dasharray="6 6"/>
+<text x="52" y="161" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="13" font-weight="700" fill="#fb923c">READ  &#183;  ON THIS MACHINE, NOTHING SENT OUT</text>
+<rect x="52" y="172" width="353" height="120" rx="12" fill="#111b2e"/>
+<rect x="52" y="172" width="353" height="120" rx="12" fill="none" stroke="#38bdf8" stroke-opacity="0.75" stroke-width="1.5"/>
+<rect x="60" y="188" width="4" height="88" rx="2" fill="#38bdf8"/>
+<circle cx="90" cy="202" r="14" fill="#38bdf8"/>
+<text x="90" y="208" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15" font-weight="800" fill="#0b1220">1</text>
+<text x="112" y="209" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="20" font-weight="700" fill="#ffffff">Check the file</text>
+<text x="76" y="240" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">Magic bytes, unpack limits, PDFium in a</text>
+<text x="76" y="261" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">process of its own</text>
+<path d="M 406 232.0 L 422 232.0" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<rect x="423" y="172" width="353" height="120" rx="12" fill="#111b2e"/>
+<rect x="423" y="172" width="353" height="120" rx="12" fill="none" stroke="#a78bfa" stroke-opacity="0.75" stroke-width="1.5"/>
+<rect x="431" y="188" width="4" height="88" rx="2" fill="#a78bfa"/>
+<circle cx="461" cy="202" r="14" fill="#a78bfa"/>
+<text x="461" y="208" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15" font-weight="800" fill="#0b1220">2</text>
+<text x="483" y="209" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="20" font-weight="700" fill="#ffffff">Read</text>
+<text x="447" y="240" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">Cache, known layout, text layer, local</text>
+<text x="447" y="261" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">OCR, then the local Qwen reader</text>
+<path d="M 778 232.0 L 794 232.0" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<rect x="795" y="172" width="353" height="120" rx="12" fill="#111b2e"/>
+<rect x="795" y="172" width="353" height="120" rx="12" fill="none" stroke="#a78bfa" stroke-opacity="0.75" stroke-width="1.5"/>
+<rect x="803" y="188" width="4" height="88" rx="2" fill="#a78bfa"/>
+<circle cx="833" cy="202" r="14" fill="#a78bfa"/>
+<text x="833" y="208" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15" font-weight="800" fill="#0b1220">3</text>
+<text x="855" y="209" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="20" font-weight="700" fill="#ffffff">Type each page</text>
+<text x="819" y="240" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">MiniLM classifier, phrase table as</text>
+<text x="819" y="261" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">fallback; abstains when unsure</text>
+<path d="M 600 312 L 600 338" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<rect x="150" y="340" width="900" height="48" rx="24" fill="#0f172a" stroke="#f87171" stroke-opacity="0.6"/>
+<text x="600" y="371" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="17" font-weight="700" fill="#f87171">Flags attach to documents, with evidence: AI-tool label, names that differ, active PDF content. Never a verdict.</text>
+<path d="M 600 390 L 600 416" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<rect x="30" y="418" width="1140" height="193" rx="16" fill="#facc15" fill-opacity="0.05" stroke="#facc15" stroke-opacity="0.25" stroke-dasharray="6 6"/>
+<text x="52" y="441" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="13" font-weight="700" fill="#facc15">CHECK  &#183;  BEFORE THE STUDENT SENDS</text>
+<rect x="52" y="452" width="260" height="141" rx="12" fill="#111b2e"/>
+<rect x="52" y="452" width="260" height="141" rx="12" fill="none" stroke="#38bdf8" stroke-opacity="0.75" stroke-width="1.5"/>
+<rect x="60" y="468" width="4" height="109" rx="2" fill="#38bdf8"/>
+<circle cx="90" cy="482" r="14" fill="#38bdf8"/>
+<text x="90" y="488" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15" font-weight="800" fill="#0b1220">4</text>
+<text x="112" y="489" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="20" font-weight="700" fill="#ffffff">Issuer check</text>
+<text x="76" y="520" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">QR, ID lookup, issuer page</text>
+<text x="76" y="541" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">opened and read; agent finds</text>
+<text x="76" y="562" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">new issuers</text>
+<path d="M 314 522.5 L 330 522.5" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<rect x="330" y="452" width="260" height="141" rx="12" fill="#111b2e"/>
+<rect x="330" y="452" width="260" height="141" rx="12" fill="none" stroke="#38bdf8" stroke-opacity="0.75" stroke-width="1.5"/>
+<rect x="338" y="468" width="4" height="109" rx="2" fill="#38bdf8"/>
+<circle cx="368" cy="482" r="14" fill="#38bdf8"/>
+<text x="368" y="488" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15" font-weight="800" fill="#0b1220">5</text>
+<text x="390" y="489" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="20" font-weight="700" fill="#ffffff">Eligibility</text>
+<text x="354" y="520" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">Rule engine on the Manual&#x27;s</text>
+<text x="354" y="541" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">bars; no ML by design</text>
+<path d="M 592 522.5 L 608 522.5" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<rect x="609" y="452" width="260" height="141" rx="12" fill="#111b2e"/>
+<rect x="609" y="452" width="260" height="141" rx="12" fill="none" stroke="#38bdf8" stroke-opacity="0.75" stroke-width="1.5"/>
+<rect x="617" y="468" width="4" height="109" rx="2" fill="#38bdf8"/>
+<circle cx="647" cy="482" r="14" fill="#38bdf8"/>
+<text x="647" y="488" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15" font-weight="800" fill="#0b1220">6</text>
+<text x="669" y="489" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="20" font-weight="700" fill="#ffffff">Packet</text>
+<text x="633" y="520" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">Checklist per category, each</text>
+<text x="633" y="541" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">entry with its source</text>
+<path d="M 870 522.5 L 886 522.5" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<rect x="888" y="452" width="260" height="141" rx="12" fill="#111b2e"/>
+<rect x="888" y="452" width="260" height="141" rx="12" fill="none" stroke="#fb923c" stroke-opacity="0.75" stroke-width="1.5"/>
+<rect x="896" y="468" width="4" height="109" rx="2" fill="#fb923c"/>
+<circle cx="926" cy="482" r="14" fill="#fb923c"/>
+<text x="926" y="488" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15" font-weight="800" fill="#0b1220">7</text>
+<text x="948" y="489" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="20" font-weight="700" fill="#ffffff">Student sends</text>
+<text x="912" y="520" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">Checks the English note,</text>
+<text x="912" y="541" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">confirms, submits</text>
+<path d="M 600 613 L 600 639" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<rect x="246" y="641" width="707" height="48" rx="24" fill="#0f172a" stroke="#34d399" stroke-opacity="0.6"/>
+<text x="600" y="672" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="17" font-weight="700" fill="#34d399">Routed to the student&#x27;s own Head of Department, or by subject domain</text>
+<path d="M 600 691 L 600 717" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<rect x="30" y="719" width="1140" height="172" rx="16" fill="#fb923c" fill-opacity="0.05" stroke="#fb923c" stroke-opacity="0.25" stroke-dasharray="6 6"/>
+<text x="52" y="742" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="13" font-weight="700" fill="#fb923c">DECIDE  &#183;  PEOPLE ONLY</text>
+<rect x="52" y="753" width="353" height="120" rx="12" fill="#111b2e"/>
+<rect x="52" y="753" width="353" height="120" rx="12" fill="none" stroke="#fb923c" stroke-opacity="0.75" stroke-width="1.5"/>
+<rect x="60" y="769" width="4" height="88" rx="2" fill="#fb923c"/>
+<circle cx="90" cy="783" r="14" fill="#fb923c"/>
+<text x="90" y="789" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15" font-weight="800" fill="#0b1220">8</text>
+<text x="112" y="790" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="20" font-weight="700" fill="#ffffff">Standing Committee</text>
+<text x="76" y="821" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">Recommend, hold with a deadline, return or</text>
+<text x="76" y="842" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">reject; picks the course</text>
+<path d="M 406 813.0 L 422 813.0" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<rect x="423" y="753" width="353" height="120" rx="12" fill="#111b2e"/>
+<rect x="423" y="753" width="353" height="120" rx="12" fill="none" stroke="#fb923c" stroke-opacity="0.75" stroke-width="1.5"/>
+<rect x="431" y="769" width="4" height="88" rx="2" fill="#fb923c"/>
+<circle cx="461" cy="783" r="14" fill="#fb923c"/>
+<text x="461" y="789" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15" font-weight="800" fill="#0b1220">9</text>
+<text x="483" y="790" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="20" font-weight="700" fill="#ffffff">Category Incharge</text>
+<text x="447" y="821" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">Accept, return or reject; downloads the</text>
+<text x="447" y="842" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">decision sheet</text>
+<path d="M 778 813.0 L 794 813.0" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<rect x="795" y="753" width="353" height="120" rx="12" fill="#111b2e"/>
+<rect x="795" y="753" width="353" height="120" rx="12" fill="none" stroke="#38bdf8" stroke-opacity="0.75" stroke-width="1.5"/>
+<rect x="803" y="769" width="4" height="88" rx="2" fill="#38bdf8"/>
+<circle cx="833" cy="783" r="14" fill="#38bdf8"/>
+<text x="833" y="789" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15" font-weight="800" fill="#0b1220">10</text>
+<text x="855" y="790" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="20" font-weight="700" fill="#ffffff">Oversight</text>
+<text x="819" y="821" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">Head and Coordinator of School: analytics,</text>
+<text x="819" y="842" text-anchor="start" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="14.5" font-weight="400" fill="#d5deea">reports, assistant</text>
+<path d="M 600 893 L 600 919" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<rect x="177" y="921" width="846" height="48" rx="12" fill="#0f172a" stroke="#ffffff" stroke-opacity="0.18"/>
+<text x="600" y="952" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="18" font-weight="700" fill="#ffffff">A decision made by a person  &#183;  audited per field  &#183;  nothing written to UMS</text>
+</svg>

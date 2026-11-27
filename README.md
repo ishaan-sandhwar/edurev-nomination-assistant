@@ -1,340 +1,408 @@
-# EDU Revolution Nomination Assistant
+<p align="center">
+  <img src="docs/readme/banner.svg" alt="EDU Revolution nomination assistant: it prepares the claim, people decide" width="100%">
+</p>
 
-Agentic AI for academic benefit nomination — EDU Revolution, Division of Academic Affairs,
-Lovely Professional University.
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/FastAPI-0.141-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI 0.141">
+  <img src="https://img.shields.io/badge/React-19-20232A?style=flat-square&logo=react&logoColor=61DAFB" alt="React 19">
+  <img src="https://img.shields.io/badge/TypeScript-6-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 6">
+  <img src="https://img.shields.io/badge/PyTorch-2.13%20CUDA-EE4C2C?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch 2.13 CUDA">
+  <img src="https://img.shields.io/badge/Qwen-local%2C%204--bit-7C3AED?style=flat-square" alt="Qwen, local, 4-bit">
+  <img src="https://img.shields.io/badge/LangGraph-1.2-1C3C3C?style=flat-square" alt="LangGraph 1.2">
+  <img src="https://img.shields.io/badge/Playwright-1.63-2EAD33?style=flat-square&logo=playwright&logoColor=white" alt="Playwright 1.63">
+</p>
 
-Students convert achievements (certifications, internships, projects, revenue, community
-service) into academic benefits. Preparing a nomination means reading a 36-page guide,
-assembling a document packet, and guessing which course the benefit will map to. This
-system prepares the nomination end to end. **The student confirms and submits; every
-approval decision stays with the Standing Committee and the Category Incharge.**
+<p align="center">
+  <b>Turns a student's certificates, offer letters and score cards into a checked, complete nomination,<br>
+  routes it through six desks, and runs every model on one 4 GB laptop GPU. It never approves anything.</b><br>
+  Agentic AI for academic benefit nomination · EDU Revolution, Division of Academic Affairs, Lovely Professional University
+</p>
 
-## What it does not do
+<p align="center">
+  <a href="#-how-it-works">How it works</a> ·
+  <a href="#-rules-the-code-cannot-break">Hard rules</a> ·
+  <a href="#-the-portal">Screens</a> ·
+  <a href="#-quick-start">Quick start</a> ·
+  <a href="#-results">Results</a> ·
+  <a href="#-honest-limits">Limits</a> ·
+  <a href="docs/design-rules.md">Design rules</a>
+</p>
 
-These are architectural constraints, not settings:
+<p align="center">
+  <img src="docs/readme/stats.svg" alt="2,770 tests passing; 0 calls to a hosted AI service; 21 certificate issuers with a check route; page-type F1 0.916 against a 0.394 baseline on synthetic pages; 1,700 queue reads a second on 4 workers on one laptop; 6 desks behind one sign-in form" width="100%">
+</p>
 
-- It never approves, rejects, or grants a benefit.
-- It never issues a verdict on whether a document is genuine. It flags inconsistencies
-  for human review.
-- It never submits a nomination, and never writes to UMS or any institutional system.
-- It never collects UMS credentials.
-- Output for an unmet criterion states the gap and the value that closes it. It never
-  tells a student not to apply.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/claim-form-dark.webp">
+    <img src="docs/readme/claim-form-light.webp" alt="The student's claim form for an NPTEL course: title, description, stated standing, the benefit asked for, and the six documents to upload, each with its own Upload button" width="100%">
+  </picture><br>
+  <sub>The student's claim form for NPTEL / Proctored MOOC, from a fresh database. The standing shown is what the student states; UMS is not connected yet.</sub>
+</p>
 
-`tests/test_eligibility.py::TestHardRules` asserts these against every string the
-engine can emit.
+## 💡 The problem
 
-## Stages
+EDU Revolution lets a student turn an achievement (a certification, an internship, a project, revenue, community service) into an academic benefit: course equivalence, a grade upgrade, CA relaxation, attendance benefit or duty leave. Three things get in the way.
 
-| Stage | Function | Method | Status |
+| Friction | What it looks like today | What this system does |
+|---|---|---|
+| **Manual evidence review** | Every nomination carries a merged PDF. The Standing Committee reads all of it by hand, one submission at a time. | Reads every page locally, types it, checks the issuer, and builds a short review list of what actually needs a person. |
+| **Unpredictable rules** | The criteria live in a 36-page Manual. A student cannot tell in advance whether they clear a bar. | Checks every published bar before anything is saved, and says which bar, the student's figure and what it needs. |
+| **Outcome uncertainty** | Two approval stages, no published timeline, no appeal. | Shows the student where the nomination is, who holds it, and what was asked for. |
+
+The student confirms and submits. **Every decision stays with the Standing Committee and the Category Incharge.**
+
+## ✨ What makes it different
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><h4>🔒 It cannot approve anything</h4>
+      The transition table has no route from the Committee to <code>accepted</code>, and no route to the Category Incharge except through the Committee. Tests read every string the engine, the review list and the API can emit.</td>
+    <td width="50%" valign="top"><h4>💻 Nothing goes to a hosted AI service</h4>
+      OCR, the page classifier, the course retriever and the Qwen model all run on the machine the file was uploaded to. The local model tier is picked from the GPU's memory, from a 3B model on 4 GB to a 27B model on a lab card.</td>
+  </tr>
+  <tr>
+    <td valign="top"><h4>🔍 It checks with the issuer</h4>
+      21 issuers have a check route: a QR code, an ID lookup, the issuer's own page opened and read for the holder's name, or Oracle's share mail. A LangGraph agent finds the checking page of an issuer it does not know, and a person approves the method before it is used.</td>
+    <td valign="top"><h4>🚩 Flags, never verdicts</h4>
+      An AI-tool label inside the file (C2PA), a holder name that differs between documents, or active content in a PDF is reported on the document, with the innocent reading beside it. The words "fake" and "forged" are never output.</td>
+  </tr>
+  <tr>
+    <td valign="top"><h4>📏 The Manual's bars, as rules</h4>
+      Eligibility is a rule engine, not a model: the thresholds are published and exact, so a model could only add error. A nomination that misses a bar with no discretion is not saved; where the Manual leaves room, the student is only warned.</td>
+    <td valign="top"><h4>📱 Built for a phone and a crowd</h4>
+      One column first, 44 px tap targets, 16 px inputs. Measured at 100 students uploading at once on the laptop: no page freezes, and students past the GPU's pace are told to try again in a minute.</td>
+  </tr>
+</table>
+
+## 🧩 How it works
+
+<p align="center">
+  <img src="docs/readme/architecture.svg" alt="Three bands. Read, on this machine: check the file, read it locally, type each page. Check, before the student sends: issuer check, eligibility, packet checklist, student confirms. Decide, people only: Standing Committee, Category Incharge, and the oversight desks." width="100%">
+</p>
+
+Reading comes first because everything else depends on knowing what each page is. Checking happens before the student sends, so a reviewer opens a nomination that is already complete. Deciding is the only band with people in every box, and the code gives it no automatic step.
+
+**One nomination's life.** Every arrow below is a row in `ALLOWED` (`src/workflow/models.py`). Anything not in that table cannot happen.
+
+```mermaid
+flowchart LR
+    D([Draft]) -->|student sends| C[Standing Committee]
+    C -->|recommends| I[Category Incharge]
+    I -->|accepts| A([Accepted])
+    C -->|holds, with a deadline| H([On hold])
+    H -->|student adds what was asked| C
+    C & H & I -.->|return, with a reason| R([Returned])
+    R -.->|student reopens| D
+    C & H & I -.->|reject, with a reason| X([Rejected])
+```
+
+A return says "fix this and send it again"; a rejection settles the claim. The Committee can also extend a hold's deadline. A deadline passing moves nothing on its own: the Committee decides. There is no arrow from the Committee to Accepted.
+
+<details>
+<summary><b>The stages, and what is built</b></summary>
+
+| Stage | What it does | Method | Status |
 |---|---|---|---|
-| A | Document understanding | cascade: patterns → OCR → model | **built** |
-| A1 | Document typing | trained classifier + phrase-table fallback | **built, trained** |
-| A2 | Evidence integrity | — | descoped to future work |
-| A3 | Credential research ("Deep Document Intelligence") | UMS MOOC list → researched catalogue → local lookup (web pages read by the local model) | **built** |
-| B | Eligibility determination | rule engine, no ML | **built** |
-| — | Document checklists | published lists + provenance labelling | **built** |
-| C | Course mapping | bi-encoder retrieval, fine-tuned with hard negatives | **built, fine-tuned**; awaiting the catalogue for real numbers |
-| — | Cross-encoder rerank | second stage over the top candidates | built, **off by default** — overfits at this data scale |
-| D | Approval prediction | supervised classification + calibration | contingent on data |
-| E | Agentic orchestration | tool-using agent with explicit state | **built** |
+| A | Read each document | cache, known layout, PDF text layer, local OCR, then the local model reader | built |
+| A1 | Say what each page is | MiniLM classifier, phrase table as fallback and baseline | built; trained on generated pages |
+| A2 | Evidence integrity | flags with evidence: AI-tool labels, names that differ, active PDF content | built as flags; never a verdict |
+| A3 | Credential research | UMS MOOC list, then a researched catalogue, then web pages read by the local model | built; off unless `CREDENTIAL_RESEARCH=1` |
+| | Issuer check | 21 issuers: public page, browser-driven search form, share mail; discovery agent for the rest | built; gates off by default |
+| B | Eligibility | rule engine, no ML by design; the send gate on published bars | built |
+| | Document checklists | per category, each entry labelled published, derived or provisional | built |
+| C | Course mapping | bi-encoder retrieval, fine-tuned with hard negatives | built and measured on stand-in data; not shown to reviewers (the Committee picks the course) |
+| D | Approval prediction | supervised classification and calibration | not built: needs real decisions |
+| E | Agentic orchestration | tool loop with explicit state and three refusals | built; runs in `demo_agent.py`, not in the portal |
 
-Stage B uses no machine learning by design. The thresholds it checks are published and
-exact, so a model would introduce error where none exists.
+The agent the portal does run is the discovery agent (`src/discovery/graph.py`): a LangGraph `StateGraph` that inspects an issuer's page, writes a checking method, tests it in a sandbox against a real identifier, and saves it as a candidate. Nothing it finds is used until the Internal Team approves it.
 
-## It runs on one laptop
+</details>
 
-Nothing in the prototype requires an API key, a network call, or a paid service. No
-document or note is ever sent to an outside AI service: every model runs on this machine.
+## 🔒 Rules the code cannot break
 
-| What | Where it runs |
+These come from `docs/design-rules.md` §2. They are constraints, not settings.
+
+| Rule | How the code holds it |
 |---|---|
-| Digital PDFs (NPTEL, Coursera, AWS) | text layer, locally |
-| Scans and photographs | OCR, locally on CPU; what OCR cannot read goes to a person |
-| Note rewriting | the local instruct model on the GPU |
-| Eligibility, checklists, review worklist | pure Python |
-| Course mapping | sentence-transformers, local GPU |
-| Agent planning | a deterministic planner, or a local instruct model in 4-bit |
-| Credential research | the researched catalogue, then web pages read by the local model on the GPU |
-| Which local model | chosen from the GPU's memory (`src/hardware.py`): 3B in 4-bit here, up to Qwen3.8-27B on a lab card |
+| Never approves, rejects or grants | No transition from the Committee to `accepted`; the Internal Team role has no transition at all. `tests/test_api.py::TestHardRules` |
+| Never a verdict on authenticity | Flags carry what was observed and the innocent explanation. `TestHardRules` in `test_eligibility.py`, `test_review.py`, `test_extraction.py` read every string |
+| Never submits | Only the `student` role holds `submit`, from `draft` or `on_hold` |
+| Never writes to UMS | No UMS client exists. Write routes are an allowlist; a new one fails `TestHardRules` until someone names it |
+| Never collects UMS credentials | The portal keeps its own accounts: salted scrypt hashes, never logged. UMS sign-in is the University's to connect (rule 5, changed 24 Sep 2026) |
+| Every terminal action is confirmed by a person | Accept, reject and return need an explicit confirmation and, except accept, a reason |
+| Guidance, not discouragement | A missed published bar stops the save and says what it needs; anything with discretion only warns (rule 7, changed 26 Sep 2026). `tests/test_gate.py::TestWording` |
+| Flags attach to documents, not people | The name check names the two documents, never the student. `tests/test_names.py` |
 
-That is a deployment property as much as a cost one. An institution adopting this
-inherits no per-nomination bill and no vendor dependency, and a student's certificate
-never leaves the machine it was uploaded to. A document local OCR genuinely cannot read
-is flagged for a person to read; the pipeline reports how often that happens rather
-than assuming it.
+## 📸 The portal
 
-## Setup
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/readme/sign-in.webp" alt="Sign-in page: registration number and password, with Create account for students and Set up account for staff"></td>
+    <td width="50%" align="center"><img src="docs/readme/benefit-catalogue.webp" alt="Internal Team benefit catalogue: 30 benefits from the Manual, each card marked Published with its category and source"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>One sign-in form for every desk.</b> The account decides which desk opens.</sub></td>
+    <td align="center"><sub><b>Internal Team catalogue.</b> 30 benefits filled from the Manual, each with its source.</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="docs/readme/student-start.webp" alt="Student start page: drop a document to have its category suggested, or choose one of six common categories"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><sub><b>Student start.</b> Drop a document and its category is suggested, or pick one of the six most common.</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/readme/phone-claim.webp" alt="The NPTEL claim form at phone width, one column, with Save as draft fixed at the bottom" width="260"></td>
+    <td valign="middle"><b>Phone width (390 px).</b> The same claim form in one column. The University runs Android and iOS apps beside the UMS website, so a student on a phone is the ordinary case. Every screen is laid out for one column first, with 44 px tap targets and 16 px inputs so iOS Safari does not zoom on focus. Nothing scrolls sideways.</td>
+  </tr>
+</table>
+
+<sub>All screenshots come from a fresh database with no student data. Reviewer desks are not pictured, because they show students' nominations.</sub>
+
+| Desk | Sees | Can |
+|---|---|---|
+| Student | Prepare, upload, drafts, where each nomination is | Save a draft, verify a document, confirm and send, reopen a returned one |
+| Head of Department (Standing Committee) | Nominations routed to them; a category filter | Recommend, hold with a deadline, return, reject; pick the course and its extent; send to another Head |
+| Category Incharge | Only what the Committee passed on, in the one category held | Accept, return or reject; download the decision sheet |
+| Head of School, Coordinator of School | Analytics across every department, reviewer workload | Reports (designed Excel, plain Excel, CSV) and an assistant that answers in English or Hinglish |
+| Internal Team | Benefit catalogue, people and access, routing, verification methods, security log | Add and retire benefits, issue setup codes, approve discovered methods |
+
+## 🚀 Quick start
 
 ```bash
-py -m venv .venv
-.venv\Scripts\activate          # Windows
-pip install -r requirements.txt
-```
-
-Stage B itself needs only the standard library; `requirements.txt` covers later stages.
-`docker compose up --build` skips this section entirely.
-
-```bash
-cp .env.example .env            # optional: every setting has a working default
-```
-
-`torch` must come from the CUDA index, or pip installs the CPU wheel and the
-local agent planner runs without the GPU:
-
-```bash
+git clone https://github.com/ishaan-sandhwar/edurev-nomination-assistant.git
+cd edurev-nomination-assistant
+py -m venv .venv && .venv\Scripts\activate        # Windows; on Linux: python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu130
+npm --prefix frontend install && npm --prefix frontend run build
+python scripts/issue_access_code.py create --role admin --login-id team.lead --name "Internal Team"
+python scripts/serve.py --port 8000                # open http://localhost:8000
 ```
 
-`requirements.txt` gives lower bounds, so it installs whatever is newest that day.
-To get exactly the versions this was last tested with - every file checked against
-the hash its publisher gave - install from the lock instead (Windows, Python 3.13):
+The `create` command prints a one-time setup code for the first Internal Team account; use it under **Set up account**. Students create their own accounts. No API key is needed, and every variable in `.env.example` has a working default. `torch` must come from the CUDA index, or pip installs the CPU wheel and the local model runs without the GPU.
+
+<details>
+<summary><b>🎬 A five-minute demonstration, desk by desk</b></summary>
+
+Start on a **fresh** database with the demo desks on: `PORTAL_DEMO_ACCOUNTS=1 python scripts/serve.py`. Demo setup codes are published, so never use them on a server other people can reach (see the warning under Running it for real people). Each browser tab is its own sign-in, so open one tab per desk.
+
+1. **Student.** Set up account `12416912` with `EDU-DEMO-0417`. Drop a certificate on the start page. The category is suggested, the checklist row fills, and the issuer check runs. Write a note, press **Put it into English**, confirm, save and send.
+2. **Head of Department.** Set up `hod.cse` with `EDU-DEMO-HOD1`. Open the nomination: one page with the review points, the issuer's page and the student's note. Recommend it, or hold it with a deadline.
+3. **Category Incharge.** Set up `incharge.nptel` with `EDU-INCH-NPTL` (one Incharge per category). Accept, and download the decision sheet.
+4. **Head of School.** Set up `head.school` with `EDU-DEMO-HOS2`. Open **Analytics**, and ask the assistant for a report.
+5. **Internal Team.** Set up `team.admin` with `EDU-DEMO-TEAM`. Look at **Security log** and **People and access**.
+
+</details>
+
+<details>
+<summary><b>Running it for real people: tunnel, phones, red-team, container</b></summary>
+
+> [!WARNING]
+> Before the portal faces anyone else, run `python scripts/issue_access_code.py close-demo`. It disables every demo desk nobody has opened and withdraws its published code. `serve.py` refuses to start behind a public host name while such a desk is open.
+
+**Behind a tunnel** (faculty on another network, or a shared GPU server such as JupyterHub, where the `/proxy/<port>/` path does not load the portal):
 
 ```bash
-pip install --require-hashes -r requirements.lock --extra-index-url https://download.pytorch.org/whl/cu130
+cloudflared tunnel --no-autoupdate --protocol http2 --url http://localhost:8000
+python scripts/serve.py --port 8000 --host 127.0.0.1 --forwarded-header cf-connecting-ip --allowed-host "*.trycloudflare.com"
 ```
 
-On another platform (a Linux GPU machine, say) install from `requirements.txt`, run the
-tests, then `python scripts/lock_requirements.py` writes that machine's own lock.
+`--host 127.0.0.1` keeps the port off the shared network. `--forwarded-header` makes rate limits count the real client, not the tunnel. HTTP/2 runs over TCP, which survived a campus network that dropped QUIC every 15 to 35 minutes. Build the UI first (`npm --prefix frontend run build`): `serve.py` serves whatever `frontend/dist` holds, however old.
 
-### Environment
+**Red-team session.** `python scripts/make_tls_cert.py`, then `python scripts/serve.py --tls` (https on 8443, no reload, no version banner). What it defends is in [`docs/security.md`](docs/security.md).
 
-Nothing here is required, and there is no API key to set. Every variable below
-has a working default.
+**Phones on the same wifi.** `serve.py` listens on `0.0.0.0` by default; open the laptop's address on the handset.
 
-| Variable | Used by | Required |
+**Development.** `uvicorn src.api.main:app --reload --host 0.0.0.0` and `npm --prefix frontend run dev -- --host 0.0.0.0`. Only one API fits the 4 GB GPU, so stop the dev API before starting `serve.py`.
+
+**One container.** `docker compose up --build`, then http://localhost:8000.
+
+**Exact versions.** `pip install --require-hashes -r requirements.lock --extra-index-url https://download.pytorch.org/whl/cu130` installs the versions last tested, hash-checked (Windows, Python 3.13). On another platform, install from `requirements.txt`, run the tests, then `python scripts/lock_requirements.py`.
+
+</details>
+
+## 📊 Results
+
+> [!IMPORTANT]
+> Every model figure below is measured on **generated** pages and a **stand-in** course list. The University's sample packets and course catalogue have been requested and have not arrived (`docs/data_gaps.md`). Each report prints `Reportable: NO` until real data replaces the fixtures, and two tests fail if that gate is loosened.
+
+**Page typing (Stage A1)** · `python scripts/train_doctype.py` · 1,148 held-out pages from 26 templates no model saw
+
+| Model | Macro F1 | | Abstains |
+|---|---|---|---|
+| Keyword phrase table (before) | 0.394 | `████` | 0.609 |
+| TF-IDF + logistic regression | 0.639 | `██████` | 0.341 |
+| MiniLM embeddings + logistic regression | 0.888 | `█████████` | 0.107 |
+| **MiniLM + phrase-table hybrid (ships)** | **0.916** | `█████████` | 0.071 |
+
+The split is the experiment. A random split lets the model see the same wording twice and scores TF-IDF at **1.000**; holding out whole templates scores it at **0.639**. Both rows stay in `outputs/reports/doctype.md`. The phrase table can emit only 8 of the 13 classes, so five are misses however a page is worded.
+
+**Course mapping (Stage C)** · `python scripts/train_retriever.py` · 60 stand-in courses, 30 held-out queries
+
+| Retriever | P@1 | MRR | R@3 | R@10 |
+|---|---|---|---|---|
+| Random | 0.000 | 0.051 | 0.050 | 0.183 |
+| TF-IDF cosine | 0.133 | 0.301 | 0.311 | 0.733 |
+| Zero-shot MiniLM | 0.467 | 0.635 | 0.650 | 1.000 |
+| **Fine-tuned MiniLM** | **0.600** | **0.755** | **0.839** | **1.000** |
+
+Query and course vocabulary are kept disjoint on purpose (a syllabus says *dimensionality reduction*, an achievement says *feature compression*), so TF-IDF at 0.133 is the gap the task was built to have. Hard negatives come from the zero-shot model's own top-20 errors, and the split holds out whole queries.
+
+<details>
+<summary><b>Negative results kept on purpose</b></summary>
+
+**The cross-encoder reranker loses, so it does not ship.** Trained over the bi-encoder's top ten:
+
+| Queries | Mean positive | Mean negative | Separation |
+|---|---|---|---|
+| trained on (90) | 0.869 | 0.211 | **+0.658** |
+| held out (30) | 0.304 | 0.341 | **-0.037** |
+
+It learns the training queries and transfers nothing: held-out P@1 falls from 0.600 to 0.200. Ninety queries is not a training set for a cross-encoder. The code stays for the day the UMS mapping table supplies real pairs. Recall@10 is 1.000 with and without it, which `tests/test_rerank.py` asserts: reranking reorders a fixed candidate set.
+
+**Under OCR damage** the classifier holds macro F1 0.591 at 20% damage, where the phrase table falls to 0.099. One confused glyph inside "has successfully completed" and a keyword is gone.
+
+**Planners.** `demo_agent.py --benchmark` scores the deterministic planner against every cached local model on the same scenarios. The deterministic planner completes every scenario and is the baseline a model has to beat.
+
+</details>
+
+## 📈 Capacity
+
+Measured with `scripts/load_test.py` on the development laptop (16 logical CPUs, RTX 3050 4 GB), load generators on the same machine. Full tables: design rules §6.
+
+| Load | Result |
+|---|---|
+| Students' queue reads, one process | about 430 a second, median 240 ms (100 at once) |
+| Same, four processes (`--workers 4`) | about **1,700 a second**, median 20 to 35 ms |
+| Mixed load on four processes: students, reviewers, analytics | about 855 a second, 200 at once, no failures |
+| 100 students uploading and sending at once, no model | all 100 sent in 27 s; reviewer queue median 0.1 s |
+| 100 at once with the model on | 20 sent in 100 s, 80 told the server is busy; reviewer p95 0.3 s, no page frozen |
+
+> [!NOTE]
+> The GPU is the ceiling, not the web server. One model answer takes about 10 s on this card and a nomination asks for about three, so with every model feature on, the laptop serves about two students a minute at full quality. Past that, the note and title fall back to the student's own words. More GPU raises it; more web processes do not.
+
+## 🚧 Honest limits
+
+- **No real data has reached the models yet.** Every model figure above is on generated or stand-in data.
+- **UMS is not connected.** A student can register any 8-digit number and state any name and standing. That is proven only once the University connects UMS sign-in.
+- **Stage D (approval prediction) is not built.** It needs real decisions to learn from.
+- **The issuer check covers 21 issuers, not the long tail.** A small company's offer letter or an NGO certificate has no issuer page to open. Those go to a person, with the reason shown.
+- **Browser-driven search forms for some issuers have not been run against a real credential.** Every failure path ends in "could not check", never in "no record", so a broken form cannot report a real certificate as missing.
+- **SQLite takes one write at a time.** Writes take milliseconds here, but a University-wide deployment should move to PostgreSQL.
+- **The Manual contradicts itself in three places** (listed below). The engine reports each one instead of choosing.
+
+## 📚 Reference
+
+<details>
+<summary><b>Environment variables</b></summary>
+
+Nothing here is required. A variable set in the shell beats the `.env` file, so `POLISH_LOCAL=off python demo_extraction.py` needs no edit.
+
+| Variable | What it does | Default |
 |---|---|---|
-| `EXTRACTION_CACHE_DIR` | Stage A reading cache | no |
-| `AGENT_MODEL` | Stage E local planner (default `Qwen/Qwen2.5-3B-Instruct`) | no |
-| `CREDENTIAL_RESEARCH` | Stage A3 lookup for a credential the catalogue does not know or knows without a fee; web pages read by the **local** model; off unless `1` | no |
-| `LOCAL_MODEL_TIER` / `LOCAL_MODEL_4BIT` | force the hardware tier (`cpu`, `small-gpu`, `mid-gpu`, `large-gpu`, `lab-gpu`) or the quantisation; `POLISH_MODEL` still names a model outright | no |
-| `PORTAL_DEMO_ACCOUNTS` | the published demo accounts; **off unless set** — `1` for every desk, `students` for the student ones only | no |
-| `PORTAL_OPEN_SIGN_IN` | the developer door (`POST /api/session`, a role and a handle, no code); off unless set — the test suite turns it on, `scripts/serve.py` refuses to start with it | no |
-| `PORTAL_SECRET_KEY` | the server's own key (hex, ≥ 32 bytes) for seals and login counters; unset writes `outputs/secrets/server.key` once | no |
-| `PORTAL_SESSION_IDLE_MINUTES` / `PORTAL_SESSION_MAX_HOURS` | session lifetime, 60 minutes idle and 12 hours at most by default | no |
-| `PORTAL_RATE_LIMIT` / `PORTAL_RATE_LIMIT_SCALE` | per-device rate limits, on unless `0`; the scale raises every bucket for a room behind one address | no |
-| `PORTAL_ALLOWED_HOSTS` | public host names the server answers to (a tunnel's); loopback and private addresses always | no |
-| `PORTAL_FORWARDED_HEADER` | a client-address header set by a tunnel or proxy on this machine, e.g. `cf-connecting-ip` | no |
-| `PORTAL_CORS_ORIGINS` | extra browser origins for a dev frontend served from elsewhere | no |
-| `PORTAL_API_DOCS` | serve `/docs`, `/redoc` and `/openapi.json`; off unless `1` | no |
-| `PORTAL_HOD_CAPACITY` | a limit on open forms per Head of Department; unset means no limit (the default) | no |
+| `NOMINATION_DB` | the database file | `outputs/nominations.sqlite` |
+| `DOCUMENT_MODEL_READ` | the local model reads what patterns and OCR missed | off |
+| `CREDENTIAL_RESEARCH` | look up a credential the catalogue does not know; web pages read by the **local** model | off |
+| `LOCAL_MODEL_TIER` / `POLISH_MODEL` | force the hardware tier (`cpu`, `small-gpu`, `mid-gpu`, `large-gpu`, `lab-gpu`) or name a model | from GPU memory |
+| `POLISH_LOCAL` / `POLISH_WARM` | the local model for notes and titles; load it at start | on / off |
+| `AGENT_MODEL` | the Stage E local planner | `Qwen/Qwen2.5-3B-Instruct` |
+| `VERIFICATION_LIVE_CHECK` | fetch the issuer's answer before the reviewer opens it | off |
+| `VERIFICATION_BROWSER_CHECK` / `VERIFICATION_BROWSER_SLOTS` | drive issuers' search forms in a browser; browsers at once per process | off / 4 |
+| `VERIFICATION_MAILBOX_CHECK` | read Oracle's share mail (`CERTVIEW_IMAP_*`) | off |
+| `VERIFICATION_DISCOVERY` | the discovery agent for unknown issuers | off |
+| `PORTAL_DEMO_ACCOUNTS` | the published demo desks: `1` for all, `students` for the student ones | off |
+| `PORTAL_ALLOWED_HOSTS` / `PORTAL_FORWARDED_HEADER` | public host names (a tunnel's); the client-address header it sets | none |
+| `PORTAL_SECRET_KEY` | the key for seals and login counters (hex, 32 bytes or more) | written once to `outputs/secrets/` |
+| `PORTAL_SESSION_IDLE_MINUTES` / `PORTAL_SESSION_MAX_HOURS` | session lifetime | 60 / 12 |
+| `PORTAL_RATE_LIMIT` / `PORTAL_RATE_LIMIT_SCALE` | per-device limits; scale for a room behind one address | on / 1 |
+| `PORTAL_HOD_CAPACITY` | open forms per Head of Department | no limit |
+| `PORTAL_OPEN_SIGN_IN` | the developer door, for tests only; `serve.py` refuses to start with it | off |
+| `PORTAL_API_DOCS` / `PORTAL_CORS_ORIGINS` | serve `/docs`; extra browser origins | off / none |
 
-A variable already set in the shell beats the file, so a one-off run needs no
-edit:
+</details>
 
-```bash
-POLISH_LOCAL=off python demo_extraction.py
-```
+<details>
+<summary><b>Sign-in, accounts and demo desks</b></summary>
 
-## Run
+One form for everybody: a University registration number (8 digits for a student, shorter for staff, such as 30648) and a password chosen for this portal. Nobody picks a desk; a login ID belongs to exactly one account.
 
-### The portals
+- **Students create their own account.** Staff numbers are shorter, so no student can claim one before the Internal Team adds its holder.
+- **Every other desk is added by the Internal Team** under People and access, which shows a one-time setup code once. Nobody can make themselves a Head of Department.
+- **A forgotten password:** the Internal Team resets the account and issues a new setup code.
+- **Passwords** are 8 to 128 characters, not the login ID, not a common password, and stored only as a salted scrypt hash (N=2^15, r=8, p=3). Five wrong tries from one device lock that device out of that ID for 15 minutes; thirty from anywhere lock the ID until a reset. One account holds one live session.
 
-Two terminals. The API serves both portals; the role you sign in as decides which
-one you get.
+Demo desks exist only with `PORTAL_DEMO_ACCOUNTS` set, are tagged "demo account" wherever they appear, and prove nothing about who acted. The first person to use a code chooses the password.
 
-```bash
-uvicorn src.api.main:app --reload --host 0.0.0.0   # terminal 1
-cd frontend && npm install && npm run dev -- --host 0.0.0.0   # terminal 2
-```
-
-**Facing people who are trying to break it** — a red-team session, or any network
-you do not control — use the hardened launcher instead: one origin for the built
-frontend and the API, https, no reload, no version banner. What it defends and what
-an attacker gets back is in [`docs/security.md`](docs/security.md).
-
-```bash
-npm --prefix frontend run build
-python scripts/make_tls_cert.py        # compare the fingerprint it prints on each device
-python scripts/serve.py --tls          # https://<this-machine>:8443
-```
-
-`--host 0.0.0.0` on both is what lets a phone on the same wifi join. Vite prints a
-Network address; open that on the handset. The browser derives the API address
-from the page it was served, so no configuration is needed on the phone.
-
-**Several people at once is the intended way to demonstrate this.** The session
-token lives in `sessionStorage`, which is per tab, so every tab is an independent
-sign-in — two students in one browser, a Head of Department in another, the
-Category Incharge on a phone, all at the same time. One account holds one live
-session: signing in to the same account again ends the older one, and its tab says
-so. Queues poll every four seconds and only
-re-render when something actually changed, so a submission appears on the
-reviewer's screen without anyone reloading.
-
-Measured with 20 students and 6 reviewers acting simultaneously: 88 requests per
-second, queue reads at 6ms median and 15ms at the 95th percentile.
-
-**Signing in** (`src/workflow/accounts.py`). One form for everybody: a University
-registration number (a student's has 8 digits; a teacher's or a Head's is shorter,
-such as 30648) and a password chosen for this portal. Nobody picks a desk - the
-account decides which one opens: Student, Head of Department, Category Incharge,
-Head of School, Coordinator of School or Internal Team. A login ID belongs to
-exactly one account, so it names exactly one desk.
-
-* **Students create their own account** under "Create an account": an 8-digit
-  registration number and a password. Staff numbers are shorter, so no student can claim
-  one before the Internal Team adds its holder.
-* **Every other desk is added by the Internal Team** under People and access, which
-  shows a one-time setup code once. The person chooses "Set up your account" on the
-  sign-in page and uses the code to choose a password. Nobody can make themselves a
-  Head of Department.
-* **A forgotten password**: the Internal Team resets the account, which clears the
-  password and issues a new setup code; the person uses it under "Forgot password?".
-* Passwords are 8 to 128 characters, not the login ID, not one of the most common
-  passwords, and stored only as a salted scrypt hash (N=2^15, r=8, p=3) with the cost
-  written beside it. Five wrong tries from one device lock that device out of that ID
-  for fifteen minutes; thirty from anywhere lock the ID until a reset. A setup code is
-  shaped `EDU-XXXX-XXXX`, works once, and anything else typed into its box is refused
-  before it is sent.
-
-The first Internal Team account comes from the server's own terminal:
-`python scripts/issue_access_code.py create --role admin --login-id team.lead
---name "Internal Team"` prints its setup code. At deployment the University connects
-UMS sign-in in place of these accounts (design rules §2, rule 5, as changed on
-24 September 2026).
-
-**Demo accounts** are off unless the server is started with `PORTAL_DEMO_ACCOUNTS=1`
-(every desk) or `=students` (the student desks only). Their setup codes are published
-in `src/workflow/accounts.py`, so they prove nothing about who acted and are tagged
-"demo account" wherever they appear; the first person to use one chooses its
-password. Turn them off before the portal faces real people.
-
-| Demo account | Login ID | Setup code |
+| Demo desk | Login ID | Setup code |
 |---|---|---|
-| Student — Ishaan Sandhwar | `12416912` | `EDU-DEMO-0417` |
-| Committee — Head of Department / Faculty Member | `hod.cse` / `faculty.cse` | `EDU-DEMO-HOD1` / `-FAC1` |
-| Committee — a second Head of Department, for routing demos | `hod.eee` | `EDU-DEMO-HOD2` |
-| Head of School — analytics across every department | `head.school` | `EDU-DEMO-HOS2` |
-| Coordinator of School — the same analytics | `coord.school` | `EDU-DEMO-COS1` |
-| Category Incharge, one per category | `incharge.nptel`, `incharge.grade`, `incharge.attendance`, … | `EDU-INCH-NPTL`, `-GRAD`, `-ATTN`, … |
+| Student | `12416912` | `EDU-DEMO-0417` |
+| Committee: Head of Department / Faculty Member | `hod.cse` / `faculty.cse` | `EDU-DEMO-HOD1` / `EDU-DEMO-FAC1` |
+| Committee: a second Head of Department, for routing | `hod.eee` | `EDU-DEMO-HOD2` |
+| Head of School / Coordinator of School | `head.school` / `coord.school` | `EDU-DEMO-HOS2` / `EDU-DEMO-COS1` |
+| Category Incharge, one per category | `incharge.nptel`, `incharge.grade`, `incharge.attendance`, … | `EDU-INCH-NPTL`, `EDU-INCH-GRAD`, `EDU-INCH-ATTN`, … |
 | Internal Team | `team.admin` | `EDU-DEMO-TEAM` |
 
-**Routing to a Head of Department.** A submitted nomination goes first to the
-student's own Head of Department, who keeps it or sends it on with **Send to** - a
-list of the Heads of Department who cover its subject (since 5 October 2026). For a
-student with no Head of Department allocated it is routed (`src/routing/`): an admit
-card or score card to the whole Committee, anything else by subject domain to the
-best fit. There is no limit on how many one Head of Department holds unless
-`PORTAL_HOD_CAPACITY` sets one.
-Each Head of Department keeps domains, courses taught and their own benefit sentences
-under **My routing profile**; the Internal Team sees the load, allocates each
-student's own Head and can edit any profile under **Heads of Department and
-routing**. With no profiles set up, the Committee works as one desk, as before.
+</details>
 
-A Committee member can narrow their queue to some categories - every Recognition of
-Prior Learning first, or that and Grade Upgradation together - from the dropdown
-above it, ticking as many as they like. It changes only what their own screen lists;
-the queue the server sends is the same either way.
+<details>
+<summary><b>Routing, holds, notes and analytics</b></summary>
 
-The Category Incharge's queue and nomination say which Committee member passed it
-on, with their designation — "Passed by Dr. Neha Kapoor, Head of Department" — and
-each ticked point says who confirmed it. The event log itself still holds handles
-only; names are looked up from the accounts when a reviewer's screen needs them,
-and a student's own screen names no reviewer.
+**Routing.** A sent nomination goes first to the student's own Head of Department, who keeps it or passes it on with **Send to**, a list of the Heads who cover its subject. A student with no Head allocated is routed by `src/routing/`: an admit card or score card to the whole Committee, anything else by subject domain. Each Head keeps domains, courses taught and benefit sentences under **My routing profile**.
 
-**Analytics.** A Head of Department's **Analytics** tab counts their own department's
-students; the Head of School and the Coordinator of School see every department, every
-reviewer's workload and every student. Each has the master report and particular reports
-(designed Excel, plain Excel, CSV) and an assistant that answers questions in English or
-Hinglish - "CSE ke rejected NPTEL ka designed excel chahiye" - and hands back the file. A
-Head of Department's page never puts a student's name beside an outcome. To see it full,
-write a term of fictional nominations into a copy of the database first:
-`python scripts/seed_demo_analytics.py --db copy.sqlite` (`--clear` removes them).
+**Holds.** A Head of Department can put an incomplete nomination on hold with what to add and a deadline. It stays on their desk, the student is told, and it comes back to the same Head when sent. After the deadline the student can no longer send it, and the Head decides.
 
-**Holds and notes.** A Head of Department can put an incomplete nomination **on hold**
-with what to add and a deadline; it stays in their queue, the student is nudged, and it
-comes back to them when sent. **Write it properly** turns a few typed words into the
-message the student reads, which the reviewer checks before confirming.
+**Notes.** **Write it properly** turns a reviewer's few words into the message the student reads; the reviewer checks it before confirming. The Category Incharge sees who passed a nomination on and their designation.
 
-**Measuring.** `python scripts/benchmark_assistant.py` compares the model's reading of
-questions with the keyword rules; `python scripts/load_test.py` measures how many people
-one server takes at once (design rules §6, Capacity).
+**Analytics.** A Head of Department's tab counts their own department and never puts a student's name beside an outcome. The Head of School and the Coordinator of School see every department and every reviewer's workload. To see the charts full, seed fictional nominations into a **copy** of the database, never the live one: `python scripts/seed_demo_analytics.py --db copy.sqlite` (`--clear` removes them).
 
-Sign in three times, in three browser profiles or windows, to walk the chain:
+</details>
 
-| Sign in as | You get | You can |
-|---|---|---|
-| Student | Prepare, upload evidence, drafts | Save a draft, confirm and submit, reopen a returned one |
-| Head of Department (Standing Committee) | The list of nominations sent to them | Recommend to the Category Incharge, hold for a missing document, return with a reason, or not recommend |
-| Category Incharge | Only what the Committee passed on, in the one category they hold | Accept, reject, or return with a reason; download the decision sheet |
-| Head of School | A page of their own; the oversight portal is built next | Nothing in the nomination workflow |
-| Internal Team | The benefit catalogue, verification methods, people and access | Add, update and remove benefits; approve discovered methods; add people, reset passwords, disable accounts |
+<details>
+<summary><b>Security</b></summary>
 
-A nomination the Committee returns stops there. It is absent from the Category
-Incharge's queue, unreachable by id, and refused if requested anyway — enforced by
-the query and the transition table, not by a screen declining to draw it.
+Full threat model and measurements: [`docs/security.md`](docs/security.md) and design rules §5.
 
-Everything is stored in `outputs/nominations.sqlite`, which is gitignored. Delete
-the file to start a demo clean.
+- **Uploads** are identified by magic bytes, never the extension. A PDF's streams are unpacked once under a ceiling before any reader opens it, because 10 MB of zeros is 10 GB unpacked.
+- **PDFium runs in a process of its own** under a clock and a memory limit, one file at a time (`src/extraction/pdfium_guard.py`).
+- **Prompt injection:** extraction output is schema-constrained, and a document with text addressed to its reader has every value held for confirmation (`tests/test_extraction.py::TestPromptInjection`).
+- **Sealed drafts:** everything the server prepares for the browser to carry back is sealed with an HMAC bound to the student, so a payload edited in developer tools is refused (`src/api/integrity.py`, `tests/test_hardening.py`).
+- **Access:** authorisation is on the routes, and another desk's nomination answers 404, not 403. A reviewer's queue rows carry no student email, phone or photo.
+- **SQL:** every statement is built from reviewed constants with bound values; `tests/test_sql_injection.py` walks the source tree to keep it that way.
+- **Rate limits** per device, a host-name check, security headers, and a security log the Internal Team can read.
 
-### The command-line demos
+</details>
+
+<details>
+<summary><b>Data handling</b></summary>
+
+- `data/`, `outputs/` and every document format are gitignored. No institutional data, sample document or extracted PII belongs in this repository.
+- An uploaded page is held only while a decision is outstanding. Accepting or rejecting a nomination purges its evidence; what the system learned from it (document layout features, verification methods, category precedent) is kept.
+- No document and no note is sent to a hosted AI service. The issuer check sends a certificate ID to that issuer's own site, and nowhere else.
+
+</details>
+
+<details>
+<summary><b>Command-line demos, training and tests</b></summary>
 
 ```bash
-python demo_eligibility.py      # Stage B: three worked scenarios, full text report
-python demo_extraction.py       # Stage A: routing and cost on synthetic documents
-python demo_extraction.py data/raw       # ...or on real documents you supply
-python demo_mapping.py          # Stage C: the three mandatory baselines
-python demo_agent.py            # Stage E: one run, every step traced
-python demo_agent.py --benchmark         # planners compared on the same scenarios
-pytest                          # 2,703 tests
+python demo_eligibility.py              # Stage B: three worked scenarios, full text report
+python demo_extraction.py [data/raw]    # Stage A: routing and cost, synthetic or your own documents
+python demo_suggest.py                  # category suggestion: rule, TF-IDF and encoder compared
+python demo_verification.py             # issuer provenance on five documents, offline
+python demo_mapping.py                  # Stage C: the three baselines
+python demo_agent.py [--benchmark]      # Stage E: one traced run, or every planner compared
+
+python scripts/train_doctype.py [--quick] [--no-embedding]   # Stage A1
+python scripts/train_retriever.py [--no-finetune] [--rerank] # Stage C
+python scripts/benchmark_planners.py [--deterministic-only]  # Stage E
+python scripts/benchmark_assistant.py   # the analytics assistant: model against keyword rules
+python scripts/load_test.py             # how many people one server takes
+
+pytest                                  # 2,770 passed, 1 skipped (about 5 minutes)
 ```
 
-### Training
-
-```bash
-python scripts/train_doctype.py                 # Stage A1: every candidate, full report
-python scripts/train_doctype.py --quick         # smoke test, seconds, no GPU
-python scripts/train_doctype.py --no-embedding  # skip the GPU model
-
-python scripts/train_retriever.py               # Stage C: all four retrievers + fine-tune
-python scripts/benchmark_planners.py            # Stage E: every cached planner model
-python scripts/benchmark_planners.py --deterministic-only
-```
-
-One run writes four things: the winning model to `outputs/checkpoints/`, its card
-to `docs/model-card-doctype.md`, the metric tables to `outputs/reports/`, and a
-run record - git SHA, seed, device, library versions, config, metrics, baselines -
-to `outputs/runs/`. Nothing is printed and then lost.
-
-Stage A picks the checkpoint up on its own. `DOCTYPE_MODEL=off` pins it back to
-the phrase table, which is how the difference is demonstrated rather than
-described.
-
-### In one container
-
-```bash
-docker compose up --build       # then open http://localhost:8000
-```
-
-The container serves the API and both portals on one port, so there is no second
-terminal and no Vite. A phone on the same wifi reaches it at the host's address.
-
-### On phones
-
-The portals are built mobile first: one column by default, a second only once it
-fits, 44px minimum tap targets, and 16px inputs so iOS Safari does not zoom the
-page on focus. Nothing scrolls sideways. The University runs Android and iOS apps
-beside the UMS website, so a student meeting this on a phone is the ordinary case
-rather than the degraded one.
-
-### The web application
-
-Two processes. The API wraps the domain modules; the front end is a Vite + React +
-TypeScript app that talks to it.
-
-```bash
-uvicorn src.api.main:app --reload    # http://127.0.0.1:8000  (OpenAPI at /docs)
-
-cd frontend && npm install && npm run dev    # http://localhost:5173
-```
-
-The API is read-only by construction: no PUT, no DELETE, no PATCH, and no route
-named submit, approve, reject or decide. `tests/test_api.py::TestHardRules` asserts
-that against the generated OpenAPI schema, so a write endpoint cannot be added
-without a test failing.
-
-Programmatic use:
+One training run writes the checkpoint to `outputs/checkpoints/`, its card to `docs/`, the metric tables to `outputs/reports/`, and a run record (git SHA, seed, device, library versions, config, metrics, baselines) to `outputs/runs/`. `DOCTYPE_MODEL=off` pins Stage A back to the phrase table, which is how the difference is shown rather than described. CI runs ruff, the suite on Python 3.11 and 3.13, and a real `--quick` training run on CPU.
 
 ```python
 from src.eligibility.engine import evaluate_all
@@ -342,372 +410,22 @@ from src.eligibility.report import render_summary
 from src.schemas import Achievement, Category, StudentProfile
 
 profile = StudentProfile(
-    student_id="anon-0001",          # pseudonymous - never a registration number
+    student_id="anon-0001",          # pseudonymous: never a registration number
     cgpa=8.42,
     attendance_excluding_bonus=88.0,
     attendance_excluding_bonus_and_duty_leave=84.0,
     year_of_study=3,
 )
-achievement = Achievement(
-    category=Category.NPTEL_MOOC,
-    seeks_full_course_equivalence=True,
-)
+achievement = Achievement(category=Category.NPTEL_MOOC, seeks_full_course_equivalence=True)
 print(render_summary(evaluate_all(profile, achievement)))
 ```
 
-`evaluate_all` runs every documented category, not only the one claimed, so a student
-sees benefits they did not think to ask about.
+`evaluate_all` runs every documented category, not only the one claimed, so a student sees benefits they did not think to ask about.
 
-## Layout
+</details>
 
-```
-config.py                 every path, seed and hyperparameter, in one place
-src/
-  schemas.py              shared dataclasses for every stage
-  eligibility/
-    constants.py          published thresholds, transcribed from the guide
-    rules.py              one function per category
-    engine.py             status resolution, sanity bounds
-    report.py             plain-text rendering
-  documents/
-    checklist.py          per-category packet contents, each entry with provenance
-    report.py             plain-text rendering
-  agent/
-    tools.py              the seven tools; none of them submits or approves
-    state.py              explicit state, carried across steps
-    planner.py            deterministic planner, and a local model planner
-    loop.py               the loop, and the three refusals that constrain a planner
-    evaluate.py           task-level scoring: completion, correctness, step count
-  extraction/
-    schema.py             the fixed field set, closed by construction
-    security.py           magic bytes, injection defence, bounds, PII redaction
-    unpacking.py          what a PDF may unpack to, measured before any reader opens it
-    pdfium_guard.py       the only way to PDFium: one file at a time, to a helper process
-    pdfium_helper.py      that process's program; draws pages, reads links, imports nothing here
-    process_limits.py     the helper's memory limit, set from outside it (a Windows job)
-    cache.py              content-addressed; stores results, never documents
-    registry.py           known provider layouts, read by pattern for nothing
-    ocr.py                scans read locally; never leaves the machine
-    pipeline.py           the cascade, cheapest route first, every route local
-    providers.py          the one shape a local model's answer takes
-  admin/
-    models.py             a benefit record, its provenance, and what a change must satisfy
-    store.py              CRUD over the catalogue, audited in the same transaction
-    seeds.py              what the panel opens with, derived from the encoded criteria
-  api/
-    admin.py              the panel's routes; every one requires the admin role
-    main.py               FastAPI routes; one /api/prepare call fills every panel
-    models.py             request validation, converting inward to the dataclasses
-    serialize.py          dataclasses to JSON, adding no field the engine did not set
-  committee/
-    review.py             the generated review worklist - no decision field, ever
-  models/
-    doctype/
-      dataset.py          generated pages, the template groups, the OCR noise model
-      baseline.py         the phrase table, as an estimator, so the baseline is fair
-      train.py            TF-IDF and embedding classifiers; both abstain
-      hybrid.py           the two orders of consulting model and phrase table
-      evaluate.py         macro P/R/F1, confusion, the noise sweep, grouped CV
-      infer.py            the only place Stage A touches the model, and its fallbacks
-  mlops/
-    tracking.py           a run record per experiment; the data-provenance gate
-    registry.py           checkpoints with model cards, verified on load
-  mapping/
-    corpus.py             course records, validation, coverage gate
-    achievements.py       the query side, with verifiability recorded
-    labels.py             append-only graded relevance judgements
-    retrieval.py          random, TF-IDF and zero-shot encoder baselines
-    stand_in.py           the generated corpus, and the paraphrase barrier
-    finetune.py           hard-negative mining and the contrastive fine-tune
-    rerank.py             the cross-encoder second stage, over the top candidates
-    evaluate.py           P@1, Recall@k, MRR, nDCG@k + the reportability gate
-tests/                    2,703 tests; fixtures/ holds the synthetic corpus and labels
-docs/design-rules.md      the constraints this system is built to; code cites these
-docs/data_gaps.md         what the guide does not publish, and what has been requested
-demo_eligibility.py       Stage B worked scenarios
-demo_extraction.py        Stage A routing and cost
-demo_mapping.py           Stage C baseline comparison
-demo_agent.py             Stage E trace and planner benchmark
-scripts/train_doctype.py  trains Stage A1, writes the checkpoint, card and report
-scripts/train_retriever.py  Stage C baselines and the bi-encoder fine-tune
-scripts/benchmark_planners.py  Stage E planners, scored and recorded
-outputs/runs/             one JSON record per experiment, plus a CSV index
-outputs/reports/          the rendered metric tables
-docs/model-card-doctype.md  what the classifier is for, and what it is not for
-Dockerfile, compose.yaml  one container, one port, API and both portals
-frontend/                 Vite + React + TypeScript client
-  src/styles/tokens.css   the palette; the accent is reserved for what is unknown
-  src/components/Glyph.tsx   the four-state glyph grammar
-  src/components/Ledger.tsx  the criteria ledger and its evaluation sweep
-```
-
-## The admin panel: the internal team's benefit catalogue
-
-Sign in as **Internal Team** for a tab per category plus an "All" tab, and add,
-update and delete against whichever is open. Requested by the Division so the
-catalogue stops being a developer's job: a revised slab used to mean editing
-`src/eligibility/constants.py` and redeploying.
-
-Three things it does that a plain CRUD screen would not.
-
-**Every row says where it came from.** `Published` means transcribed from the
-Manual or the Cheat Sheet and names the section; `Team entry` means somebody added
-it here. A row marked published while naming no document is flagged on screen —
-that is the shape a mistake takes in a panel like this, where typing a rule can
-quietly give it the authority of the printed page. Design rules §13 says the guide is
-the source of truth and a rule that is not in it must be flagged rather than
-invented; this is that rule at the point of entry.
-
-**Delete retires, and says so.** A nomination submitted last term was submitted
-against the catalogue as it stood then. Dropping the row would leave it pointing
-at nothing and erase the record of what the University offered. The row leaves
-every listing, "Show retired" brings it back, and the confirm step states that
-rather than implying a destruction that does not happen.
-
-**Empty categories explain themselves.** Seeding fills nine categories with 22
-benefits from the published criteria. Social Media Presence, Co-curricular and
-Earn Extra Credits stay empty because nothing has ever been published about them,
-and their tabs carry that reason instead of reading as work nobody got to.
-
-Every change is audited per field — who, when, from what to what, and why — against
-a role and a pseudonymous handle, never a person.
-
-**What it is not.** It maintains this system's own description of the scheme. It
-writes nothing to UMS and reads nothing from it, and it grants nothing to any
-student: whether someone qualifies stays with the rule engine and the committee.
-
-**People and access**, further down the same panel, is who may sign in. Add a person
-with their desk, a designation for Committee members (Head of School, Head of
-Department or Faculty Member — the Category Incharge reads it), a department, and
-for an Incharge the one category they hold. The system generates the code and shows
-it once. A desk never changes on an account: someone moving desk gets a new one, so
-the history of what they decided keeps meaning what it meant. Issuing a new code or
-disabling an account signs the person out at once; every change is audited.
-
-Authorisation is on the routes. A student, a Committee member or the Head of
-School gets a 403 from the server, not a blank screen from React —
-`tests/test_admin.py` asserts it for all three.
-
-## Document checklists
-
-The guide publishes document lists unevenly: Duty Leave's is written out in full, most
-categories are covered only by a general description of the evidence packet, and the
-prescribed forms have been requested but not received. Every checklist entry therefore
-carries its provenance.
-
-| Provenance | Meaning |
-|---|---|
-| `PUBLISHED` | named in the guide |
-| `DERIVED` | follows necessarily from a published criterion — the 80G certificate is derived, because Stage B already checks 80G registration |
-| `PROVISIONAL` | a reasonable expectation the guide does not state; flagged, and never shown to a student as firm |
-
-A `DERIVED` entry must name the criterion it evidences or explain itself; a `PROVISIONAL`
-entry must carry a caveat. Both are enforced by tests, which is how three entries that
-had quietly claimed to be derived were caught.
-
-`ChecklistResult.completeness_count` is the document-completeness feature Stage D
-consumes as a tabular input.
-
-## Stage C: nothing is a result until every input says so
-
-The course catalogue and the UMS mapping table have been requested and have not arrived
-(docs/data_gaps.md items 2 and 3). The retrieval pipeline is therefore built and tested
-against synthetic fixtures, which creates an obvious hazard: a number measured on a
-fixture looks exactly like a number measured on data.
-
-Three gates close it. `CourseCorpus.coverage().is_metric_grade`,
-`DescriptorSet.coverage().is_metric_grade` and `LabelSet.coverage().is_metric_grade` are
-each false while their input is synthetic, thin or unverified, and
-`RetrievalReport.is_reportable` is their conjunction. `render_report` prints
-**"Reportable: NO"** with the reasons, so a figure cannot be lifted out of a console log
-by accident. Two tests fail if any of this is loosened.
-
-The same rule applies to labels: an LLM-proposed label that no human has verified never
-enters an evaluation split. Scoring a retriever against labels a model wrote measures
-agreement with a model, not agreement with the committee. A cheap model may *generate*
-candidate labels - that is a stated cost-optimisation - but a human verifies before they
-count.
-
-Three baselines are reported for every retrieval claim: random ranking, TF-IDF, and
-zero-shot embeddings. Random is not a formality - it fixes the chance floor, and on a
-small corpus it is what reveals that a respectable-looking Recall@10 is not respectable
-at all.
-
-### The task had to exist before it could be measured
-
-The eight-course fixture scored TF-IDF and the zero-shot encoder at P@1 = 1.000 each.
-That is not a strong result, it is an absent one: eight courses cannot separate two
-methods. `src/mapping/stand_in.py` generates 60 stand-in courses across 10 subject
-areas so the comparison has somewhere to happen. Every record is `synthetic` and every
-code is `SYN-*`, so all three gates stay shut and the table still prints
-**"Reportable: NO"** - a bigger synthetic corpus is not a smaller real one.
-
-The design that makes it a task rather than a lookup is that **query and document
-vocabulary are disjoint**. A syllabus says `dimensionality reduction`; an achievement
-describing the same learning says `feature compression`. Two tests enforce it.
-
-```bash
-python scripts/train_retriever.py             # all four, on 30 held-out queries
-python scripts/train_retriever.py --no-finetune
-```
-
-| retriever | P@1 | MRR | R@3 | R@10 |
-|---|---|---|---|---|
-| random | 0.000 | 0.051 | 0.050 | 0.183 |
-| TF-IDF cosine | 0.133 | 0.301 | 0.311 | 0.733 |
-| zero-shot MiniLM | 0.467 | 0.635 | 0.650 | 1.000 |
-| **fine-tuned MiniLM** | **0.600** | **0.755** | **0.839** | **1.000** |
-
-TF-IDF at 0.133 is the paraphrase barrier working - lexical overlap genuinely does not
-solve this. The fine-tune uses hard negatives mined from the zero-shot retriever's own
-top-20 errors, which is the semantically-adjacent-but-wrong failure the design calls
-for, and it holds out whole *queries* rather than pairs so it cannot be scored on
-something it was trained toward. The script asserts that and exits rather than reporting
-if the split ever leaks.
-
-What the number says: the pipeline can learn to bridge a vocabulary gap over a known
-topic structure. What it does not say: that the mapping is academically right. That is
-the Head of School's judgement and its ground truth is the UMS mapping table. Running
-this against a real catalogue with these invented labels is refused outright.
-
-### The second stage exists, and does not ship
-
-`--rerank` trains a cross-encoder over the bi-encoder's top ten. It is off by default
-because it was measured and it loses:
-
-| queries | mean positive | mean negative | separation |
-|---|---|---|---|
-| trained on (90) | 0.869 | 0.211 | **+0.658** |
-| held out (30) | 0.304 | 0.341 | **-0.037** |
-
-It learns the training queries almost perfectly and transfers nothing — held-out P@1
-drops from 0.600 to 0.200. Ninety distinct queries is not a training set for a
-cross-encoder. design rules §3 says a stage that does not beat the simpler method is a
-negative result to report and the simpler method is what to recommend, so the
-bi-encoder alone ships and the code stays for the day the UMS mapping table supplies
-real pairs.
-
-Recall@10 is 1.000 with and without it, which is the check that the pipeline is wired
-correctly: reranking reorders a fixed candidate set, so recall at the window depth
-cannot move. `tests/test_rerank.py` asserts that rather than trusting it.
-
-## Stage A: the cheapest route that works
-
-A document is tried against four routes in order, and the first that fills the schema
-wins:
-
-    cache → known layout → PDF text layer → local OCR
-
-All four are free and run on this machine. A scan that OCR cannot read is flagged for a
-person to read; nothing is sent anywhere. The route taken is recorded on every
-extraction, so the split is measured rather than asserted — `demo_extraction.py` prints
-it for whatever documents it is pointed at.
-
-The known-layout registry gives the system a property worth reporting: **cost per
-document falls as usage grows.** Once a provider's template is described, every
-certificate of that kind is read for nothing, forever.
-
-Three defences are worth naming because they are structural rather than filters. Uploads
-are identified by **magic bytes, never the extension**. Extraction output is
-**schema-constrained**, so a document cannot cause a field to exist. And a document
-containing text addressed to its reader has **every value held for confirmation** — not
-just flagged, because a pattern looking for "stipend" will read the number straight out
-of the sentence telling the system what to set the stipend to. That case is in
-`tests/test_extraction.py::TestPromptInjection`.
-
-A fourth is about what a file costs to read rather than what it says. A PDF's streams are
-**unpacked once under a ceiling before either PDF reader opens the file**, because ten
-megabytes of zeros are ten gigabytes once unpacked and neither reader stops that on its own;
-a file past a limit is refused in a sentence that says what to send instead. And PDFium, which
-draws pages for OCR and QR codes, **runs in a process of its own under a clock and a memory
-limit**, because a page can ask it for work no measuring sees and nothing can stop it from
-inside the server. The limits, the real files they were set against and what they do not cover
-are in design rules §5, and the cases are in `tests/test_unpacking.py` and
-`tests/test_pdfium_helper.py`.
-
-## Stage A1: what each page of the packet is
-
-A nomination arrives as one merged PDF. Everything downstream - which fields to
-read, which checklist entry a page satisfies, which issuer to build a verification
-address for - depends on knowing which page is which. That decision used to be a
-table of about a dozen marker phrases. It is now a trained 13-way classifier, with
-the phrase table kept as its fallback and as the baseline it is measured against.
-
-**The split is the experiment.** Pages are generated from templates, so a random
-train/test split lets the model see the same wording twice and scores it at macro
-F1 **1.000**. Holding out whole templates - phrasings the model has never read -
-scores the same model at **0.639**. Both rows stay in the report so the gap is
-visible rather than assumed away, and the grouped split is enforced by a test.
-
-On 1,148 held-out pages from templates no model saw:
-
-| model | macro F1 | abstains |
-|---|---|---|
-| keyword phrase table (previous behaviour) | 0.394 | 0.609 |
-| TF-IDF + logistic regression | 0.639 | 0.341 |
-| MiniLM embeddings + logistic regression | 0.888 | 0.107 |
-| **MiniLM + phrase-table hybrid** | **0.916** | 0.071 |
-
-The phrase table's ceiling is structural: it can emit 8 of the 13 classes, so five
-are automatic misses however a page is worded.
-
-**It abstains rather than guesses.** Below its confidence floor the answer is
-`unrecognised`. A wrong type silently removes a checklist requirement a student
-never sees; an abstention leaves the requirement standing and costs a reviewer one
-glance. The two errors are not interchangeable, which is the same argument that
-descoped the integrity classifier.
-
-**It degrades the way OCR does.** The noise model reproduces the damage actually
-observed - glyph confusions, and the inserted space that once made a correct roll
-number unlookupable - rather than random character replacement. At 20% damage the
-classifier holds macro F1 0.591 where the phrase table falls to 0.099: one
-confused glyph inside "has successfully completed" and a marker is simply gone.
-
-**Every figure here is on generated pages** and is gated as not reportable, for
-the same reason Stage C's are. The sample packets have been requested and have not
-arrived.
-
-## Stage E: the agent plans, the loop constrains
-
-The agent receives a goal and plans across the other stages. It has seven tools, none of
-which submits, approves, or writes anywhere, and the only exit from the loop hands the
-draft to a person.
-
-The loop never trusts the planner's choice. An invented tool, a tool called before its
-inputs exist, and a repeated tool are each refused and reported back, so the worst a bad
-choice can do is spend one of eight steps. That is what makes a small local model safe to
-put in the planner's seat.
-
-Two planners implement the same interface. The **deterministic planner** walks the
-dependency order, needs no model, and completes every scenario — it is the baseline any
-model planner has to beat before its complexity is justified (design rules, section 6).
-The **local planner** puts a small instruct model in the same seat, running in 4-bit on
-the machine the documents were uploaded to.
-
-Nothing in the planner is tuned to one model family: each model is prompted through its
-own chat template and read through the same parser, and a model that ships no template
-falls back to a plain prompt. `demo_agent.py --benchmark` scores every model on the same
-scenarios, so "it works on any local model" is a table rather than a claim.
-
-## The committee worklist
-
-The committee's problem is not that decisions are hard. It is that finding the
-information takes longer than making the decision - every nomination arrives as a
-merged PDF that has to be read end to end first.
-
-So `src/committee/review.py` does not hand a reviewer a standard checklist. It
-generates one from what the system found: every flag raised, every criterion left
-open, every document missing or resting on an unpublished expectation. A clean
-packet produces a short list; a messy one produces a long list with each item
-naming what caused it and where to look.
-
-There is no approve, reject, or decision field in that module, in its JSON, or in
-the interface that renders it - and `tests/test_review.py::TestHardRules` reads
-every string the module can emit to keep it that way. Ticking an item is the
-reviewer's own working note. It stays in their browser, records no decision, and
-the worklist ends by pointing at UMS, where decisions were always recorded.
-
-## Four states, not two
+<details>
+<summary><b>Eligibility states and the Manual's contradictions</b></summary>
 
 | Status | Meaning |
 |---|---|
@@ -716,43 +434,52 @@ the worklist ends by pointing at UMS, where decisions were always recorded.
 | `INDETERMINATE` | nothing is unmet, but an input is missing |
 | `CRITERIA_PENDING` | the category publishes no criteria to check against |
 
-`INDETERMINATE` exists so that a missing input can never become a rejection. `UNMET`
-outranks `UNKNOWN` so a real gap is never hidden behind a missing one.
+`INDETERMINATE` exists so a missing input never becomes a rejection, and `UNMET` outranks `UNKNOWN` so a real gap is never hidden behind a missing one.
 
-**A nomination that misses a published bar is not sent (since 26 September 2026).** Asked
-for by the supervising faculty: a student whose CGPA is below a category's floor - or who
-misses any other bar the Manual publishes without discretion - cannot save or send a
-nomination under it, and is told which bar, their own figure and what it needs. The tile
-for that category says so before anything is uploaded, Save is off in the form, and the
-server refuses the send (`src/eligibility/gate.py`, design rules §2 rule 7 and §3 Stage B).
-Where the Manual leaves room - an internship of outstanding quality below 6.0, attendance
-measured at the end of the term - the student is warned and nothing is stopped. The check
-reads the standing the student states until the University's record is read instead.
+The engine reports these instead of resolving them by assumption (`docs/data_gaps.md`):
 
-## Known contradictions in the source guide
+- **Revenue Generation attendance relaxation:** two tables in the guide give different thresholds.
+- **Overlapping revenue slabs:** ₹10,000 falls in two published slabs, and any amount from ₹50,000 in two more. Whether they add up is not stated; all matching slabs are reported.
+- **Category count:** the University's EDU Revolution site lists 13 categories, the guide's text says 11 and details 10. The three undocumented ones return `CRITERIA_PENDING`; no criteria are invented for them.
 
-The engine surfaces these rather than resolving them by assumption:
+Every checklist entry carries its provenance: `PUBLISHED` (named in the guide), `DERIVED` (follows from a published criterion, and must name it) or `PROVISIONAL` (a reasonable expectation, flagged, never shown to a student as firm).
 
-- **Revenue Generation attendance relaxation** — two tables in the guide give different
-  thresholds (the prose benefit table vs Student-Centric Revenue Generation
-  Policy-26271). Flagged on every evaluation that supplies an amount.
-- **Overlapping revenue slabs** — ₹10,000 falls in two published slabs, and any amount
-  from ₹50,000 falls in two more. Whether the benefits are cumulative or alternative is
-  not stated. All matching slabs are reported and the overlap is flagged.
-- **Category count** — the portal lists 13 categories, the guide's text says 11 and
-  details 10. The three undocumented categories return `CRITERIA_PENDING`. No criteria
-  are invented for them.
+</details>
 
-See `docs/data_gaps.md`.
+<details>
+<summary><b>Repository layout</b></summary>
 
-## Data handling
+```
+config.py                  every path, seed and hyperparameter
+src/
+  eligibility/             published thresholds, one rule per category, the send gate
+  documents/               per-category checklists, each entry with provenance
+  extraction/              upload checks, PDF limits, PDFium helper, OCR, QR, AI-tool labels, the reading cascade
+  models/doctype/          Stage A1: dataset generator, baseline, classifiers, evaluation
+  research/                Stage A3: MOOC list, researched catalogue, local lookup
+  verification/            the issuer registry, the four check routes, Verify, browser capture
+  discovery/               the LangGraph agent that finds how to check a new issuer
+  mapping/                 Stage C: corpus, retrievers, fine-tune, rerank, evaluation gates
+  suggest/                 which category an uploaded document belongs under
+  committee/               review list, name matching, note drafting with the local model
+  workflow/                accounts, transitions, the store, seals, the security log, decision sheets
+  routing/                 Head of Department profiles and assignment
+  analytics/               metrics, reports, the assistant for the oversight desks
+  learning/                what is kept from decisions after the files are purged
+  admin/                   the benefit catalogue, audited per field
+  agent/                   Stage E tool loop (demo and benchmark)
+  api/                     FastAPI routes: portal, admin, routing, analytics, hardening
+  hardware.py              picks the local model tier from GPU memory
+frontend/                  Vite + React + TypeScript portal
+scripts/                   serve, access codes, training, benchmarks, load test, TLS
+tests/                     2,771 tests
+docs/                      design rules, criteria, data gaps, security, model cards
+outputs/runs/, reports/    one record per experiment, and the rendered metric tables
+```
 
-`data/`, `outputs/`, and all document formats are gitignored before any file is added.
-No institutional data, sample document, or extracted PII belongs in this repository.
-CGPA and attendance are carried as exact values only inside Stage B, which needs them to
-compare against thresholds; anything persisted is banded first. Nothing is sent to a
-third-party AI service.
+</details>
 
-## Author
+## 👥 Author
 
-Ishaan, Reg. 12416912, B.Tech CSE (AI & ML).
+Ishaan Sandhwar, Reg. 12416912, B.Tech CSE (AI & ML), Lovely Professional University.
+Built for EDU Revolution, Division of Academic Affairs. The criteria come from the EDU Revolution Manual; where it is silent, the gap is listed in [`docs/data_gaps.md`](docs/data_gaps.md) rather than filled in.

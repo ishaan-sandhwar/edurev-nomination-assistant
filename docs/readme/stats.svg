@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="150" viewBox="0 0 1280 150" role="img" aria-label="Key numbers: 2,770 tests passing; 0 calls to a hosted AI service; 21 certificate issuers with a check route; 0.916 page-type F1 vs 0.394, synthetic; 1,700/s queue reads, 4 workers, one laptop; 6 desks behind one sign-in form">
+<rect x="0.0" y="0" width="200.0" height="150" rx="14" fill="#0f172a"/>
+<rect x="0.5" y=".5" width="199.0" height="149" rx="13.5" fill="none" stroke="#ffffff" stroke-opacity="0.09"/>
+<rect x="22.0" y="0" width="156.0" height="4" rx="2" fill="#38bdf8"/>
+<text x="100.0" y="78" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="42" font-weight="800" fill="#ffffff">2,770</text>
+<text x="100.0" y="110" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15.5" fill="#a8b3c4">tests passing</text>
+<rect x="216.0" y="0" width="200.0" height="150" rx="14" fill="#0f172a"/>
+<rect x="216.5" y=".5" width="199.0" height="149" rx="13.5" fill="none" stroke="#ffffff" stroke-opacity="0.09"/>
+<rect x="238.0" y="0" width="156.0" height="4" rx="2" fill="#a78bfa"/>
+<text x="316.0" y="78" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="42" font-weight="800" fill="#ffffff">0</text>
+<text x="316.0" y="110" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15.5" fill="#a8b3c4">calls to a hosted</text>
+<text x="316.0" y="131" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15.5" fill="#a8b3c4">AI service</text>
+<rect x="432.0" y="0" width="200.0" height="150" rx="14" fill="#0f172a"/>
+<rect x="432.5" y=".5" width="199.0" height="149" rx="13.5" fill="none" stroke="#ffffff" stroke-opacity="0.09"/>
+<rect x="454.0" y="0" width="156.0" height="4" rx="2" fill="#34d399"/>
+<text x="532.0" y="78" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="42" font-weight="800" fill="#ffffff">21</text>
+<text x="532.0" y="110" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15.5" fill="#a8b3c4">certificate issuers</text>
+<text x="532.0" y="131" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15.5" fill="#a8b3c4">with a check route</text>
+<rect x="648.0" y="0" width="200.0" height="150" rx="14" fill="#0f172a"/>
+<rect x="648.5" y=".5" width="199.0" height="149" rx="13.5" fill="none" stroke="#ffffff" stroke-opacity="0.09"/>
+<rect x="670.0" y="0" width="156.0" height="4" rx="2" fill="#f59e0b"/>
+<text x="748.0" y="78" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="42" font-weight="800" fill="#ffffff">0.916</text>
+<text x="748.0" y="110" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15.5" fill="#a8b3c4">page-type F1 vs</text>
+<text x="748.0" y="131" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15.5" fill="#a8b3c4">0.394, synthetic</text>
+<rect x="864.0" y="0" width="200.0" height="150" rx="14" fill="#0f172a"/>
+<rect x="864.5" y=".5" width="199.0" height="149" rx="13.5" fill="none" stroke="#ffffff" stroke-opacity="0.09"/>
+<rect x="886.0" y="0" width="156.0" height="4" rx="2" fill="#f472b6"/>
+<text x="964.0" y="78" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="30" font-weight="800" fill="#ffffff">1,700/s</text>
+<text x="964.0" y="110" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15.5" fill="#a8b3c4">queue reads, 4</text>
+<text x="964.0" y="131" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15.5" fill="#a8b3c4">workers, one laptop</text>
+<rect x="1080.0" y="0" width="200.0" height="150" rx="14" fill="#0f172a"/>
+<rect x="1080.5" y=".5" width="199.0" height="149" rx="13.5" fill="none" stroke="#ffffff" stroke-opacity="0.09"/>
+<rect x="1102.0" y="0" width="156.0" height="4" rx="2" fill="#60a5fa"/>
+<text x="1180.0" y="78" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="42" font-weight="800" fill="#ffffff">6</text>
+<text x="1180.0" y="110" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15.5" fill="#a8b3c4">desks behind one</text>
+<text x="1180.0" y="131" text-anchor="middle" font-family='"Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif' font-size="15.5" fill="#a8b3c4">sign-in form</text>
+</svg>

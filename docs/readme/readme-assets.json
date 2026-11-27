@@ -1,0 +1,157 @@
+{
+  "banner": {
+    "title": "EDU Revolution",
+    "subtitle": "Nomination assistant. It prepares the claim; people decide.",
+    "chips": [
+      "Runs fully local",
+      "Never approves",
+      "6 desks",
+      "Mobile first"
+    ],
+    "theme": "ember",
+    "motif": {
+      "type": "lanes",
+      "lanes": 6,
+      "label": "one claim, six desks"
+    }
+  },
+  "stats": [
+    {
+      "value": "2,770",
+      "label": "tests passing"
+    },
+    {
+      "value": "0",
+      "label": "calls to a hosted AI service"
+    },
+    {
+      "value": "21",
+      "label": "certificate issuers with a check route"
+    },
+    {
+      "value": "0.916",
+      "label": "page-type F1 vs 0.394, synthetic"
+    },
+    {
+      "value": "1,700/s",
+      "label": "queue reads, 4 workers, one laptop"
+    },
+    {
+      "value": "6",
+      "label": "desks behind one sign-in form"
+    }
+  ],
+  "architecture": {
+    "alt": "Three bands. Read, on this machine: check the file, read it locally, type each page. Check, before the student sends: issuer check, eligibility, packet checklist, student confirms. Decide, people only: Standing Committee, Category Incharge, and the oversight desks.",
+    "input": "Student uploads a certificate, offer letter, score card or one merged PDF",
+    "rows": [
+      {
+        "band": "READ  ·  ON THIS MACHINE, NOTHING SENT OUT",
+        "band_color": "#fb923c",
+        "steps": [
+          {
+            "n": 1,
+            "title": "Check the file",
+            "kind": "det",
+            "lines": [
+              "Magic bytes, unpack limits, PDFium in a process of its own"
+            ]
+          },
+          {
+            "n": 2,
+            "title": "Read",
+            "kind": "model",
+            "lines": [
+              "Cache, known layout, text layer, local OCR, then the local Qwen reader"
+            ]
+          },
+          {
+            "n": 3,
+            "title": "Type each page",
+            "kind": "model",
+            "lines": [
+              "MiniLM classifier, phrase table as fallback; abstains when unsure"
+            ]
+          }
+        ]
+      },
+      {
+        "pill": "Flags attach to documents, with evidence: AI-tool label, names that differ, active PDF content. Never a verdict.",
+        "color": "#f87171"
+      },
+      {
+        "band": "CHECK  ·  BEFORE THE STUDENT SENDS",
+        "band_color": "#facc15",
+        "steps": [
+          {
+            "n": 4,
+            "title": "Issuer check",
+            "kind": "det",
+            "lines": [
+              "QR, ID lookup, issuer page opened and read; agent finds new issuers"
+            ]
+          },
+          {
+            "n": 5,
+            "title": "Eligibility",
+            "kind": "det",
+            "lines": [
+              "Rule engine on the Manual's bars; no ML by design"
+            ]
+          },
+          {
+            "n": 6,
+            "title": "Packet",
+            "kind": "det",
+            "lines": [
+              "Checklist per category, each entry with its source"
+            ]
+          },
+          {
+            "n": 7,
+            "title": "Student sends",
+            "kind": "human",
+            "lines": [
+              "Checks the English note, confirms, submits"
+            ]
+          }
+        ]
+      },
+      {
+        "pill": "Routed to the student's own Head of Department, or by subject domain",
+        "color": "#34d399"
+      },
+      {
+        "band": "DECIDE  ·  PEOPLE ONLY",
+        "band_color": "#fb923c",
+        "steps": [
+          {
+            "n": 8,
+            "title": "Standing Committee",
+            "kind": "human",
+            "lines": [
+              "Recommend, hold with a deadline, return or reject; picks the course"
+            ]
+          },
+          {
+            "n": 9,
+            "title": "Category Incharge",
+            "kind": "human",
+            "lines": [
+              "Accept, return or reject; downloads the decision sheet"
+            ]
+          },
+          {
+            "n": 10,
+            "title": "Oversight",
+            "kind": "det",
+            "lines": [
+              "Head and Coordinator of School: analytics, reports, assistant"
+            ]
+          }
+        ]
+      }
+    ],
+    "output": "A decision made by a person  ·  audited per field  ·  nothing written to UMS"
+  }
+}
