@@ -1,0 +1,10 @@
+# The stable link's Worker. Setup steps: deploy/stable-link/README.md
+name = "edurev-link"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "LINK"
+# Replace with the id printed by: npx wrangler kv namespace create LINK
+id = "REPLACE_WITH_KV_NAMESPACE_ID"

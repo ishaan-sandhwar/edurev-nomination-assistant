@@ -85,3 +85,6 @@ desktop.ini
 
 # Scratch work from other tools (screenshots, text dumps). Never evidence to keep.
 scratch/
+
+# Cloudflare wrangler working files (deploy/stable-link)
+.wrangler/
