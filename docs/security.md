@@ -212,6 +212,25 @@ SHA-256 fingerprint; `scripts/serve.py --tls` serves https. Compare the fingerpr
 device before accepting the browser's warning — an attacker's certificate warns exactly the
 same way — or install `cert.pem` as trusted on those devices.
 
+### The stable link (`deploy/stable-link/`, `scripts/stable_link.py`)
+
+A quick tunnel's address changes every time cloudflared starts. A Cloudflare Worker keeps
+one address and redirects visitors to the current tunnel; the hub tells it the new name.
+Setup and limits: `deploy/stable-link/README.md`.
+
+| Attack | What happens |
+|---|---|
+| Point the link at a site of the attacker's own | The update must carry an HMAC-SHA256 signature, made with a key only the hub and the Worker hold, over the time and the tunnel name. Without the key, the Worker answers 403 and changes nothing. |
+| Steal the hub's key and point the link elsewhere | The key cannot set any address except a quick-tunnel name (`https://<words>.trycloudflare.com`, no path). No Cloudflare API token is on the hub, so the key does nothing else in the account. A thief could still point the link at their own quick tunnel, so the key file is readable only by its owner: `run` refuses a file anyone else can read, and `new-key` creates it that way. |
+| Replay an update read off the wire | It goes stale after five minutes, and an update older than the stored one gets a 409. The hub refuses a connection the college network re-signs, so the firewall never reads the update. |
+| Send visitors to another host through the path (`//evil.example`) | The stored value is only a scheme and a host, and the path is appended after it. |
+| Make every visitor share one rate-limit bucket | Not possible: the Worker redirects and never proxies. The portal sees each visitor's own address through `cf-connecting-ip`, as before. |
+| Read documents or passwords at the Worker | No page, file or password passes through it. It answers the first request with a redirect, and everything after that goes straight to the tunnel. |
+| A browser caching an old redirect | Every redirect and every waiting page is sent with `Cache-Control: no-store`. |
+
+Tests: `tests/test_stable_link.py` and `deploy/stable-link/worker.test.mjs`. Both check the
+same signed example, so the two halves cannot drift apart.
+
 ### Detection (`src/workflow/security_log.py`)
 
 Every refusal above is written to `security_events` and shown on the Internal Team's page
