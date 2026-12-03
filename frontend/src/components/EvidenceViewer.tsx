@@ -149,7 +149,7 @@ function AllDetails({
         rows={Object.entries(dossier.attributes ?? {}).map(([key, value]) => [fieldLabel(key), value])}
       />
       <Section
-        title="Printed codes (read, not checked)"
+        title="Printed codes"
         rows={[
           ["Security code", printed.digital_fingerprint],
           ["e-Signature", printed.e_signature],

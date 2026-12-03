@@ -78,7 +78,7 @@ export interface Line {
    the sample one this prototype holds until the University grants a read of UMS,
    and the words say which: a line saying "UMS" over the sample would report a
    check nobody made. */
-export function recordLine(identity: Identity | undefined, match: RecordMatch | undefined): Line {
+export function recordLine(identity: Identity | undefined, match: RecordMatch | undefined): Line | null {
   if (!identity?.is_supplied) {
     return { sign: "⚠️", text: "No name or number given", tone: "unknown" };
   }
@@ -93,7 +93,7 @@ export function recordLine(identity: Identity | undefined, match: RecordMatch | 
   if (differs > 0) {
     return { sign: "⚠️", text: `Differs from ${onUms ? "UMS" : "the sample record"}`, tone: "unknown" };
   }
-  return { sign: "", text: "Stated by the student", tone: "pending" };
+  return null;
 }
 
 /* The issuer's own page this system opened for a document, if it opened one. */

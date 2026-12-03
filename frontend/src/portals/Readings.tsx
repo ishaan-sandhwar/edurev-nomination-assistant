@@ -31,7 +31,6 @@ export function Readings({ readings }: { readings: ExtractionResult[] }) {
     <section className="panel">
       <header className="panel__head">
         <h2 className="panel__title">What the documents say</h2>
-        <span className="chip chip--unknown">read, not verified</span>
       </header>
 
       {readings.map((reading, index) => {

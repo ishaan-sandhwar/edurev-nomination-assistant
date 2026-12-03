@@ -344,8 +344,8 @@ export function NoteField({
 }
 
 /* The claim's description, on the reviewer's side, shown as the student saved it.
-   They typed it or kept the one drafted from their documents; either way it is
-   theirs and unchecked, so it sits beside the note and is labelled the same way. */
+   They typed it or kept the one drafted from their documents; it sits beside the
+   note. */
 export function ClaimDescription({ text }: { text: string | undefined }) {
   if (!text || !text.trim()) return null;
 
@@ -353,7 +353,6 @@ export function ClaimDescription({ text }: { text: string | undefined }) {
     <section className="panel">
       <header className="panel__head">
         <h2 className="panel__title">The student&rsquo;s description</h2>
-        <span className="chip chip--unknown">their words, not checked</span>
       </header>
       <p className="note__text">{text}</p>
     </section>
@@ -373,10 +372,9 @@ export function StudentNote({ note }: { note: NoteReading | undefined }) {
     <section className="panel">
       <header className="panel__head">
         <h2 className="panel__title">What the student says</h2>
-        <span className="chip chip--unknown">their words, not checked</span>
         <InfoButton
           title="What the student says"
-          text="Written by the student and shown as they confirmed it. Nothing in it has been checked, and any links in it are theirs, not this portal's."
+          text="Written by the student and shown as they confirmed it. Any links in it are theirs, not this portal's."
         />
       </header>
 

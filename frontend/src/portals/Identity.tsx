@@ -199,7 +199,7 @@ export function IdentityPanel({ identity, cgpa, attendance, photo, recordMatch }
             {about && <span> · {about}</span>}
           </p>
         </div>
-        <span className={`chip chip--${chip.tone}`}>{chip.text}</span>
+        {chip && <span className={`chip chip--${chip.tone}`}>{chip.text}</span>}
       </div>
 
       <div className="who-card__strip">

@@ -252,7 +252,6 @@ export function DeskSummary({
                     <b>{attendance}</b> attendance
                   </span>
                 )}
-                <span className="desk-summary__figures-note">as stated</span>
               </p>
             )}
 
@@ -293,7 +292,7 @@ export function DeskSummary({
           <section className="desk-summary__group" aria-label="The student" style={arrives()}>
             <h3 className="desk-summary__group-title">The student</h3>
             {row("student", <PersonIcon />, "Name and record", {
-              lines: [recordLine(identity, open.record_match)],
+              lines: [recordLine(identity, open.record_match)].filter((line) => line !== null),
             })}
             {row("checks", <ChecksIcon />, "To verify", {
               lines: [
@@ -307,7 +306,7 @@ export function DeskSummary({
               ],
               meter: points.length > 0 ? done / points.length : undefined,
             })}
-            {words && row("words", <WordsIcon />, "In their words", { preview: words })}
+            {words && row("words", <WordsIcon />, "Student's note", { preview: words })}
             {row("history", <HistoryIcon />, "History", {
               lines: [{ sign: "", text: historyLine(open.history ?? []), tone: "pending" }],
             })}

@@ -66,10 +66,8 @@ export function IssuerPages({ captures, readings }: IssuerPagesProps) {
           <span style={{ fontSize: "1.2rem" }}>🏛️</span>
           <div>
             <h2 className="panel__title">Security details printed on the document</h2>
-            <span className="fineprint">Read off the page; not checked with the examining body</span>
           </div>
         </div>
-        <span className="chip chip--unknown">read, not checked</span>
       </header>
 
       <div style={{

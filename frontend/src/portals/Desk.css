@@ -354,11 +354,6 @@ html:has(dialog.desk-dialog[open]) {
   color: var(--ink);
 }
 
-.desk-summary__figures-note {
-  font-size: 0.74rem;
-  color: var(--ink-faint);
-}
-
 /* What must be said first */
 
 .desk-summary__notices {

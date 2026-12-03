@@ -565,7 +565,7 @@ export function ReviewPortal({
            nomination shows the note alone. */
         return {
           key,
-          title: "In their words",
+          title: "Student's note",
           body: (
             <>
               <ClaimDescription text={payload?.description} />
