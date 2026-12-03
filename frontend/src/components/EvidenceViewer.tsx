@@ -199,6 +199,9 @@ export function EvidenceViewer({
   onWhatWasRead,
 }: EvidenceViewerProps) {
   const [documents, setDocuments] = useState<EvidenceDocument[]>([]);
+  /* Until the list arrives nothing is known, so nothing is said about it: an
+     empty list a moment early read "No pages are held" over a page that was. */
+  const [listed, setListed] = useState(false);
   const [note, setNote] = useState("");
   const [selected, setSelected] = useState<EvidenceDocument | null>(null);
   const [source, setSource] = useState<string | null>(null);
@@ -247,6 +250,7 @@ export function EvidenceViewer({
       .then((body) => {
         setDocuments(body.documents);
         setNote(body.note);
+        setListed(true);
         setError(null);
         if (body.documents.length > 0) {
           return show(body.documents[0], controller.signal);
@@ -300,7 +304,9 @@ export function EvidenceViewer({
         )}
       </header>
 
-      {documents.length === 0 ? (
+      {!listed ? (
+        <p className="readout__empty">Opening…</p>
+      ) : documents.length === 0 ? (
         <p className="readout__empty">{note || "No pages are held for this nomination."}</p>
       ) : (
         <>
