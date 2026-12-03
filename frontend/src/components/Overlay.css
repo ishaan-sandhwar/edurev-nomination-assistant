@@ -182,11 +182,14 @@ html:has(dialog.overlay[open]) {
 /* ---- phone: every box is a sheet from the bottom, where the thumb is */
 
 @media (max-width: 40rem) {
+  /* As tall as what it holds, so the space above it is the margin that keeps it
+     at the bottom. "auto" stretched the box to the top of the screen, and a
+     short sheet hung from there instead. */
   .overlay--modal,
   .overlay--drawer {
     margin: auto 0 0;
     width: 100vw;
-    height: auto;
+    height: fit-content;
     max-height: 92dvh;
   }
 
