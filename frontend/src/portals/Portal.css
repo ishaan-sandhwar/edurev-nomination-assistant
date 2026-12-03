@@ -361,12 +361,21 @@
   min-height: 32px;
   font-size: 0.95rem;
   cursor: pointer;
-  transition: background-color var(--sweep) var(--ease), border-color var(--sweep) var(--ease);
+  transition:
+    background-color var(--sweep) var(--ease),
+    border-color var(--sweep) var(--ease),
+    transform 120ms var(--ease);
 }
 
 .button:hover:not(:disabled) {
   border-color: var(--rule-strong);
   background: var(--surface-3);
+}
+
+/* A press is felt: the button gives a little under the finger or the pointer,
+   and springs back as it is let go. */
+.button:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .button:disabled {

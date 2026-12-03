@@ -208,10 +208,24 @@
 }
 
 /* The whole row opens the nomination; the button at its end is the same act for
-   a keyboard. */
+   a keyboard.
+
+   A pile arrives row by row, quickly, so switching piles reads as the list
+   changing rather than as the same rows repainted. The delay is capped
+   (Worklist.tsx), so a long list never keeps its last rows waiting, and a row a
+   poll merely updates keeps its place without moving. */
 .worklist__row {
   cursor: pointer;
   transition: background-color var(--sweep) var(--ease);
+  animation: worklist-row-in 260ms var(--ease) both;
+  animation-delay: calc(var(--row, 0) * 22ms);
+}
+
+@keyframes worklist-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 @media (hover: hover) {

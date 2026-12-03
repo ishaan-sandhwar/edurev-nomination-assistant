@@ -16,7 +16,7 @@
  * (design rules §2, rule 8).
  */
 
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { NominationSummary } from "../api/types";
 import { STAGE_SIGN } from "../components/chartKit";
 import { InfoButton } from "../components/InfoButton";
@@ -30,6 +30,9 @@ const VIEWS: WorklistView[] = ["todo", "hold", "done", "all"];
 
 /* How many placeholder rows stand in for a list that has not arrived yet. */
 const WAITING_ROWS = 3;
+
+/* Rows after this many arrive together with it: the stagger never runs long. */
+const STAGGERED_ROWS = 8;
 
 interface WorklistProps {
   role: ReviewRole;
@@ -151,9 +154,10 @@ export function Worklist({
               </tr>
             </thead>
             <tbody>
-              {rows.map((item) => (
+              {rows.map((item, index) => (
                 <Row
                   key={item.id}
+                  order={Math.min(index, STAGGERED_ROWS)}
                   item={item}
                   role={role}
                   mixedCategories={mixedCategories}
@@ -169,11 +173,14 @@ export function Worklist({
 }
 
 function Row({
+  order,
   item,
   role,
   mixedCategories,
   onOpen,
 }: {
+  /* Its place in the stagger the pile arrives in. */
+  order: number;
   item: NominationSummary;
   role: ReviewRole;
   mixedCategories: boolean;
@@ -197,6 +204,7 @@ function Row({
   return (
     <tr
       className={`worklist__row ${waiting ? "worklist__row--todo" : ""}`}
+      style={{ "--row": order } as CSSProperties}
       onClick={() => onOpen(item.id)}
     >
       <td className="worklist__ref" data-label="Reference">
