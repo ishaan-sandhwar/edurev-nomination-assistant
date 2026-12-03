@@ -21,6 +21,7 @@ import { useRef, useState } from "react";
 import { ApiError, uploadPhoto } from "../api/client";
 import type { Identity, RecordMatch } from "../api/types";
 import { InfoButton } from "../components/InfoButton";
+import { recordLine } from "./deskKit";
 
 const FIELDS: { key: keyof Identity; label: string; type: string; hint?: string }[] = [
   { key: "full_name", label: "Full name", type: "text" },
@@ -161,11 +162,8 @@ export function IdentityPanel({ identity, cgpa, attendance, photo, recordMatch }
   const differs = compared ? recordMatch!.fields.filter((item) => item.outcome === "differs") : [];
   const allMatch = compared && differs.length === 0 && recordMatch!.summary.matched === recordMatch!.summary.total;
 
-  const chip = allMatch
-    ? { tone: "met", text: onUms ? "Matches UMS" : "Matches the sample record" }
-    : differs.length > 0
-      ? { tone: "unknown", text: `Differs from ${recordName}` }
-      : { tone: "pending", text: "Stated by the student" };
+  /* The same words the column on the reviewer's desk shows for this student. */
+  const chip = recordLine(identity, recordMatch);
 
   const about = [identity.programme, identity.school].filter((part) => part && part.trim()).join(" · ");
 

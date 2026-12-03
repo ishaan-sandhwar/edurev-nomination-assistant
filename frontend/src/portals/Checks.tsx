@@ -27,7 +27,7 @@ import { useState } from "react";
 import { ApiError, setCheck } from "../api/client";
 import type { CheckPoint, CheckRecord, Role } from "../api/types";
 import { InfoButton } from "../components/InfoButton";
-import { Overlay } from "../components/Overlay";
+import { doneCount } from "./deskKit";
 import { whenMoment } from "./Shared";
 
 /* Where a reviewer looks to confirm a point, said as an instruction. */
@@ -44,58 +44,14 @@ interface ChecksProps {
   editable: boolean;
   role: Role;
   onChanged: (checks: Record<string, CheckRecord>) => void;
-  /* Inside the popup the box already carries the title. */
+  /* Inside a card or a popup, which already carries the title. */
   inDialog?: boolean;
 }
 
-/* How many points are done: ticked by someone, or settled by the system. */
-function doneCount(points: CheckPoint[], checks: Record<string, CheckRecord>): number {
-  return points.filter((point) => checks[point.code] || point.settled_by).length;
-}
-
-/* "To verify" as one button with its progress, the list in a popup (his ask, 5
-   October 2026): the screen shows how far the checking has got, and the lines
-   open when the reviewer works through them. */
-export function ChecksButton(props: ChecksProps) {
-  const [open, setOpen] = useState(false);
-  const total = props.points.length;
-  const done = doneCount(props.points, props.checks);
-  const complete = total > 0 && done === total;
-  return (
-    <>
-      <button
-        type="button"
-        className={`panel verify-button ${complete ? "verify-button--done" : ""}`}
-        onClick={() => setOpen(true)}
-        aria-haspopup="dialog"
-      >
-        <span className="verify-button__sign" aria-hidden="true">
-          {complete ? "✅" : "☑️"}
-        </span>
-        <span className="verify-button__text">
-          <strong>To verify</strong>
-          <span>{total === 0 ? "Nothing to tick on this one" : `${done} of ${total} checked`}</span>
-        </span>
-        {total > 0 && (
-          <span className="verify-button__meter" aria-hidden="true">
-            <i style={{ width: `${(done / total) * 100}%` }} />
-          </span>
-        )}
-        <span className="verify-button__open">{complete ? "See" : "Open"}</span>
-      </button>
-      <Overlay
-        open={open}
-        onClose={() => setOpen(false)}
-        title="To verify"
-        subtitle={total > 0 ? `${done} of ${total} checked` : undefined}
-        size="md"
-      >
-        <Checks {...props} inDialog />
-      </Overlay>
-    </>
-  );
-}
-
+/* The list of points. On the reviewer's desk the column shows how far the
+   checking has got, and this opens in the card beside it when the reviewer works
+   through them (the ask of 5 October 2026, kept by the column of 3 December
+   2026). */
 export function Checks({
   nominationId,
   points,
@@ -134,9 +90,11 @@ export function Checks({
   if (points.length === 0) {
     return (
       <section className="panel">
-        <header className="panel__head">
-          <h2 className="panel__title">To verify</h2>
-        </header>
+        {!inDialog && (
+          <header className="panel__head">
+            <h2 className="panel__title">To verify</h2>
+          </header>
+        )}
         <p className="readout__empty">
           Nothing on this nomination turns on a figure or a credential. Read the
           evidence beside this and decide.
@@ -148,14 +106,17 @@ export function Checks({
   return (
     <section className={inDialog ? "checks-dialog" : "panel"}>
       <header className="panel__head">
+        {/* In a card or a popup, its title line already says how many are done. */}
         {!inDialog && <h2 className="panel__title">To verify</h2>}
-        <span className={`chip ${done === points.length ? "chip--met" : "chip--unknown"}`}>
-          {done} of {points.length}
-        </span>
+        {!inDialog && (
+          <span className={`chip ${done === points.length ? "chip--met" : "chip--unknown"}`}>
+            {done} of {points.length}
+          </span>
+        )}
         <InfoButton
           title="About these ticks"
           text={[
-            "A tick records that you looked, with your name and the time. It decides nothing and grants nothing - only a decision you confirm from the bar at the top moves this nomination.",
+            "A tick records that you looked, with your name and the time. It decides nothing and grants nothing - only a decision you confirm moves this nomination.",
             automatic > 0
               ? `${automatic === 1 ? "One line" : `${automatic} lines`} have no box: they were checked against the record for you.`
               : "",

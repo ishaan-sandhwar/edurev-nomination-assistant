@@ -1,0 +1,1016 @@
+/* An open nomination over the list: a tall column in the middle of the screen,
+ * and a card on either side that one of its rows opens (Desk.tsx,
+ * DeskSummary.tsx).
+ *
+ * Motion has one job here, and it is the authored moment of the screen: a card
+ * slides out from behind the column towards its own side, so the row pressed and
+ * the card it opened read as one thing. Everything else moves only to say what
+ * changed - the column rising over the list, the next nomination coming in from
+ * the side it was stepped to, a bar filling to its count - and leaves faster than
+ * it came. The portal's reduced-motion rule (styles/base.css) shortens all of it
+ * to an instant change.
+ *
+ * Colours come from the tokens only, so the dark theme follows for free. The one
+ * exception is the dim over the list, which is the same as every other box's
+ * (components/Overlay.css).
+ */
+
+/* The list behind does not scroll under the desk. */
+html:has(dialog.desk-dialog[open]) {
+  overflow: hidden;
+}
+
+.desk-dialog {
+  --summary-w: clamp(360px, 28vw, 420px);
+  --desk-arrive: cubic-bezier(0.16, 1, 0.3, 1);
+  --desk-leave: cubic-bezier(0.5, 0, 0.75, 0);
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 20px 24px;
+  overflow: hidden;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+}
+
+.desk-dialog[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.desk-dialog::backdrop {
+  background: rgb(28 25 23 / 0.45);
+}
+
+.desk-dialog[open]::backdrop {
+  animation: desk-dim 260ms ease-out both;
+}
+
+.desk-dialog[data-state="leaving"]::backdrop {
+  animation: desk-undim 200ms ease-in both;
+}
+
+@keyframes desk-dim {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes desk-undim {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Three columns: a side for a card, the nomination, a side for a card. Never
+   taller than a phone held upright would make sense of, on a tall screen. */
+.desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--summary-w) minmax(0, 1fr);
+  column-gap: 20px;
+  align-items: stretch;
+  width: 100%;
+  height: min(100%, 900px);
+  transition: grid-template-columns 380ms var(--desk-arrive);
+}
+
+.desk__side {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.desk__side--left {
+  align-items: flex-end;
+}
+
+.desk__side--right {
+  align-items: flex-start;
+}
+
+/* ----------------------------------------------------------------- column */
+
+.desk-summary {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  animation: summary-in 420ms var(--desk-arrive) both;
+}
+
+/* Focus is put here when the desk opens, so the keyboard starts at its top; the
+   column itself needs no ring for that. */
+.desk-summary:focus {
+  outline: none;
+}
+
+.desk-dialog[data-state="leaving"] .desk-summary {
+  animation: summary-out 200ms var(--desk-leave) both;
+}
+
+@keyframes summary-in {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.97);
+  }
+}
+
+@keyframes summary-out {
+  to {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+
+/* The head: the step to either neighbour, how long it has waited, the way out. */
+.desk-summary__bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 6px 8px 6px 10px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.desk-summary__step {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.desk-summary__icon-button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--ease),
+    color 160ms var(--ease),
+    transform 120ms var(--ease);
+}
+
+.desk-summary__icon-button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+
+.desk-summary__icon-button:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.desk-summary__icon-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.desk-summary__place {
+  min-width: 3.6rem;
+  font-size: 0.82rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+
+.desk-summary__waiting {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-faint);
+}
+
+.desk-summary__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-strong) transparent;
+}
+
+.desk-summary__content {
+  padding: 18px 0 14px;
+}
+
+/* The next one arrives from the side it was stepped to; the first rises into
+   place group by group. */
+.desk-summary__content[data-travel="next"] {
+  animation: summary-from-right 340ms var(--desk-arrive) both;
+}
+
+.desk-summary__content[data-travel="previous"] {
+  animation: summary-from-left 340ms var(--desk-arrive) both;
+}
+
+.desk-summary__content[data-travel="open"] .desk-summary__group {
+  animation: summary-rise 460ms var(--desk-arrive) both;
+  animation-delay: calc(120ms + var(--group, 0) * 60ms);
+}
+
+@keyframes summary-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+@keyframes summary-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+
+@keyframes summary-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+.desk-summary__problem {
+  margin: 0 20px 14px;
+}
+
+.desk-summary__intro {
+  padding: 0 20px;
+}
+
+/* Who and what */
+
+.desk-summary__who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.desk-summary__avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 50%;
+  font-family: var(--display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--brand-deep);
+  background: var(--brand-wash);
+}
+
+.desk-summary__avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.desk-summary__names {
+  min-width: 0;
+}
+
+.desk-summary__name {
+  margin: 0;
+  font-size: 1.16rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.desk-summary__sub {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-faint);
+}
+
+.desk-summary__claim {
+  margin: 14px 0 0;
+  font-size: 0.98rem;
+  font-weight: 600;
+  line-height: 1.38;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+
+.desk-summary__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.desk-summary__tag {
+  padding: 2px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-full);
+}
+
+.desk-summary__figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin: 12px 0 0;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+.desk-summary__figures b {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.desk-summary__figures-note {
+  font-size: 0.74rem;
+  color: var(--ink-faint);
+}
+
+/* What must be said first */
+
+.desk-summary__notices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.desk-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 0.82rem;
+  line-height: 1.42;
+  text-align: left;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+}
+
+.desk-notice[data-tone="unknown"] {
+  background: var(--unknown-wash);
+  border-color: var(--unknown-border);
+}
+
+.desk-notice[data-tone="gap"] {
+  background: var(--gap-wash);
+  border-color: var(--gap-border);
+}
+
+.desk-notice__sign {
+  flex: none;
+}
+
+.desk-notice__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.desk-notice__detail {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-soft);
+}
+
+/* One line, cut where it runs out: the "i" at its end holds the whole of it. */
+.desk-notice--line {
+  align-items: center;
+  padding-block: 4px;
+}
+
+.desk-notice--line .desk-notice__text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.desk-notice--button {
+  align-items: center;
+  cursor: pointer;
+  transition: filter 160ms var(--ease), transform 120ms var(--ease);
+}
+
+.desk-notice--button:hover {
+  filter: brightness(0.97);
+}
+
+.desk-notice--button:active {
+  transform: scale(0.985);
+}
+
+.desk-notice__more {
+  flex: none;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+/* Groups of rows */
+
+.desk-summary__group {
+  margin-top: 22px;
+}
+
+.desk-summary__group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 20px 4px;
+  font-family: var(--body);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--ink-faint);
+}
+
+.desk-summary__count {
+  min-width: 18px;
+  padding: 0 6px;
+  font-size: 0.7rem;
+  line-height: 18px;
+  text-align: center;
+  color: var(--ink-soft);
+  background: var(--surface-3);
+  border-radius: var(--radius-full);
+}
+
+.desk-summary__ref {
+  margin: 22px 20px 0;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--ink-faint);
+}
+
+/* A row: one fact and the card that holds the rest. Its arrow stands on the side
+   the card will open. */
+.desk-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 14px 10px 20px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  transition: background-color 180ms var(--ease);
+}
+
+.desk-row[data-towards="left"] {
+  padding: 10px 20px 10px 10px;
+}
+
+/* A hairline between rows, starting where the words do. */
+.desk-row + .desk-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 64px;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.desk-row + .desk-row[data-towards="left"]::before {
+  left: 82px;
+}
+
+.desk-row:hover {
+  background: var(--surface-2);
+}
+
+.desk-row:active {
+  background: var(--surface-3);
+}
+
+/* The row whose card is open: the selection colour, and its arrow leaning
+   towards the card. */
+.desk-row[data-on],
+.desk-row[data-on]:hover {
+  background: var(--brand-wash);
+}
+
+.desk-row[data-on]::before,
+.desk-row[data-on] + .desk-row::before {
+  border-top-color: transparent;
+}
+
+.desk-row:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.desk-row__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--ink-soft);
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  transition:
+    color 180ms var(--ease),
+    background-color 180ms var(--ease);
+}
+
+.desk-row:hover .desk-row__icon {
+  background: var(--surface-3);
+}
+
+.desk-row[data-on] .desk-row__icon {
+  color: var(--brand-deep);
+  background: var(--surface);
+}
+
+.desk-row__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.desk-row__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.desk-row__sub {
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--ink-faint);
+}
+
+.desk-row__line {
+  display: flex;
+  gap: 5px;
+  font-size: 0.79rem;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.desk-row__line[data-tone="met"] {
+  color: var(--met);
+}
+
+.desk-row__line[data-tone="unknown"] {
+  color: var(--unknown);
+}
+
+.desk-row__line[data-tone="gap"] {
+  font-weight: 600;
+  color: var(--gap);
+}
+
+.desk-row__line[data-tone="pending"] {
+  color: var(--ink-faint);
+}
+
+.desk-row__sign {
+  flex: none;
+  font-size: 0.85em;
+}
+
+.desk-row__preview {
+  overflow: hidden;
+  font-size: 0.8rem;
+  font-style: italic;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-soft);
+}
+
+.desk-row__meter {
+  display: block;
+  width: min(100%, 150px);
+  height: 4px;
+  margin-top: 4px;
+  overflow: hidden;
+  background: var(--rule-soft);
+  border-radius: var(--radius-full);
+}
+
+.desk-row__meter i {
+  display: block;
+  height: 100%;
+  background: var(--unknown);
+  border-radius: inherit;
+  transform-origin: left center;
+  animation: meter-fill 720ms var(--desk-arrive) 260ms both;
+}
+
+.desk-row__meter[data-full] i {
+  background: var(--met);
+}
+
+@keyframes meter-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.desk-row__arrow {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--ink-faint);
+  transition:
+    transform 220ms var(--desk-arrive),
+    color 180ms var(--ease);
+}
+
+.desk-row:hover .desk-row__arrow--right,
+.desk-row[data-on] .desk-row__arrow--right {
+  transform: translateX(3px);
+}
+
+.desk-row:hover .desk-row__arrow--left,
+.desk-row[data-on] .desk-row__arrow--left {
+  transform: translateX(-3px);
+}
+
+.desk-row[data-on] .desk-row__arrow {
+  color: var(--brand);
+}
+
+/* The foot: the moves this desk may make. The one that moves it on is the whole
+   width; the rest share a row beneath it. */
+.desk-summary__foot {
+  position: relative;
+  flex: none;
+}
+
+.desk-summary__moves {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.desk-summary__moves-rest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.desk-summary__move {
+  min-height: 38px;
+  padding-inline: 10px;
+  white-space: nowrap;
+}
+
+.desk-summary__moves-rest .desk-summary__move {
+  flex: 1 1 88px;
+}
+
+.desk-summary__move--wide {
+  width: 100%;
+  min-height: 42px;
+}
+
+/* What the last move did, over the foot of the column for a few seconds rather
+   than in the page: it confirms and asks nothing. */
+.desk-summary__foot .desk-toast {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(100% + 10px);
+  width: auto;
+  max-width: none;
+  transform: none;
+  animation-name: desk-toast-up;
+}
+
+@keyframes desk-toast-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* ------------------------------------------------------------------ cards */
+
+.desk-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 35rem;
+  max-height: 100%;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+}
+
+/* Out from behind the column: the card starts tucked under its edge and opens
+   towards its own side, its far edge drawn last. */
+.desk-card--left[data-state="open"] {
+  transform-origin: right center;
+  animation: card-out-left 440ms var(--desk-arrive) both;
+}
+
+.desk-card--right[data-state="open"] {
+  transform-origin: left center;
+  animation: card-out-right 440ms var(--desk-arrive) both;
+}
+
+/* Back in faster than it came: closing is done, not watched. */
+.desk-card--left[data-state="leaving"] {
+  transform-origin: right center;
+  animation: card-in-left 200ms var(--desk-leave) both;
+}
+
+.desk-card--right[data-state="leaving"] {
+  transform-origin: left center;
+  animation: card-in-right 200ms var(--desk-leave) both;
+}
+
+/* The whole desk closing: the cards go with the column. */
+.desk-dialog[data-state="leaving"] .desk-card {
+  animation: card-fade 160ms var(--desk-leave) both;
+}
+
+@keyframes card-out-left {
+  from {
+    opacity: 0;
+    transform: translateX(64px) scale(0.97);
+    clip-path: inset(0 0 0 55% round var(--radius-xl));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    clip-path: inset(0 round var(--radius-xl));
+  }
+}
+
+@keyframes card-out-right {
+  from {
+    opacity: 0;
+    transform: translateX(-64px) scale(0.97);
+    clip-path: inset(0 55% 0 0 round var(--radius-xl));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    clip-path: inset(0 round var(--radius-xl));
+  }
+}
+
+@keyframes card-in-left {
+  to {
+    opacity: 0;
+    transform: translateX(48px) scale(0.98);
+    clip-path: inset(0 0 0 45% round var(--radius-xl));
+  }
+}
+
+@keyframes card-in-right {
+  to {
+    opacity: 0;
+    transform: translateX(-48px) scale(0.98);
+    clip-path: inset(0 45% 0 0 round var(--radius-xl));
+  }
+}
+
+@keyframes card-fade {
+  to {
+    opacity: 0;
+  }
+}
+
+.desk-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 12px 11px 18px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.desk-card__titles {
+  min-width: 0;
+}
+
+.desk-card__title {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 600;
+  line-height: 1.35;
+  border-radius: 4px;
+}
+
+.desk-card__title:focus {
+  outline: none;
+}
+
+.desk-card__title:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.desk-card__subtitle {
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+  color: var(--ink-faint);
+}
+
+.desk-card__close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: -4px 0 0;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--ease),
+    color 160ms var(--ease);
+}
+
+.desk-card__close:hover {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+
+.desk-card__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 14px 18px 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-strong) transparent;
+  animation: card-body-in 260ms var(--desk-arrive) both;
+}
+
+@keyframes card-body-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* One card, not cards in a card: the panels it holds give up their own frame
+   and are told apart by a rule between them. The same in a sheet on a phone. */
+.desk-card__body > .panel,
+.desk-dialog .overlay__body > .panel {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.desk-card__body > * + .panel,
+.desk-dialog .overlay__body > * + .panel {
+  padding-top: 14px;
+  border-top: 1px solid var(--rule-soft);
+}
+
+/* The card's own title already names the history, and the approval steps need
+   no frame of their own inside it. */
+.desk-card__body .history__title,
+.desk-dialog .overlay__body .history__title {
+  display: none;
+}
+
+.desk-card__body .journey-stepper,
+.desk-dialog .overlay__body .journey-stepper {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.desk-grant {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+}
+
+.desk-grant b {
+  color: var(--met);
+}
+
+/* ------------------------------------------------------- narrower screens */
+
+/* Room for one card: it takes the width on its side and the column moves over
+   to make room, back to the middle when the card closes. */
+@media (min-width: 48rem) and (max-width: 74.99rem) {
+  .desk[data-right] {
+    grid-template-columns: minmax(0, 0fr) var(--summary-w) minmax(0, 1fr);
+  }
+
+  .desk[data-left] {
+    grid-template-columns: minmax(0, 1fr) var(--summary-w) minmax(0, 0fr);
+  }
+
+  .desk-card {
+    max-width: none;
+  }
+}
+
+/* A phone: the column is the whole screen, rising from the bottom like every
+   other box here, and every card is a sheet over it (Overlay). */
+@media (max-width: 47.99rem) {
+  .desk-dialog {
+    padding: 0;
+  }
+
+  .desk {
+    display: block;
+    height: 100%;
+  }
+
+  .desk__side {
+    display: contents;
+  }
+
+  .desk-summary {
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    animation-name: summary-sheet-in;
+  }
+
+  .desk-row {
+    min-height: 60px;
+  }
+
+  .desk-summary__icon-button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .desk-summary__move {
+    min-height: 44px;
+  }
+
+  .desk-summary__moves {
+    padding-bottom: calc(14px + env(safe-area-inset-bottom));
+  }
+}
+
+@keyframes summary-sheet-in {
+  from {
+    opacity: 0.6;
+    transform: translateY(40px);
+  }
+}

@@ -12,7 +12,7 @@
  *   - a hold with a deadline for what is incomplete, which keeps the nomination on
  *     this desk while the student adds what was asked.
  *
- * It opens on the move the reviewer pressed in the bar over the nomination, so
+ * It opens on the move the reviewer pressed at the foot of the nomination, so
  * the choice is already made and the box asks only for what that move needs
  * (10 November 2026). The other moves stay one press away at its top.
  *
@@ -98,7 +98,7 @@ export function Decision({
 }: {
   open: NominationDetail;
   role: ReviewRole;
-  /* The move pressed in the bar over the nomination, already chosen when the box
+  /* The move pressed at the foot of the nomination, already chosen when the box
      opens. Null where the box was opened to choose one. */
   initialMove?: WorkflowAction | null;
   onMoved: (outcome: string) => void;

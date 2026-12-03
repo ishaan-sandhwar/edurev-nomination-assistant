@@ -16,6 +16,7 @@ import { useState } from "react";
 import type { DocumentRequirement, Packet } from "../api/types";
 import { MAX_DESCRIPTION, OTHER_DOCUMENT, addedByStudent } from "../extraDocument";
 import { InfoButton } from "./InfoButton";
+import { readMeter } from "./packetKit";
 import { ViewPage, type PageSource } from "./PageView";
 import "./Panels.css";
 
@@ -43,34 +44,6 @@ export interface RowAttachment {
   /* Where the file can be shown back from, so the student can check it is the
      page they meant. Absent when there is no copy to show. */
   page?: PageSource;
-}
-
-/* A packet saved with a nomination is whatever the build of the day wrote, and
- * the reviewer portal renders it verbatim months later. A draft saved before the
- * upload meter existed carries `supplied` and `missing` and none of the fields
- * below, so reading them directly is how the reviewer's screen goes blank on an
- * old nomination.
- *
- * Everything is therefore recomputed from what such a payload does have. The
- * fallback is the honest one: before the student could mark a requirement, every
- * supplied entry was a document the system read, so `stated` is empty and the
- * meter counts the uploads among them.
- */
-function readMeter(packet: Packet) {
-  const stored = packet as Partial<Packet>;
-  const uploads = (items: DocumentRequirement[]) => items.filter((item) => item.is_upload);
-  const required =
-    stored.upload_required ?? uploads([...packet.supplied, ...packet.missing]);
-  const supplied = stored.upload_supplied ?? uploads(packet.supplied);
-  return {
-    read: stored.read ?? packet.supplied,
-    stated: stored.stated ?? [],
-    required,
-    supplied,
-    /* 1.0 with nothing to upload, never 0.0: a packet decided on the academic
-       record alone is complete, not empty. */
-    ratio: stored.upload_ratio ?? (required.length ? supplied.length / required.length : 1),
-  };
 }
 
 export function DocumentPacket({

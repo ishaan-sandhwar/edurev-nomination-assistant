@@ -22,30 +22,8 @@ import type {
 } from "../api/types";
 import { OTHER_DOCUMENT, addedByStudent } from "../extraDocument";
 import { documentTypeLabel, fieldLabel, fieldValue, fileName } from "../plain";
+import { printedNameOf, sameName } from "./nameKit";
 import "./EvidenceViewer.css";
-
-/* Words of a name, lower-cased, without punctuation or honorifics. */
-function nameWords(name: string): string[] {
-  const honorifics = new Set(["mr", "mrs", "ms", "miss", "dr", "prof", "shri", "smt", "kumari"]);
-  return name
-    .toLowerCase()
-    .replace(/[^\p{L}\s]/gu, " ")
-    .split(/\s+/)
-    .filter((word) => word && !honorifics.has(word));
-}
-
-/* The same person's name, written the same way or in another order or case.
-   The shorter name must carry at least two words, all of them in the longer one:
-   a first name alone ("Ishaan") is not enough to say two names are the same. */
-function sameName(stated: string, printed: string): boolean {
-  const left = nameWords(stated);
-  const right = nameWords(printed);
-  if (left.length === 0 || right.length === 0) return false;
-  const [shorter, longer] = left.length <= right.length ? [left, right] : [right, left];
-  if (shorter.length < 2) return false;
-  const pool = new Set(longer);
-  return shorter.every((word) => pool.has(word));
-}
 
 function readableSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -190,6 +168,10 @@ interface EvidenceViewerProps {
   /* Opens everything read off the pages, on the reviewer's desk: the button sits
      with the documents it is about (his ask, 6 October 2026). */
   onWhatWasRead?: () => void;
+  /* One page only, chosen elsewhere - on the reviewer's desk the column lists
+     the pages, and the card beside it shows the one picked (3 December 2026). No
+     heading and no tabs then: the card around it names the page. */
+  focusId?: string;
 }
 
 export function EvidenceViewer({
@@ -197,6 +179,7 @@ export function EvidenceViewer({
   readings,
   studentIdentity,
   onWhatWasRead,
+  focusId,
 }: EvidenceViewerProps) {
   const [documents, setDocuments] = useState<EvidenceDocument[]>([]);
   /* Until the list arrives nothing is known, so nothing is said about it: an
@@ -252,8 +235,14 @@ export function EvidenceViewer({
         setNote(body.note);
         setListed(true);
         setError(null);
-        if (body.documents.length > 0) {
-          return show(body.documents[0], controller.signal);
+        /* The page asked for, or none: a card named after one page must never
+           show another. */
+        const first =
+          focusId === undefined
+            ? body.documents[0]
+            : body.documents.find((item) => item.document_id === focusId);
+        if (first) {
+          return show(first, controller.signal);
         }
       })
       .catch((cause) => {
@@ -265,7 +254,7 @@ export function EvidenceViewer({
       controller.abort();
       release();
     };
-  }, [nominationId, release, show]);
+  }, [nominationId, focusId, release, show]);
 
   if (error && documents.length === 0) {
     return (
@@ -286,8 +275,9 @@ export function EvidenceViewer({
   const dossier: CandidateDossier = reading?.dossier || selected?.dossier || {};
   const visuals: VisualAssets = reading?.visual_assets || selected?.visual_assets || {};
   const stated = studentIdentity?.full_name || "";
-  const printedName = dossier.identity?.full_name || valueOf(fields, "holder_name");
+  const printedName = printedNameOf(fields, dossier);
   const nameCheck = !printedName || !stated ? null : sameName(stated, printedName);
+  const single = focusId !== undefined;
   const dates = [valueOf(fields, "start_date"), valueOf(fields, "end_date")].filter(Boolean);
   const facts = CARD_FACTS.map(([name, label]) => [label, valueOf(fields, name)] as const).filter(
     ([, value]) => value,
@@ -297,12 +287,14 @@ export function EvidenceViewer({
 
   return (
     <section className="panel evidence-panel">
-      <header className="panel__head">
-        <h2 className="panel__title">Documents</h2>
-        {documents.length > 1 && (
-          <span className="chip">{documents.length} pages</span>
-        )}
-      </header>
+      {!single && (
+        <header className="panel__head">
+          <h2 className="panel__title">Documents</h2>
+          {documents.length > 1 && (
+            <span className="chip">{documents.length} pages</span>
+          )}
+        </header>
+      )}
 
       {!listed ? (
         <p className="readout__empty">Opening…</p>
@@ -310,7 +302,7 @@ export function EvidenceViewer({
         <p className="readout__empty">{note || "No pages are held for this nomination."}</p>
       ) : (
         <>
-          {documents.length > 1 && (
+          {!single && documents.length > 1 && (
             <ul className="viewer__tabs">
               {documents.map((item) => (
                 <li key={item.document_id}>
@@ -332,6 +324,9 @@ export function EvidenceViewer({
 
           {error && <p className="notice notice--gap">{error}</p>}
           {busy && !source && <p className="readout__empty">Opening…</p>}
+          {single && !documents.some((item) => item.document_id === focusId) && (
+            <p className="readout__empty">This page is not held for this nomination.</p>
+          )}
 
           {selected && (
             <article className="page-card">
