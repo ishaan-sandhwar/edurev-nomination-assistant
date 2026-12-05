@@ -1,6 +1,6 @@
 /* An open nomination over the list: a tall column in the middle of the screen,
- * and a card on either side that one of its rows opens (Desk.tsx,
- * DeskSummary.tsx).
+ * and cards on either side that its rows open, stacked as far as each side has
+ * room (Desk.tsx, DeskSummary.tsx, deskLayout.ts).
  *
  * Motion has one job here, and it is the authored moment of the screen: a card
  * slides out from behind the column towards its own side, so the row pressed and
@@ -68,9 +68,10 @@ html:has(dialog.desk-dialog[open]) {
   }
 }
 
-/* Three columns: a side for a card, the nomination, a side for a card. Never
+/* Three columns: a side for cards, the nomination, a side for cards. Never
    taller than a phone held upright would make sense of, on a tall screen. */
 .desk {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--summary-w) minmax(0, 1fr);
   column-gap: 20px;
@@ -80,21 +81,40 @@ html:has(dialog.desk-dialog[open]) {
   transition: grid-template-columns 380ms var(--desk-arrive);
 }
 
+/* The sides hold nothing themselves: they are the room the cards are laid out
+   in (measured by Desk.tsx), and a press on their empty part is a press outside. */
 .desk__side {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
 
-.desk__side--left {
-  align-items: flex-end;
+/* The cards, over both sides, each placed where deskLayout.ts says. The layer
+   lets presses through to the sides between the cards. */
+.desk__cards {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 
-.desk__side--right {
-  align-items: flex-start;
+/* A card in a reviewer's hand: nothing under the pointer is selected as it moves. */
+.desk[data-holding] {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* Where the card in hand will land. */
+.desk__slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  background: var(--brand-wash);
+  border: 1.5px dashed var(--brand);
+  border-radius: var(--radius-xl);
+  opacity: 0.7;
+  transition:
+    translate 220ms var(--desk-arrive),
+    height 220ms var(--desk-arrive);
 }
 
 /* ----------------------------------------------------------------- column */
@@ -733,17 +753,42 @@ html:has(dialog.desk-dialog[open]) {
 /* ------------------------------------------------------------------ cards */
 
 .desk-card {
-  position: relative;
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
   display: flex;
   flex-direction: column;
-  width: 100%;
-  max-width: 35rem;
-  max-height: 100%;
   overflow: hidden;
+  pointer-events: auto;
   background: var(--surface);
   border: 1px solid var(--rule);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-lg);
+}
+
+/* Making room is watched, not jumped: a card moves and resizes to its new place
+   when another opens, closes, folds or is put down. Not before it has been drawn
+   once at its own height, so a new card slides out at its size. */
+.desk-card[data-settled] {
+  transition:
+    translate 340ms var(--desk-arrive),
+    width 340ms var(--desk-arrive),
+    height 340ms var(--desk-arrive),
+    box-shadow 200ms var(--ease),
+    scale 200ms var(--ease);
+}
+
+/* In hand: it follows the pointer exactly, above everything, a little lifted. */
+.desk-card[data-held] {
+  z-index: 3;
+  scale: 1.015;
+  box-shadow:
+    var(--shadow-lg),
+    0 32px 64px -16px rgb(28 25 23 / 0.32);
+  transition:
+    box-shadow 200ms var(--ease),
+    scale 200ms var(--ease);
 }
 
 /* Out from behind the column: the card starts tucked under its edge and opens
@@ -822,13 +867,32 @@ html:has(dialog.desk-dialog[open]) {
   }
 }
 
+/* The title bar is the handle: a card is picked up by it and moved. */
 .desk-card__head {
   display: flex;
+  flex: none;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   padding: 14px 12px 11px 18px;
   border-bottom: 1px solid var(--rule);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.desk-card[data-held] .desk-card__head {
+  cursor: grabbing;
+}
+
+/* Folded for room: the title bar alone, one press from open again. */
+.desk-card[data-folded] .desk-card__head {
+  border-bottom-color: transparent;
+  cursor: pointer;
+}
+
+.desk-card[data-folded] .desk-card__title {
+  color: var(--ink-soft);
 }
 
 .desk-card__titles {
@@ -852,19 +916,29 @@ html:has(dialog.desk-dialog[open]) {
   outline-offset: 2px;
 }
 
+/* One line, so a title bar is the same height open or folded; the column says
+   the whole of a long one. */
 .desk-card__subtitle {
   margin: 2px 0 0;
+  overflow: hidden;
   font-size: 0.82rem;
   color: var(--ink-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.desk-card__close {
+.desk-card__tools {
+  display: flex;
   flex: none;
+  gap: 2px;
+  margin: -4px 0 0;
+}
+
+.desk-card__tool {
   display: grid;
   place-items: center;
   width: 34px;
   height: 34px;
-  margin: -4px 0 0;
   color: var(--ink-soft);
   background: transparent;
   border: 0;
@@ -875,16 +949,18 @@ html:has(dialog.desk-dialog[open]) {
     color 160ms var(--ease);
 }
 
-.desk-card__close:hover {
+.desk-card__tool:hover {
   color: var(--ink);
   background: var(--surface-2);
 }
 
+.desk-card__tool:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
 .desk-card__body {
-  display: flex;
   flex: 1 1 auto;
-  flex-direction: column;
-  gap: 14px;
   min-height: 0;
   padding: 14px 18px 18px;
   overflow-y: auto;
@@ -892,6 +968,14 @@ html:has(dialog.desk-dialog[open]) {
   scrollbar-width: thin;
   scrollbar-color: var(--rule-strong) transparent;
   animation: card-body-in 260ms var(--desk-arrive) both;
+}
+
+/* What the card holds, at its own height: the measure of how tall the card
+   would like to be. */
+.desk-card__content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 @keyframes card-body-in {
@@ -903,7 +987,7 @@ html:has(dialog.desk-dialog[open]) {
 
 /* One card, not cards in a card: the panels it holds give up their own frame
    and are told apart by a rule between them. The same in a sheet on a phone. */
-.desk-card__body > .panel,
+.desk-card__content > .panel,
 .desk-dialog .overlay__body > .panel {
   padding: 0;
   background: transparent;
@@ -912,7 +996,7 @@ html:has(dialog.desk-dialog[open]) {
   box-shadow: none;
 }
 
-.desk-card__body > * + .panel,
+.desk-card__content > * + .panel,
 .desk-dialog .overlay__body > * + .panel {
   padding-top: 14px;
   border-top: 1px solid var(--rule-soft);
@@ -945,8 +1029,8 @@ html:has(dialog.desk-dialog[open]) {
 
 /* ------------------------------------------------------- narrower screens */
 
-/* Room for one card: it takes the width on its side and the column moves over
-   to make room, back to the middle when the card closes. */
+/* Room for one side: its cards take the width beside the column, which moves
+   over to make room and back to the middle when the last card closes. */
 @media (min-width: 48rem) and (max-width: 74.99rem) {
   .desk[data-right] {
     grid-template-columns: minmax(0, 0fr) var(--summary-w) minmax(0, 1fr);
@@ -954,10 +1038,6 @@ html:has(dialog.desk-dialog[open]) {
 
   .desk[data-left] {
     grid-template-columns: minmax(0, 1fr) var(--summary-w) minmax(0, 0fr);
-  }
-
-  .desk-card {
-    max-width: none;
   }
 }
 

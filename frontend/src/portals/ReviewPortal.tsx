@@ -19,9 +19,10 @@
  * of the screen doing the work of all of it. A nomination opens over the list (3
  * December 2026) as a tall column in the middle of the screen: the few facts a
  * reviewer needs first, a row for everything else that opens a card beside the
- * column - the student on the left, the pages on the right - the step to the
- * next one at its head and the moves this desk may make at its foot (Desk.tsx,
- * DeskSummary.tsx). Closing it leaves the reviewer on the list as it was left. A
+ * column - the student on the left, the pages on the right, stacked as far as a
+ * side has room and moved by the reviewer as they like (5 December 2026) - the
+ * step to the next one at its head and the moves this desk may make at its foot
+ * (Desk.tsx, DeskSummary.tsx, deskLayout.ts). Closing it leaves the reviewer on the list as it was left. A
  * decision moves on to the next nomination that waits, so a desk works down its
  * list without returning to it. The column replaced a page of every panel side
  * by side under a bar of moves, which showed all of it at once.
@@ -76,10 +77,11 @@ import { HodProfileEditor } from "./HodProfile";
 import { AnalyticsPortal } from "./Analytics";
 import { Decision } from "./Decision";
 import { DeskDialog } from "./Desk";
-import type { CardSpec } from "./Desk";
+import type { CardSpec, OpenCard } from "./Desk";
 import { DeskSummary } from "./DeskSummary";
-import { captureFor, doneCount, pageOf, sideOf } from "./deskKit";
+import { captureFor, doneCount, pageOf, sideFor, sideOf } from "./deskKit";
 import type { PanelKey, Side, Travel } from "./deskKit";
+import type { Placed } from "./deskLayout";
 import { movesFor } from "./decisionKit";
 import type { ReviewRole } from "./decisionKit";
 import { Worklist } from "./Worklist";
@@ -122,12 +124,14 @@ type Deciding = WorkflowAction | null;
    the longest of them, a hold with its deadline, at an unhurried pace. */
 const OUTCOME_SHOWN_MS = 12_000;
 
-/* Which card is open on each side of the column. */
-type Cards = Record<Side, PanelKey | null>;
-const NO_CARDS: Cards = { left: null, right: null };
+/* The open cards, each with its side, in the order each side stacks them. */
+type Cards = Placed[];
+const NO_CARDS: Cards = [];
+/* Until the desk has measured its sides, both are taken to have room. */
+const ROOM_EVERYWHERE: Record<Side, boolean> = { left: true, right: true };
 
 /* Where the cards go beside the column rather than over it, and where there is
-   room for one on each side at once (Desk.css uses the same widths). */
+   a side for them on each hand of it (Desk.css uses the same widths). */
 const CARDS_BESIDE = "(min-width: 48rem)";
 const CARDS_BOTH_SIDES = "(min-width: 75rem)";
 
@@ -175,12 +179,14 @@ export function ReviewPortal({
   const [sheetPending, setSheetPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<string | null>(null);
-  /* An open nomination is a column over the list with a card either side of it.
+  /* An open nomination is a column over the list with cards either side of it.
      The decision opens in a box from the column's foot; everything read off the
      pages, in a box from a page's card. */
   const [deciding, setDeciding] = useState<Deciding>(null);
   const [showingReadings, setShowingReadings] = useState(false);
   const [cards, setCards] = useState<Cards>(NO_CARDS);
+  /* Whether each side has room under its cards for another (Desk.tsx says). */
+  const [room, setRoom] = useState<Record<Side, boolean>>(ROOM_EVERYWHERE);
   /* Which way the column's contents arrive, so Next reads as moving on. */
   const [travel, setTravel] = useState<Travel>("open");
   /* The column on its way out: still drawn, with what it showed, until its exit
@@ -305,27 +311,42 @@ export function ReviewPortal({
     setWalk([]);
   }
 
-  /* A row of the column opens its card on its own side, or closes it if it is the
-     one already open. Where there is room for one card only, it takes the place
-     of the other side's. */
+  /* Where a row's card opens: under the cards already on its side while there is
+     room, else on the other side if that has room (5 December 2026, the ask:
+     "dynamically spacing use krega"). A medium screen has one side, beside the
+     column, and every card joins whichever side is already open. */
+  function whereNext(key: PanelKey): Side {
+    if (!bothSides) return cards[0]?.side ?? sideOf(key);
+    const holding = {
+      left: cards.filter((item) => item.side === "left").length,
+      right: cards.filter((item) => item.side === "right").length,
+    };
+    return sideFor(key, room, holding);
+  }
+
+  /* A row of the column opens its card, or closes it if it is already open. A
+     phone shows one card at a time, as a sheet. */
   function openCard(key: PanelKey): void {
-    const side = sideOf(key);
-    setCards((prior) => {
-      if (prior[side] === key) return { ...prior, [side]: null };
-      const next = { ...prior, [side]: key };
-      if (!bothSides) next[side === "left" ? "right" : "left"] = null;
-      return next;
-    });
+    if (cards.some((item) => item.key === key)) {
+      closeCard(key);
+      return;
+    }
+    const card: Placed = { key, side: whereNext(key) };
+    setCards((prior) => (beside ? [...prior.filter((item) => item.key !== key), card] : [card]));
   }
 
-  function closeCard(side: Side): void {
-    setCards((prior) => ({ ...prior, [side]: null }));
+  function closeCard(key: PanelKey): void {
+    setCards((prior) => prior.filter((item) => item.key !== key));
   }
 
-  /* The window narrowed with a card on each side: one goes, and since which was
-     newer is not kept, the pages' side stays - it is what is being checked. */
-  if (!bothSides && cards.left && cards.right) {
-    setCards({ ...cards, left: null });
+  /* The window narrowed. To one side: every card goes to the side the pages are
+     on, if any are, in the order they were in. To a phone: the newest card stays,
+     as a sheet. */
+  if (!beside && cards.length > 1) {
+    setCards(cards.slice(-1));
+  } else if (beside && !bothSides && new Set(cards.map((item) => item.side)).size > 1) {
+    const side: Side = cards.some((item) => item.side === "right") ? "right" : "left";
+    setCards(cards.map((item) => ({ ...item, side })));
   }
 
   /* The browser's Back, a mouse's back button among them, does what "All
@@ -754,7 +775,7 @@ export function ReviewPortal({
       />
 
       {/* The nomination, over the list it was opened from: a column with the
-          few facts that matter first, a card either side for the rest, and the
+          few facts that matter first, cards either side for the rest, and the
           moves this desk may make at its foot - each confirmed in a box of its
           own, so nothing is decided by a single press. */}
       {open && (
@@ -765,12 +786,17 @@ export function ReviewPortal({
               : open.title || spokenCategory(open.category)
           }
           leaving={closing}
-          left={cardFor(cards.left)}
-          right={cardFor(cards.right)}
+          cards={cards.flatMap((item): OpenCard[] => {
+            const spec = cardFor(item.key);
+            return spec ? [{ ...item, spec }] : [];
+          })}
           inline={beside}
+          both={bothSides}
           travel={travel}
           onCloseCard={closeCard}
           onCloseCards={() => setCards(NO_CARDS)}
+          onArrange={setCards}
+          onRoom={setRoom}
           onDismiss={() => closeOpen()}
           onLeft={closed}
         >
@@ -780,7 +806,8 @@ export function ReviewPortal({
             cgpa={cgpa}
             attendance={attendance}
             canSend={canSend}
-            active={cards}
+            placed={new Map(cards.map((item) => [item.key, item.side]))}
+            whereNext={whereNext}
             inline={beside}
             travel={travel}
             onPanel={openCard}

@@ -42,9 +42,9 @@ import {
   historyLine,
   issuerLine,
   nameLine,
+  cardId,
   pageKey,
   recordLine,
-  sideOf,
   wordsPreview,
 } from "./deskKit";
 import { StageBadge } from "./Shared";
@@ -73,8 +73,11 @@ interface DeskSummaryProps {
   attendance?: string;
   /* This desk may send it on to another Head of Department. */
   canSend: boolean;
-  /* Which card is open on each side, so its row shows it is the one open. */
-  active: Record<Side, PanelKey | null>;
+  /* The open cards and the side each is on, so a row shows its card is open and
+     points to it. */
+  placed: ReadonlyMap<PanelKey, Side>;
+  /* Where a row's card would open now, for the rows whose cards are closed. */
+  whereNext: (key: PanelKey) => Side;
   /* Cards beside the column, or sheets: the rows say which they open. */
   inline: boolean;
   travel: Travel;
@@ -97,7 +100,8 @@ export function DeskSummary({
   cgpa,
   attendance,
   canSend,
-  active,
+  placed,
+  whereNext,
   inline,
   travel,
   onPanel,
@@ -148,7 +152,8 @@ export function DeskSummary({
       panel={panel}
       icon={icon}
       label={label}
-      on={active[sideOf(panel)] === panel}
+      on={placed.has(panel)}
+      side={placed.get(panel) ?? whereNext(panel)}
       inline={inline}
       onPanel={onPanel}
       {...more}
@@ -339,7 +344,8 @@ export function DeskSummary({
                       : reading.verification?.issuer || undefined
                   }
                   lines={lines}
-                  on={active.right === pageKey(reading.document_id)}
+                  on={placed.has(pageKey(reading.document_id))}
+                  side={placed.get(pageKey(reading.document_id)) ?? whereNext(pageKey(reading.document_id))}
                   inline={inline}
                   onPanel={onPanel}
                 />
@@ -561,6 +567,7 @@ function Row({
   meter,
   preview,
   on,
+  side,
   inline,
   onPanel,
 }: RowMore & {
@@ -568,12 +575,14 @@ function Row({
   icon: ReactNode;
   label: ReactNode;
   on: boolean;
+  /* The side its card is on, or would open on now. */
+  side: Side;
   inline: boolean;
   onPanel: (key: PanelKey) => void;
 }) {
-  const side = sideOf(panel);
-  /* The arrow points where the card will appear; a sheet rises from the bottom
-     on a narrow screen, so there every row points on, as rows do on a phone. */
+  /* The arrow points where the card is or will appear; a sheet rises from the
+     bottom on a narrow screen, so there every row points on, as rows do on a
+     phone. */
   const towards: Side = inline ? side : "right";
   const full = meter !== undefined && meter >= 1;
   return (
@@ -583,7 +592,7 @@ function Row({
       data-towards={towards}
       data-on={on ? "" : undefined}
       aria-expanded={inline ? on : undefined}
-      aria-controls={inline && on ? `desk-card-${side}` : undefined}
+      aria-controls={inline && on ? cardId(panel) : undefined}
       aria-haspopup={inline ? undefined : "dialog"}
       onClick={() => onPanel(panel)}
     >

@@ -6,7 +6,9 @@
  * whether each page was opened on its issuer's site and carries the nomination's
  * name. Everything else is a row in the column, and a row opens a card beside it:
  * what is about the student to the left, what is about the pages to the right.
- * The sides are fixed, so a reviewer learns where a thing will appear.
+ * That is where a card goes while its side has room; a side that is full sends it
+ * to the other one (5 December 2026, deskLayout.ts), and a reviewer may move any
+ * card themselves.
  *
  * This file holds the rules, not the drawing: which side a card opens on, and the
  * one-line answers the column shows. Each line is a comparison or a fact about a
@@ -50,6 +52,32 @@ const LEFT: ReadonlySet<string> = new Set(["student", "checks", "words", "histor
 
 export function sideOf(key: PanelKey): Side {
   return LEFT.has(key) ? "left" : "right";
+}
+
+export function otherSide(side: Side): Side {
+  return side === "left" ? "right" : "left";
+}
+
+/* Where a card opens: on its own side while that side has room for it, else on
+   the other side if that one has. With both full, the cards of one side share
+   its height - the side holding fewer, so each is squeezed least; its own side
+   when they hold as many. */
+export function sideFor(
+  key: PanelKey,
+  room: Record<Side, boolean>,
+  holding: Record<Side, number>,
+): Side {
+  const own = sideOf(key);
+  const other = otherSide(own);
+  if (room[own]) return own;
+  if (room[other]) return other;
+  return holding[other] < holding[own] ? other : own;
+}
+
+/* The element id of a card, for the row that opened it to point at. A page's key
+   carries its document id, which is not guaranteed to be a valid id on its own. */
+export function cardId(key: PanelKey): string {
+  return `desk-card-${key.replace(/[^A-Za-z0-9_-]/g, "-")}`;
 }
 
 export function pageKey(documentId: string): PanelKey {
